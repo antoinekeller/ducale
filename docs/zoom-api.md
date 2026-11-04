@@ -45,6 +45,13 @@ curl -X POST http://192.168.55.1:8080/view/reset
 curl http://192.168.55.1:8080/view
 ```
 
+## Snapshot
+
+`GET /snapshot?cx=&cy=&zoom=` returns a 1280x720 JPEG cut from the live 4K frame for that
+window, independent of the current view (default: the whole field of view). Header
+`X-Rect: left,top,width,height` gives the exact source-pixel region. It costs about 50 ms
+and does not disturb the stream. Used by the vision API (`docs/vision-api.md`).
+
 ## Behaviour notes
 
 - Transitions are frame-locked: the crop is set just before each frame, using that

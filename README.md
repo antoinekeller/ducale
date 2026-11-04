@@ -14,17 +14,19 @@ services/
   video-streaming/   RTSP server + virtual zoom/gimbal (video-rtsp.py), unit file
   mavlink-router/    main.conf (Pixhawk on /dev/ttyTHS1 -> TCP :5760 + UDP broadcast), debug.conf
   vlm/               Moondream2 server (vlm-server.py), `vlm` CLI wrapper, unit file
+  vision-api/        "zoom on the shoes": VLM detection -> video zoom (port 8090)
   image-server/      python http.server on :8000 serving /tmp (VLM images)
 network/             hotspot (hostapd/dnsmasq units), NAT + fast-fail route script
 scripts/             deploy.sh, manifest.sh, wifi-revert.sh
-docs/                zoom-api.md, network.md
+tests/               unit + flow tests for the vision API (no Jetson needed)
+docs/                zoom-api.md, vision-api.md, network.md
 ```
 
 ## Deploy
 
 ```
 scripts/deploy.sh -d            # what differs between repo and Jetson (no changes)
-scripts/deploy.sh               # install changed files for video mavlink vlm image
+scripts/deploy.sh               # install changed files for video mavlink vlm vision image
 scripts/deploy.sh video         # only the video service
 scripts/deploy.sh network       # network files; does NOT restart the hotspot
 ```
@@ -48,6 +50,12 @@ scripts/deploy.sh network       # network files; does NOT restart the hotspot
 - `VIEW_SCALER` (or `/home/nano/video-scaler.conf`): `sw` (default) or `nv`
   (nvvidconv). `nv` measured slower here because the 4K frame has to be copied
   to NVMM; it is kept as an option.
+
+## Vision API in short
+
+`POST :8090/zoom_on {"target": "the shoes"}` finds the object with the VLM on a
+full-field-of-view snapshot, refines on a high-detail crop, and zooms the video on it.
+Details in `docs/vision-api.md`. Deploying `vlm` restarts the model server (~90 s to reload).
 
 ## Network
 

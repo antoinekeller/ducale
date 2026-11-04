@@ -15,6 +15,9 @@ MANIFEST=(
   "vlm|services/vlm/vlm|/home/nano/vlm/vlm|775|nano"
   "vlm|services/vlm/vlm-server.service|/etc/systemd/system/vlm-server.service|644|root"
 
+  "vision|services/vision-api/vision-api.py|/usr/local/bin/vision-api.py|755|root"
+  "vision|services/vision-api/vision-api.service|/etc/systemd/system/vision-api.service|644|root"
+
   "image|services/image-server/image-server.service|/etc/systemd/system/image-server.service|644|root"
 
   "network|network/hotspot.service|/etc/systemd/system/hotspot.service|644|root"
@@ -33,5 +36,6 @@ declare -A RESTART=(
   [mavlink]="mavlink-router"
   [vlm]="vlm-server"
   [image]="image-server"
+  [vision]="vision-api"
   [network]=""
 )

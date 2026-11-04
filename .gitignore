@@ -9,3 +9,6 @@ env/
 network/hostapd.conf
 *.pcap
 *.ts
+# stray test output
+*.jpg
+*.png

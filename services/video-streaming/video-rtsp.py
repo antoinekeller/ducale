@@ -34,6 +34,10 @@ Virtual zoom / pan / tilt
                       pixel of the CURRENT 1280x720 image to centre on
                  optional "duration": seconds (0 = instant, default 2)
     POST /view/reset                                  back to centre, x3
+    GET  /snapshot?cx=&cy=&zoom=     JPEG (1280x720) cut from the live 4K frame,
+                 independent of the current view. Default = the whole field of
+                 view. Headers X-Rect "left,top,width,height" (source pixels) and
+                 X-Source give the exact region. Used by the vision API.
 
 Virtual gimbal (RC wheel)
   An RC channel (default 11 = the Zorro's S1 wheel) adds a vertical pitch
@@ -62,6 +66,7 @@ import os
 import time
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 import gi
 
@@ -115,7 +120,8 @@ PIPELINE = (
     'v4l2src device=/dev/video0 '
     '! image/jpeg,width=3840,height=2160,framerate=20/1 '
     '! jpegdec '
-    + DECODE_QUEUE + CROP_STAGE +
+    '! tee name=raw '
+    'raw. ' + DECODE_QUEUE + CROP_STAGE +
     '! videoconvert '
     '! tee name=t '
     't. ! queue max-size-buffers=4 leaky=downstream '
@@ -126,7 +132,18 @@ PIPELINE = (
     't. ! queue max-size-buffers=2 leaky=downstream '
     '   ! videorate ! video/x-raw,framerate=1/1 '
     '   ! videoconvert ! jpegenc quality=95 '
-    '   ! multifilesink location=/tmp/latest.jpg next-file=0 max-files=1'
+    '   ! multifilesink location=/tmp/latest.jpg next-file=0 max-files=1 '
+    # On-demand snapshot branch. The valve is closed (frames dropped right
+    # away) until /snapshot opens it for one frame. It sits AFTER the queue so
+    # the queue's thread runs valve/crop/scale/encode strictly one frame at a
+    # time; the crop is only ever changed from that thread (snap_probe).
+    'raw. ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream '
+    '   ! valve name=snapvalve drop=true '
+    '   ! videocrop name=snapcrop '
+    '   ! videoscale n-threads=4 method=1 '
+    '   ! video/x-raw,width=1280,height=720 '
+    '   ! videoconvert ! jpegenc quality=92 '
+    '   ! appsink name=snapsink drop=true max-buffers=1 sync=false async=false'
 )
 
 # ---------------------------------------------------------------------------
@@ -159,9 +176,14 @@ class View:
 
     The animation is driven by the frame timestamps (see crop_probe), not by a
     wall-clock timer, so every frame moves by exactly one equal step no matter
-    how the camera/decoder timing jitters. Zoom is interpolated geometrically
-    (linear in log(zoom)) so it feels like constant speed; the centre uses the
-    same easing curve.
+    how the camera/decoder timing jitters.
+
+    Each transition is a cubic Hermite curve from the current state to the
+    target, starting with the CURRENT velocity and ending at rest. From rest it
+    is exactly smoothstep (ease in/out). A new target set while still moving
+    therefore continues smoothly instead of braking to a stop and restarting.
+    Zoom is interpolated geometrically (in log(zoom)) so it feels like constant
+    speed; the centre moves in source pixels.
     """
 
     def __init__(self):
@@ -169,6 +191,7 @@ class View:
         cx, cy, z = DEFAULT_VIEW
         self.target = (cx, cy, math.log(z))
         self.start = self.target
+        self.v0 = (0.0, 0.0, 0.0)    # velocity at t0, units per second
         self.t0 = 0.0
         self.dur = 0.0
         self.pending = None          # (target, duration) waiting for next frame
@@ -178,20 +201,38 @@ class View:
     def _eval(self, t):
         if self.dur <= 0:
             return self.target
-        s = _smoothstep((t - self.t0) / self.dur)
-        return tuple(a + (b - a) * s for a, b in zip(self.start, self.target))
+        u = _clamp((t - self.t0) / self.dur, 0.0, 1.0)
+        h00 = 2*u**3 - 3*u**2 + 1
+        h10 = u**3 - 2*u**2 + u
+        h01 = -2*u**3 + 3*u**2
+        return tuple(h00*p0 + h10*self.dur*v + h01*p1
+                     for p0, v, p1 in zip(self.start, self.v0, self.target))
+
+    def _velocity(self, t):
+        if self.dur <= 0 or t >= self.t0 + self.dur:
+            return (0.0, 0.0, 0.0)
+        u = _clamp((t - self.t0) / self.dur, 0.0, 1.0)
+        d00 = 6*u**2 - 6*u
+        d10 = 3*u**2 - 4*u + 1
+        d01 = -6*u**2 + 6*u
+        return tuple((d00*p0 + d10*self.dur*v + d01*p1) / self.dur
+                     for p0, v, p1 in zip(self.start, self.v0, self.target))
 
     def at(self, t):
         """Called once per frame with the frame timestamp (seconds)."""
         with self.lock:
             if self.pending is not None:
-                self.start = self._eval(t)          # continue from where we are
+                # continue from where we are, at the speed we are going (both
+                # computed from the OLD curve before it is replaced)
+                pos, vel = self._eval(t), self._velocity(t)
+                self.start, self.v0 = pos, vel
                 self.target, self.dur = self.pending
                 self.t0 = t
                 self.pending = None
-            self.cur = self._eval(t)
+            cx, cy, lz = self._eval(t)
+            lz = _clamp(lz, math.log(ZOOM_MIN), math.log(ZOOM_MAX))   # no overshoot
+            self.cur = (cx, cy, lz)
             self.last_t = t
-            cx, cy, lz = self.cur
         return cx, cy, math.exp(lz)
 
     def snap(self):
@@ -200,6 +241,7 @@ class View:
             if self.pending is not None:
                 self.target = self.pending[0]
             self.start = self.cur = self.target
+            self.v0 = (0.0, 0.0, 0.0)
             self.dur, self.t0, self.pending = 0.0, 0.0, None
 
     def current(self):
@@ -289,6 +331,72 @@ def crop_probe(pad, info, vc):
 
 
 # ---------------------------------------------------------------------------
+# On-demand snapshot of any region of the live 4K frame.
+# ---------------------------------------------------------------------------
+
+_snap = {"valve": None, "crop": None, "sink": None}
+_snap_lock = threading.Lock()
+_snap_pending = [None]        # rect for the next frame, applied by snap_probe
+_snap_applied = [None]        # (rect, pts of the first frame cut with it)
+
+
+def snap_probe(pad, info, crop):
+    """Runs on the snapshot branch's streaming thread before each frame reaches
+    its videocrop: the only place the snapshot crop is ever written, so a frame
+    can never see a half-updated rectangle (left/right/top/bottom are separate
+    properties)."""
+    rect = _snap_pending[0]
+    if rect is not None:
+        left, top, w, h = rect
+        crop.set_property("left", left)
+        crop.set_property("right", SRC_W - w - left)
+        crop.set_property("top", top)
+        crop.set_property("bottom", SRC_H - h - top)
+        _snap_pending[0] = None
+        _snap_applied[0] = (rect, info.get_buffer().pts)
+    return Gst.PadProbeReturn.OK
+
+
+def _drain(sink):
+    while sink.emit("try-pull-sample", 0) is not None:
+        pass
+
+
+def take_snapshot(cx, cy, zoom, timeout=3.0):
+    """Return (jpeg_bytes, (left, top, w, h)) for the window (cx, cy, zoom) of
+    the source frame, scaled to 1280x720. Does not touch the streamed view."""
+    sink, valve = _snap["sink"], _snap["valve"]
+    if sink is None or valve is None or _snap["crop"] is None:
+        raise RuntimeError("video pipeline not ready")
+    left, top, w, h = compute_rect(cx, cy, zoom, 0.0)
+    rect = (left, top, w, h)
+    with _snap_lock:
+        _snap_pending[0] = rect               # applied before the next frame
+        _drain(sink)                          # stale frames from earlier requests
+        valve.set_property("drop", False)
+        deadline = time.monotonic() + timeout
+        try:
+            while True:
+                left_s = deadline - time.monotonic()
+                sample = (sink.emit("try-pull-sample", int(left_s * Gst.SECOND))
+                          if left_s > 0 else None)
+                if sample is None:
+                    raise TimeoutError("no frame within %.1fs" % timeout)
+                # A frame that was already past the crop when this request came
+                # in carries the previous rectangle: only accept frames cut
+                # with ours (timestamp at or after the first one that was).
+                applied = _snap_applied[0]
+                if (applied is not None and applied[0] == rect
+                        and sample.get_buffer().pts >= applied[1]):
+                    break
+        finally:
+            valve.set_property("drop", True)
+            _drain(sink)
+        buf = sample.get_buffer()
+        return buf.extract_dup(0, buf.get_size()), rect
+
+
+# ---------------------------------------------------------------------------
 # HTTP API
 # ---------------------------------------------------------------------------
 
@@ -366,7 +474,7 @@ class ApiHandler(BaseHTTPRequestHandler):
         pass
 
     def _send(self, code, obj):
-        data = json.dumps(obj).encode()
+        data = json.dumps(obj).encode() + b"\n"
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -390,9 +498,40 @@ class ApiHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._allowed():
             return self._send(403, {"error": "forbidden"})
-        if self.path.rstrip("/") == "/view":
+        url = urlparse(self.path)
+        path = url.path.rstrip("/")
+        if path == "/view":
             return self._send(200, _state_json())
+        if path == "/snapshot":
+            return self._snapshot(parse_qs(url.query))
         self._send(404, {"error": "not found"})
+
+    def _snapshot(self, q):
+        try:
+            def f(name, default):
+                return float(q[name][0]) if name in q else default
+            cx, cy = f("cx", SRC_W / 2.0), f("cy", SRC_H / 2.0)
+            zoom = f("zoom", 1.0)
+            if not all(math.isfinite(v) for v in (cx, cy, zoom)):
+                raise ValueError("non-finite value")
+            if not (ZOOM_MIN <= zoom <= ZOOM_MAX):
+                raise ValueError(f"zoom must be within {ZOOM_MIN}..{ZOOM_MAX}")
+        except ValueError as e:
+            return self._send(400, {"error": str(e)})
+        try:
+            jpeg, rect = take_snapshot(cx, cy, zoom)
+        except TimeoutError as e:
+            return self._send(504, {"error": str(e)})
+        except RuntimeError as e:
+            return self._send(503, {"error": str(e)})
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(jpeg)))
+        self.send_header("X-Rect", "%d,%d,%d,%d" % rect)
+        self.send_header("X-Source", f"{SRC_W}x{SRC_H}")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(jpeg)
 
     def do_POST(self):
         if not self._allowed():
@@ -494,6 +633,14 @@ def on_media_configure(factory, media):
         return
     VIEW.snap()
     _applied_rect = None
+    _snap.update(valve=pipeline.get_by_name('snapvalve'),
+                 crop=pipeline.get_by_name('snapcrop'),
+                 sink=pipeline.get_by_name('snapsink'))
+    if None in _snap.values():
+        print("view: snapshot branch NOT FOUND", flush=True)
+    else:
+        _snap["crop"].get_static_pad('sink').add_probe(
+            Gst.PadProbeType.BUFFER, snap_probe, _snap["crop"])
     vc.get_static_pad('sink').add_probe(Gst.PadProbeType.BUFFER, crop_probe, vc)
     print(f"view: crop element bound (scaler={SCALER})", flush=True)
 

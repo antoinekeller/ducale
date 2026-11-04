@@ -47,6 +47,22 @@ except Exception as e:
 image_embeds = None
 original_image = None  # keep original image for drawing
 
+
+def draw_boxes(pil_image, objects, label, out_path):
+    """Save a copy of pil_image with the boxes (normalised 0..1) drawn on it."""
+    img_cv = cv2.cvtColor(np.array(pil_image), cv2.COLOR_RGB2BGR)
+    h, w = img_cv.shape[:2]
+    for box in objects:
+        x1, y1 = int(box['x_min'] * w), int(box['y_min'] * h)
+        x2, y2 = int(box['x_max'] * w), int(box['y_max'] * h)
+        cv2.rectangle(img_cv, (x1, y1), (x2, y2), (0, 255, 0), 2)
+        (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
+        ty = max(y1 - 5, th)
+        cv2.rectangle(img_cv, (x1, ty - th), (x1 + tw, ty), (0, 0, 0), -1)
+        cv2.putText(img_cv, label, (x1, ty - 2), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.6, (255, 255, 255), 1)
+    cv2.imwrite(out_path, img_cv)
+
 # ---------------------------------------------------------------------------
 # Warm-up.
 #
@@ -258,6 +274,35 @@ while True:
             output_path = "/tmp/points.png"
             cv2.imwrite(output_path, img_cv)
             response = {"points": points, "image": output_path}
+
+    elif cmd == "detect_image":
+        # Atomic encode + detect on a given file. Unlike encode/detect above it
+        # does NOT touch the shared image_embeds / original_image, so it can be
+        # used by other programs while someone is in the interactive console.
+        # Errors are returned, never raised: an exception here would kill the
+        # server and cost a ~90s model reload.
+        try:
+            path = request["path"]
+            question = request["question"]
+            out = request.get("out")
+            t0 = time.time()
+            img = Image.open(path).convert("RGB")
+            embeds = model.encode_image(img)
+            _sync()
+            t1 = time.time()
+            objects = model.detect(embeds, question)["objects"]
+            _sync()
+            t2 = time.time()
+            if out:
+                draw_boxes(img, objects, question, out)
+            response = {
+                "objects": objects,
+                "size": [img.size[0], img.size[1]],
+                "image": out,
+                "timings": {"encode": round(t1 - t0, 2), "detect": round(t2 - t1, 2)},
+            }
+        except Exception as e:
+            response = {"error": f"{type(e).__name__}: {e}"}
 
     else:
         response = "❌ Error: Unknown command"

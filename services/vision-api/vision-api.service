@@ -1,0 +1,16 @@
+[Unit]
+Description=Vision API (zoom on a described object: VLM + video zoom)
+After=network.target video-streaming.service vlm-server.service
+
+[Service]
+User=nano
+# the VLM virtualenv: it already has msgpack, the service itself is stdlib only
+ExecStart=/home/nano/vlm/env/bin/python3 /usr/local/bin/vision-api.py
+Restart=always
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+# tight on RAM (the model holds most of the 8 GB): keep this service small
+MemoryMax=200M
+
+[Install]
+WantedBy=multi-user.target
