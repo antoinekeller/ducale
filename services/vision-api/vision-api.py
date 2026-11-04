@@ -1,32 +1,43 @@
 #!/usr/bin/env python3
-"""Vision API: "zoom on <something>" by combining the VLM and the video zoom API.
+"""Vision API: the VLM (Moondream2) and "zoom on <something>", over HTTP/JSON.
 
-  POST /zoom_on  {"target": "the shoes"}            find it, then zoom the video on it
-  POST /find     {"target": "the shoes"}            find it, do not move the view
-  GET  /health                                      VLM socket + video API status
-  GET  /last                                        result of the last request
+Listens on 127.0.0.1 only. The outside world reaches it through the video service's
+port (8080), which forwards /zoom_on, /find and /vlm/* here (see video-rtsp.py).
 
-/zoom_on options (all optional except target):
-  padding   1.6        window = box * padding (>=1). Bigger = more context around it
-  duration  2.0        zoom animation seconds (0..30)
-  pick      "largest"  "largest" | "first" | "all" (box enclosing all) | <index>
-  refine    true       second pass, see below
+  POST /zoom_on        {"target": "the shoes"}   find it, then zoom the video on it
+  POST /vlm/query      {"question": "..."}       short answer about the image
+  POST /vlm/detect     {"target": "shoes"}       boxes (source pixels) + overlay image
+  POST /vlm/points     {"target": "shoes"}       points (source pixels) + overlay image
+  POST /vlm/encode     {}                        keep an image encoded, returns image_id
+  GET  /vlm/health  /vlm/last  /vlm/overlay/<file>
+  (/find is an alias of /vlm/detect)
 
-How /zoom_on works
-  1. GET video-api /snapshot            full-field-of-view frame (1280x720)
-  2. VLM detect_image(frame, target)    boxes, normalised 0..1
-  3. box -> source pixels -> (cx, cy, zoom) and POST video-api /view
-  Refine (default on): after step 2 the video already starts flying to a wide
-  window around the box (a slow move that outlasts the refine, so the final
-  target flows on from it without stopping), while a second snapshot of exactly that window (cut from
-  the 4K source, so it has far more detail on the object than the downscaled full
-  frame) is sent to the VLM. The tight box from that pass sets the final view.
-  If the second pass finds nothing the first box is used.
+Image source for query/detect/points/encode (default "full"):
+  "source": "full"                   the whole field of view (cut from the live 4K frame)
+  "source": "view"                   what the video stream shows right now
+  "source": {"cx":..,"cy":..,"zoom":..}   any window of the frame (source pixels)
+  "image_id": N                      reuse an image kept by /vlm/encode: no snapshot, no
+                                     ~1.8 s encode. There is ONE cached image; encoding
+                                     another (here or in the `vlm` console) expires the
+                                     old id -> HTTP 410.
 
+/zoom_on options: padding 1.6, duration 2.0, pick "largest"|"first"|"all"|<index>,
+refine true. How it works: full-FOV snapshot -> VLM detect -> box -> (cx, cy, zoom)
+-> POST /view. With refine, the video flies towards a wide window around the box (a
+slow move that outlasts the refine, so the final target flows on from it) while a second
+snapshot of exactly that window, cut from the 4K source and so far more detailed, is
+detected again; its tighter box sets the final view.
+
+While the VLM loads (~70 s) and warms up (~20 s) after a restart, VLM calls fail fast with
+503 and {"code": "vlm_loading", "retry_after_s": N} plus a Retry-After header, before any
+snapshot is taken. Other VLM failures: "vlm_not_running", "vlm_failed", "vlm_restarted"
+(it went away during the request), "vlm_timeout" (504). The zoom API is unaffected.
+
+Coordinates in every response are SOURCE pixels (3840x2160) like the video API.
 Runs with the VLM's python (it has msgpack); everything else is the stdlib.
-Coordinates everywhere in responses are SOURCE pixels (3840x2160) like the video API.
 
-Env: VISION_PORT=8090  VIDEO_API=http://127.0.0.1:8080  VLM_SOCKET=/tmp/vlm.sock
+Env: VISION_PORT=8090  VISION_BIND=127.0.0.1  VIDEO_API=http://127.0.0.1:8080
+     VLM_SOCKET=/tmp/vlm.sock
 """
 import ipaddress
 import json
@@ -41,16 +52,20 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("VISION_PORT", "8090"))
+BIND = os.environ.get("VISION_BIND", "127.0.0.1")
 VIDEO_API = os.environ.get("VIDEO_API", "http://127.0.0.1:8080").rstrip("/")
 VLM_SOCKET = os.environ.get("VLM_SOCKET", "/tmp/vlm.sock")
-WORKDIR = "/tmp/vision-api"          # served by image-server on :8000 at /vision-api/
+WORKDIR = "/tmp/vision-api"
 VLM_TIMEOUT = 90.0
+VLM_STATUS_PATH = "/tmp/vlm-status.json"   # written by vlm-server.py
+VLM_EXPECTED_LOAD_S = 100                  # measured: ~72 s model load + ~18 s warm-up
 
 SRC_W, SRC_H = 3840, 2160
 ZOOM_MIN, ZOOM_MAX = 1.0, 6.0
 REFINE_CONTEXT = 3.0                 # refine window = box * this (min), see zoom_on
 REFINE_OVERHEAD = 0.3                # snapshot + I/O around the second VLM pass (s)
 COARSE_MARGIN = 1.0                  # first move outlasts the refine by this (s)
+OVERLAY_PREFIX = "/vlm/overlay/"
 ALLOWED_NETS = [ipaddress.ip_network(n) for n in (
     "127.0.0.0/8", "10.42.0.0/24", "192.168.55.0/24")]
 
@@ -62,7 +77,7 @@ class ApiError(Exception):
 
 
 # ---------------------------------------------------------------------------
-# Pure geometry (unit-tested in tests/test_vision_math.py)
+# Pure geometry (unit-tested in tests/test_vision_api.py)
 # ---------------------------------------------------------------------------
 
 def clamp(v, lo, hi):
@@ -85,6 +100,11 @@ def box_to_source(obj, rect):
     y0 = top + clamp(obj["y_min"], 0.0, 1.0) * h
     y1 = top + clamp(obj["y_max"], 0.0, 1.0) * h
     return (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+
+
+def point_to_source(pt, rect):
+    left, top, w, h = rect
+    return (left + clamp(pt["x"], 0.0, 1.0) * w, top + clamp(pt["y"], 0.0, 1.0) * h)
 
 
 def area(b):
@@ -149,9 +169,25 @@ def refine_choice(first, boxes, pick):
     return max(near, key=lambda b: iou(b, first))
 
 
+def rect_json(rect):
+    return dict(zip(("left", "top", "width", "height"), rect))
+
+
+def box_json(b):
+    return {"x0": round(b[0]), "y0": round(b[1]), "x1": round(b[2]), "y1": round(b[3])}
+
+
 # ---------------------------------------------------------------------------
 # Backends
 # ---------------------------------------------------------------------------
+
+def video_get_json(path):
+    try:
+        with urllib.request.urlopen(f"{VIDEO_API}{path}", timeout=5) as r:
+            return json.loads(r.read())
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise ApiError(502, f"video API unreachable: {e}")
+
 
 def video_snapshot(cx, cy, zoom):
     """-> (jpeg bytes, rect) from the video service."""
@@ -161,9 +197,24 @@ def video_snapshot(cx, cy, zoom):
             rect = tuple(int(v) for v in r.headers["X-Rect"].split(","))
             return r.read(), rect
     except urllib.error.HTTPError as e:
-        raise ApiError(502, f"video snapshot failed: HTTP {e.code} {e.read()[:200]!r}")
+        raise video_error("snapshot", e)
     except (urllib.error.URLError, OSError, KeyError, ValueError) as e:
-        raise ApiError(502, f"video API unreachable: {e}")
+        raise ApiError(502, f"video API unreachable: {e}", code="video_unreachable",
+                       retry_after_s=10)
+
+
+def video_error(what, http_error):
+    """An error answer from the video API -> an ApiError with its message and code."""
+    try:
+        info = json.loads(http_error.read())
+        message = info.get("error") or f"HTTP {http_error.code}"
+    except (ValueError, AttributeError):
+        info, message = {}, f"HTTP {http_error.code}"
+    extra = {"code": info.get("code") or "video_error"}
+    if isinstance(info.get("retry_after_s"), (int, float)):
+        extra["retry_after_s"] = info["retry_after_s"]
+    return ApiError(503 if http_error.code in (503, 504) else 502,
+                    f"video {what} failed: {message}", **extra)
 
 
 def video_set_view(cx, cy, zoom, duration):
@@ -174,80 +225,105 @@ def video_set_view(cx, cy, zoom, duration):
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
-        raise ApiError(502, f"video /view failed: HTTP {e.code} {e.read()[:200]!r}")
+        raise video_error("/view", e)
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise ApiError(502, f"video API unreachable: {e}")
 
 
+def vlm_status():
+    """What the VLM server says about itself (its status file, checked against the
+    process that wrote it). -> {"state": ready|loading|warming_up|failed|not_running,
+    "elapsed_s": seconds since that process started, "detail": ...}"""
+    try:
+        with open(VLM_STATUS_PATH) as f:
+            st = json.load(f)
+        pid = int(st["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"state": "not_running", "detail": "no status from the VLM server"}
+    if not os.path.exists(f"/proc/{pid}"):
+        return {"state": "not_running", "detail": "the VLM server process is gone"}
+    state = st.get("state")
+    if state not in ("ready", "loading", "warming_up", "failed"):
+        state = "not_running"
+    started = st.get("started")
+    elapsed = round(time.time() - started) if isinstance(started, (int, float)) else None
+    return {"state": state, "elapsed_s": elapsed, "detail": st.get("detail")}
+
+
+def require_vlm():
+    """Fail fast and clearly if the VLM cannot take requests (before any snapshot)."""
+    st = vlm_status()
+    state = st["state"]
+    if state == "ready" and os.path.exists(VLM_SOCKET):
+        return
+    if state in ("loading", "warming_up"):
+        elapsed = st.get("elapsed_s") or 0
+        left = max(5, VLM_EXPECTED_LOAD_S - elapsed)
+        what = "loading the model" if state == "loading" else "warming up"
+        raise ApiError(503, f"VLM is {what} ({elapsed} s so far, usually ~{VLM_EXPECTED_LOAD_S} s "
+                            f"in total): retry in about {left} s",
+                       code="vlm_loading", retry_after_s=left, vlm_state=state)
+    if state == "failed":
+        raise ApiError(503, f"VLM failed to start: {st.get('detail')}", code="vlm_failed",
+                       vlm_state=state)
+    raise ApiError(503, "VLM is not running (restarting?): retry in about a minute",
+                   code="vlm_not_running", retry_after_s=60, vlm_state="not_running")
+
+
 def vlm_request(request):
     import msgpack                      # only in the VLM virtualenv
-    if not os.path.exists(VLM_SOCKET):
-        raise ApiError(503, "VLM not ready (still loading or not running)")
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(VLM_TIMEOUT)
     try:
-        s.connect(VLM_SOCKET)
+        try:
+            s.connect(VLM_SOCKET)
+        except (FileNotFoundError, ConnectionRefusedError):
+            require_vlm()                           # explains why, if it can
+            raise ApiError(503, "VLM refused the connection: retry shortly",
+                           code="vlm_unreachable", retry_after_s=10)
         s.sendall(msgpack.packb(request))
         unpacker = msgpack.Unpacker(raw=False)
         while True:
             chunk = s.recv(65536)
             if not chunk:
-                raise ApiError(502, "VLM closed the connection")
+                raise ConnectionResetError
             unpacker.feed(chunk)
             for obj in unpacker:
                 return obj
     except ApiError:
         raise
-    except (OSError, socket.timeout) as e:
-        raise ApiError(503, f"VLM error: {e}")
+    except (ConnectionResetError, BrokenPipeError):
+        raise ApiError(503, "the VLM server restarted or closed the connection during the "
+                            "request: retry in about two minutes",
+                       code="vlm_restarted", retry_after_s=VLM_EXPECTED_LOAD_S)
+    except socket.timeout:
+        raise ApiError(504, f"the VLM did not answer within {VLM_TIMEOUT:.0f} s",
+                       code="vlm_timeout")
+    except OSError as e:
+        raise ApiError(503, f"VLM error: {e}", code="vlm_unreachable", retry_after_s=10)
     finally:
         s.close()
 
 
-def vlm_detect(path, target, out):
-    res = vlm_request({"cmd": "detect_image", "path": path, "question": target,
-                       "out": out})
+# The one image kept encoded in the VLM server, and the region of the frame it shows.
+_cache = {"image_id": None, "rect": None}
+
+
+def vlm_call(cmd, **fields):
+    res = vlm_request({"cmd": cmd, **fields})
     if not isinstance(res, dict):
         raise ApiError(502, f"unexpected VLM reply: {res!r}"[:300])
     if "error" in res:
+        if res.get("code") == "image_expired":
+            _cache.update(image_id=None, rect=None)
+            raise ApiError(410, res["error"], code="image_expired")
         raise ApiError(502, f"VLM: {res['error']}")
     return res
 
 
-def detect_region(name, target, cx, cy, zoom):
-    """Snapshot of (cx, cy, zoom) -> VLM -> boxes in source pixels."""
-    jpeg, rect = video_snapshot(cx, cy, zoom)
-    path = f"{WORKDIR}/{name}.jpg"
-    with open(path, "wb") as f:
-        f.write(jpeg)
-    res = vlm_detect(path, target, f"{WORKDIR}/{name}_detect.png")
-    boxes = [box_to_source(o, rect) for o in res["objects"]]
-    return boxes, rect, res.get("timings", {})
-
-
-def box_json(b):
-    return {"x0": round(b[0]), "y0": round(b[1]), "x1": round(b[2]), "y1": round(b[3])}
-
-
 # ---------------------------------------------------------------------------
-# Operations
+# Image sources
 # ---------------------------------------------------------------------------
-
-_busy = threading.Lock()        # one VLM job at a time (the GPU/RAM is tight)
-_last = {}
-
-
-def parse_common(body):
-    if not isinstance(body, dict):
-        raise ApiError(400, "body must be a JSON object")
-    target = body.get("target")
-    if not isinstance(target, str) or not normalize_target(target):
-        raise ApiError(400, "'target' (text) is required")
-    target = normalize_target(target)
-    if len(target) > 100:
-        raise ApiError(400, "'target' too long (max 100 characters)")
-    return target
-
 
 def number(body, key, default, lo, hi):
     v = body.get(key, default)
@@ -258,19 +334,143 @@ def number(body, key, default, lo, hi):
     return float(v)
 
 
-def op_find(body):
-    target = parse_common(body)
-    region = body.get("region") or {}
-    cx = number(region, "cx", SRC_W / 2.0, 0, SRC_W)
-    cy = number(region, "cy", SRC_H / 2.0, 0, SRC_H)
-    zoom = number(region, "zoom", 1.0, ZOOM_MIN, ZOOM_MAX)
+def current_view_window():
+    """(cx, cy, zoom) of what the stream shows right now."""
+    rect = video_get_json("/view")["rect"]
+    return (rect["left"] + rect["width"] / 2.0, rect["top"] + rect["height"] / 2.0,
+            clamp(SRC_W / rect["width"], ZOOM_MIN, ZOOM_MAX))
+
+
+def parse_source(body):
+    """'source' (or the older 'region') -> (cx, cy, zoom)."""
+    src = body.get("source", body.get("region", "full"))
+    if src is None or src == "full":
+        return SRC_W / 2.0, SRC_H / 2.0, 1.0
+    if src == "view":
+        return current_view_window()
+    if isinstance(src, dict):
+        return (number(src, "cx", SRC_W / 2.0, 0, SRC_W),
+                number(src, "cy", SRC_H / 2.0, 0, SRC_H),
+                number(src, "zoom", 1.0, ZOOM_MIN, ZOOM_MAX))
+    raise ApiError(400, "source must be 'full', 'view' or {cx, cy, zoom}")
+
+
+def acquire(body, name):
+    """The image an operation works on.
+    -> (fields for the VLM request, rect shown by the image, snapshot jpeg path or None)"""
+    image_id = body.get("image_id")
+    if image_id is not None:
+        if "source" in body or "region" in body:
+            raise ApiError(400, "give either image_id or source, not both")
+        if isinstance(image_id, bool) or not isinstance(image_id, int):
+            raise ApiError(400, "'image_id' must be an integer")
+        if _cache["image_id"] != image_id:
+            raise ApiError(410, f"image_id {image_id} expired or unknown; POST /vlm/encode again",
+                           code="image_expired")
+        return {"image_id": image_id}, _cache["rect"], None
+    cx, cy, zoom = parse_source(body)
+    jpeg, rect = video_snapshot(cx, cy, zoom)
+    path = f"{WORKDIR}/{name}.jpg"
+    with open(path, "wb") as f:
+        f.write(jpeg)
+    return {"path": path}, rect, path
+
+
+def text_field(body, key, max_len):
+    v = body.get(key)
+    if not isinstance(v, str) or not v.strip():
+        raise ApiError(400, f"'{key}' (text) is required")
+    if len(v) > max_len:
+        raise ApiError(400, f"'{key}' too long (max {max_len} characters)")
+    return v.strip()
+
+
+def object_body(body):
+    if not isinstance(body, dict):
+        raise ApiError(400, "body must be a JSON object")
+    return body
+
+
+def parse_common(body):
+    target = normalize_target(text_field(object_body(body), "target", 100))
+    if not target:
+        raise ApiError(400, "'target' (text) is required")
+    return target
+
+
+# ---------------------------------------------------------------------------
+# Operations
+# ---------------------------------------------------------------------------
+
+_busy = threading.Lock()        # one VLM job at a time (the GPU/RAM is tight)
+_last = {}
+
+
+def op_encode(body):
+    object_body(body)
+    if "image_id" in body:
+        raise ApiError(400, "encode takes a source, not an image_id")
+    require_vlm()
     t0 = time.time()
-    boxes, rect, vt = detect_region("find", target, cx, cy, zoom)
-    return {"target": target, "found": len(boxes),
-            "boxes": [box_json(b) for b in boxes],
-            "region": dict(zip(("left", "top", "width", "height"), rect)),
-            "timings_s": {**vt, "total": round(time.time() - t0, 2)},
-            "overlay": "/vision-api/find_detect.png"}
+    fields, rect, _ = acquire(body, "encode")
+    res = vlm_call("encode_image", path=fields["path"])
+    _cache.update(image_id=res["image_id"], rect=rect)
+    return {"image_id": res["image_id"], "region": rect_json(rect),
+            "timings_s": {**res.get("timings", {}), "total": round(time.time() - t0, 2)},
+            "note": "one cached image: encoding another one (here or in the vlm "
+                    "console) expires this id"}
+
+
+def op_query(body):
+    question = text_field(object_body(body), "question", 300)
+    brief = body.get("brief", True)
+    if not isinstance(brief, bool):
+        raise ApiError(400, "'brief' must be true or false")
+    require_vlm()
+    t0 = time.time()
+    fields, rect, _ = acquire(body, "query")
+    res = vlm_call("query_image", question=question, brief=brief, **fields)
+    return {"question": question, "answer": res["answer"],
+            "image_id": fields.get("image_id"), "region": rect_json(rect),
+            "timings_s": {**res.get("timings", {}), "total": round(time.time() - t0, 2)}}
+
+
+def op_detect(body):
+    target = parse_common(body)
+    require_vlm()
+    t0 = time.time()
+    fields, rect, _ = acquire(body, "detect")
+    res = vlm_call("detect_image", question=target, out=f"{WORKDIR}/detect.png", **fields)
+    boxes = [box_to_source(o, rect) for o in res["objects"]]
+    return {"target": target, "found": len(boxes), "boxes": [box_json(b) for b in boxes],
+            "image_id": fields.get("image_id"), "region": rect_json(rect),
+            "timings_s": {**res.get("timings", {}), "total": round(time.time() - t0, 2)},
+            "overlay": OVERLAY_PREFIX + "detect.png"}
+
+
+def op_points(body):
+    target = parse_common(body)
+    require_vlm()
+    t0 = time.time()
+    fields, rect, _ = acquire(body, "points")
+    res = vlm_call("points_image", question=target, out=f"{WORKDIR}/points.png", **fields)
+    pts = [point_to_source(p, rect) for p in res["points"]]
+    return {"target": target, "found": len(pts),
+            "points": [{"x": round(x), "y": round(y)} for x, y in pts],
+            "image_id": fields.get("image_id"), "region": rect_json(rect),
+            "timings_s": {**res.get("timings", {}), "total": round(time.time() - t0, 2)},
+            "overlay": OVERLAY_PREFIX + "points.png"}
+
+
+def detect_region(name, target, cx, cy, zoom):
+    """Snapshot of (cx, cy, zoom) -> VLM -> boxes in source pixels (for /zoom_on)."""
+    jpeg, rect = video_snapshot(cx, cy, zoom)
+    path = f"{WORKDIR}/{name}.jpg"
+    with open(path, "wb") as f:
+        f.write(jpeg)
+    res = vlm_call("detect_image", path=path, question=target,
+                   out=f"{WORKDIR}/{name}_detect.png")
+    return [box_to_source(o, rect) for o in res["objects"]], rect, res.get("timings", {})
 
 
 def op_zoom_on(body):
@@ -284,6 +484,7 @@ def op_zoom_on(body):
     refine = body.get("refine", True)
     if not isinstance(refine, bool):
         raise ApiError(400, "'refine' must be true or false")
+    require_vlm()
     t0 = time.time()
     timings = {}
 
@@ -292,7 +493,7 @@ def op_zoom_on(body):
     timings["pass1"] = vt
     result = {"target": target, "found": len(boxes),
               "boxes": [box_json(b) for b in boxes],
-              "overlays": {"full": "/vision-api/full_detect.png"}}
+              "overlays": {"full": OVERLAY_PREFIX + "full_detect.png"}}
     if not boxes:
         result.update(error=f"no '{target}' found", moved=False,
                       timings_s={"total": round(time.time() - t0, 2), **timings})
@@ -312,14 +513,26 @@ def op_zoom_on(body):
         # velocity when it is retargeted) instead of stopping and restarting.
         coarse_duration = 0.0 if duration == 0 else coarse_move_duration(vt, duration)
         video_set_view(ccx, ccy, cz, coarse_duration)
-        boxes2, rect2, vt2 = detect_region("refine", target, ccx, ccy, cz)
+        refine_error = None
+        try:
+            boxes2, rect2, vt2 = detect_region("refine", target, ccx, ccy, cz)
+        except ApiError as e:
+            # The VLM went away (or failed) after the first pass. The video is already
+            # on its way to the wide window: finish the zoom on the first-pass box
+            # instead of failing and leaving the view half-way.
+            boxes2, rect2, vt2, refine_error = [], None, {}, e
         timings["pass2"] = vt2
-        result["overlays"]["refine"] = "/vision-api/refine_detect.png"
+        result["overlays"]["refine"] = OVERLAY_PREFIX + "refine_detect.png"
         better = refine_choice(chosen, boxes2, pick) if boxes2 else None
-        if better is not None:
+        if refine_error is not None:
+            result["overlays"].pop("refine")
+            result["refine"].update(status="failed", error=refine_error.message,
+                                    code=refine_error.extra.get("code"),
+                                    note="kept the first-pass box")
+        elif better is not None:
             final = view_for_box(better, padding)
             result["refine"].update(status="refined", box=box_json(better),
-                                    region=dict(zip(("left", "top", "width", "height"), rect2)))
+                                    region=rect_json(rect2))
         else:
             result["refine"].update(
                 status="no_detection" if not boxes2 else "no_overlap",
@@ -335,15 +548,27 @@ def op_zoom_on(body):
 
 
 def health():
-    out = {"vlm_socket": os.path.exists(VLM_SOCKET)}
+    vlm = vlm_status()
+    out = {"vlm": vlm, "vlm_socket": os.path.exists(VLM_SOCKET),
+           "cached_image_id": _cache["image_id"]}
     try:
         with urllib.request.urlopen(f"{VIDEO_API}/view", timeout=3) as r:
             out["video_api"] = r.status == 200
     except Exception as e:
         out["video_api"] = False
         out["video_error"] = str(e)
-    out["ok"] = out["vlm_socket"] and out["video_api"]
+    out["ok"] = vlm["state"] == "ready" and out["vlm_socket"] and out["video_api"]
     return out
+
+
+ROUTES = {
+    "/zoom_on": op_zoom_on,
+    "/find": op_detect,                 # alias, the original name
+    "/vlm/detect": op_detect,
+    "/vlm/query": op_query,
+    "/vlm/points": op_points,
+    "/vlm/encode": op_encode,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -351,7 +576,7 @@ def health():
 # ---------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "vision-api/1"
+    server_version = "vision-api/2"
 
     def log_message(self, fmt, *args):
         pass
@@ -361,6 +586,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
+        if isinstance(obj, dict) and isinstance(obj.get("retry_after_s"), (int, float)):
+            self.send_header("Retry-After", str(int(obj["retry_after_s"])))
         self.end_headers()
         self.wfile.write(data)
 
@@ -371,24 +598,42 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return any(ip in n for n in ALLOWED_NETS)
 
-    def _overlay_urls(self, result):
-        host = (self.headers.get("Host") or "").split(":")[0]
+    def _absolute_urls(self, result):
+        """Overlay paths -> full URLs on the host the client used (the video
+        service forwards the Host header, so this is its public address:port)."""
+        host = self.headers.get("Host") or ""
         if not host:
             return
         def fix(v):
-            return f"http://{host}:8000{v}" if isinstance(v, str) and v.startswith("/vision-api/") else v
+            return f"http://{host}{v}" if isinstance(v, str) and v.startswith(OVERLAY_PREFIX) else v
         if isinstance(result.get("overlays"), dict):
             result["overlays"] = {k: fix(v) for k, v in result["overlays"].items()}
         if "overlay" in result:
             result["overlay"] = fix(result["overlay"])
 
+    def _overlay(self, name):
+        path = os.path.join(WORKDIR, name)
+        if not re.fullmatch(r"[A-Za-z0-9_]+\.(png|jpg)", name) or not os.path.isfile(path):
+            return self._send(404, {"error": "no such overlay"})
+        with open(path, "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png" if name.endswith(".png") else "image/jpeg")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
         if not self._allowed():
             return self._send(403, {"error": "forbidden"})
-        path = self.path.split("?")[0].rstrip("/")
-        if path == "/health":
+        path = self.path.split("?")[0]
+        if path.startswith(OVERLAY_PREFIX):
+            return self._overlay(path[len(OVERLAY_PREFIX):])
+        path = path.rstrip("/")
+        if path in ("/vlm/health", "/health"):
             return self._send(200, health())
-        if path == "/last":
+        if path in ("/vlm/last", "/last"):
             return self._send(200, _last or {"note": "no request yet"})
         self._send(404, {"error": "not found"})
 
@@ -396,7 +641,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._allowed():
             return self._send(403, {"error": "forbidden"})
         path = self.path.split("?")[0].rstrip("/")
-        op = {"/zoom_on": op_zoom_on, "/find": op_find}.get(path)
+        op = ROUTES.get(path)
         if op is None:
             return self._send(404, {"error": "not found"})
         try:
@@ -404,6 +649,8 @@ class Handler(BaseHTTPRequestHandler):
             if n > 8192:
                 raise ApiError(400, "body too large")
             body = json.loads(self.rfile.read(n) or b"{}")
+        except ApiError as e:
+            return self._send(e.status, {"error": e.message})
         except (ValueError, json.JSONDecodeError):
             return self._send(400, {"error": "invalid JSON"})
         if not _busy.acquire(blocking=False):
@@ -415,24 +662,28 @@ class Handler(BaseHTTPRequestHandler):
             status = e.status
             result = e.extra.get("result", {"error": e.message})
             result.setdefault("error", e.message)
+            for k, v in e.extra.items():
+                if k != "result":
+                    result.setdefault(k, v)
         except Exception as e:                      # never kill the server
             status, result = 500, {"error": f"{type(e).__name__}: {e}"}
         finally:
             _busy.release()
-        self._overlay_urls(result)
+        self._absolute_urls(result)
         _last.clear()
         _last.update({"request": path, "body": body, "status": status,
                       "result": result, "at": time.strftime("%H:%M:%S")})
-        print(f"{path} {body.get('target')!r} -> {status} "
+        label = (body.get("target") or body.get("question") or "") if isinstance(body, dict) else ""
+        print(f"{path} {label!r} -> {status} "
               f"{result.get('timings_s', {}).get('total', '')}s", flush=True)
         self._send(status, result)
 
 
 def main():
     os.makedirs(WORKDIR, exist_ok=True)
-    srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    srv = ThreadingHTTPServer((BIND, PORT), Handler)
     srv.daemon_threads = True
-    print(f"vision API on :{PORT} (video {VIDEO_API}, vlm {VLM_SOCKET})", flush=True)
+    print(f"vision API on {BIND}:{PORT} (video {VIDEO_API}, vlm {VLM_SOCKET})", flush=True)
     srv.serve_forever()
 
 

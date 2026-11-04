@@ -45,12 +45,25 @@ curl -X POST http://192.168.55.1:8080/view/reset
 curl http://192.168.55.1:8080/view
 ```
 
+## One port
+
+`/zoom_on`, `/find` and `/vlm/*` on this same port are forwarded to the vision service
+(`docs/vision-api.md`).
+
 ## Snapshot
 
 `GET /snapshot?cx=&cy=&zoom=` returns a 1280x720 JPEG cut from the live 4K frame for that
 window, independent of the current view (default: the whole field of view). Header
 `X-Rect: left,top,width,height` gives the exact source-pixel region. It costs about 50 ms
 and does not disturb the stream. Used by the vision API (`docs/vision-api.md`).
+
+The camera pipeline only exists while at least one RTSP client is connected (the RTSP server
+tears it down when the last one leaves, whatever `suspend_mode` says; verified with the
+original script too). `video-keepalive.service` is a permanent local client that keeps it up,
+so snapshots, the vision API and `/tmp/latest.jpg` work with nobody watching. Without it,
+`/snapshot` answers 504 `video_no_frame`. Cost: about 3 % of one core and 23 MB for the
+client, plus the pipeline itself running all the time (about 1.8 cores of the 6). To go back
+to "only while watched": `sudo systemctl disable --now video-keepalive`.
 
 ## Behaviour notes
 

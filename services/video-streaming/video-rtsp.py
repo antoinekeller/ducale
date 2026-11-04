@@ -34,6 +34,9 @@ Virtual zoom / pan / tilt
                       pixel of the CURRENT 1280x720 image to centre on
                  optional "duration": seconds (0 = instant, default 2)
     POST /view/reset                                  back to centre, x3
+    POST /zoom_on, /find, /vlm/query|detect|points|encode, GET /vlm/health|last|overlay/..
+                 forwarded to the vision service (127.0.0.1:8090, services/vision-api),
+                 so everything is reachable on this one port. 502 if it is down.
     GET  /snapshot?cx=&cy=&zoom=     JPEG (1280x720) cut from the live 4K frame,
                  independent of the current view. Default = the whole field of
                  view. Headers X-Rect "left,top,width,height" (source pixels) and
@@ -66,6 +69,8 @@ import os
 import time
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import urllib.error
+import urllib.request
 from urllib.parse import parse_qs, urlparse
 
 import gi
@@ -400,6 +405,16 @@ def take_snapshot(cx, cy, zoom, timeout=3.0):
 # HTTP API
 # ---------------------------------------------------------------------------
 
+VISION_UPSTREAM = os.environ.get("VISION_UPSTREAM", "http://127.0.0.1:8090").rstrip("/")
+PROXY_TIMEOUT = 120.0                 # a VLM job can take a while
+
+
+def _is_proxied(path):
+    """Paths served by the vision service, forwarded as they are."""
+    p = path.split("?")[0].rstrip("/")
+    return p in ("/zoom_on", "/find") or p == "/vlm" or p.startswith("/vlm/")
+
+
 ALLOWED_NETS = [ipaddress.ip_network(n) for n in (
     "127.0.0.0/8", "10.42.0.0/24", "192.168.55.0/24")]
 
@@ -498,6 +513,8 @@ class ApiHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._allowed():
             return self._send(403, {"error": "forbidden"})
+        if _is_proxied(self.path):
+            return self._proxy("GET")
         url = urlparse(self.path)
         path = url.path.rstrip("/")
         if path == "/view":
@@ -505,6 +522,40 @@ class ApiHandler(BaseHTTPRequestHandler):
         if path == "/snapshot":
             return self._snapshot(parse_qs(url.query))
         self._send(404, {"error": "not found"})
+
+    def _proxy(self, method):
+        """Forward the request to the vision service and relay its answer
+        (status, content type and body, so JSON and overlay images both work)."""
+        body = None
+        if method == "POST":
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return self._send(400, {"error": "bad Content-Length"})
+            if n > 8192:
+                return self._send(400, {"error": "body too large"})
+            body = self.rfile.read(n)
+        headers = {"Content-Type": self.headers.get("Content-Type", "application/json")}
+        if self.headers.get("Host"):
+            headers["Host"] = self.headers["Host"]     # lets it build URLs for this address
+        req = urllib.request.Request(VISION_UPSTREAM + self.path, data=body,
+                                     method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=PROXY_TIMEOUT) as r:
+                status, hdrs, data = r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e:            # 4xx/5xx from the service: relay
+            status, hdrs, data = e.code, e.headers, e.read()
+        except (urllib.error.URLError, OSError) as e:
+            return self._send(502, {"error": f"vision service unavailable: {e}",
+                                    "code": "vision_unavailable", "retry_after_s": 10})
+        self.send_response(status)
+        self.send_header("Content-Type", hdrs.get("Content-Type", "application/json"))
+        self.send_header("Content-Length", str(len(data)))
+        for h in ("Cache-Control", "Retry-After"):
+            if hdrs.get(h):
+                self.send_header(h, hdrs[h])
+        self.end_headers()
+        self.wfile.write(data)
 
     def _snapshot(self, q):
         try:
@@ -521,7 +572,10 @@ class ApiHandler(BaseHTTPRequestHandler):
         try:
             jpeg, rect = take_snapshot(cx, cy, zoom)
         except TimeoutError as e:
-            return self._send(504, {"error": str(e)})
+            return self._send(504, {
+                "error": f"{e}: the camera pipeline is not running. It only runs while a "
+                         "stream client is connected: is video-keepalive.service active?",
+                "code": "video_no_frame", "retry_after_s": 5})
         except RuntimeError as e:
             return self._send(503, {"error": str(e)})
         self.send_response(200)
@@ -536,6 +590,8 @@ class ApiHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._allowed():
             return self._send(403, {"error": "forbidden"})
+        if _is_proxied(self.path):
+            return self._proxy("POST")
         path = self.path.rstrip("/")
         try:
             if path == "/view":

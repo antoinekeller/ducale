@@ -1,59 +1,156 @@
-# Vision API ("zoom on the shoes")
+# Vision API: the VLM and "zoom on the shoes"
 
-HTTP/JSON on port **8090** (service `vision-api`, `services/vision-api/vision-api.py`).
-Same access rule as the zoom API: localhost, hotspot (10.42.0.0/24) and USB
-(192.168.55.0/24) only, no authentication. It combines the VLM (Moondream2) with the
-video zoom API; all coordinates in responses are **source pixels** (3840x2160).
+Everything is on **one port, 8080**, together with the zoom API: the video service forwards
+`/zoom_on`, `/find` and `/vlm/*` to the vision service (`services/vision-api`), which only
+listens on 127.0.0.1:8090. Access rule as for the zoom API: localhost, hotspot
+(10.42.0.0/24) and USB (192.168.55.0/24) only, no authentication. If the vision service or
+the model is down, the zoom API keeps working and these calls answer 502/503.
+
+All coordinates in responses are **source pixels** (3840x2160), like the zoom API.
+
+```
+curl -X POST http://192.168.55.1:8080/zoom_on   -d '{"target":"the shoes"}'
+curl -X POST http://192.168.55.1:8080/vlm/query -d '{"question":"what is on the table?"}'
+curl -X POST http://192.168.55.1:8080/vlm/detect -d '{"target":"shoes"}'
+curl -X POST http://192.168.55.1:8080/vlm/points -d '{"target":"shoes"}'
+```
+
+## Image source
+
+`query`, `detect`, `points` and `encode` look at one image. Choose it with `source`:
+
+| `source` | image |
+|----------|-------|
+| `"full"` (default) | the whole field of view, cut from the live 4K frame |
+| `"view"` | what the video stream shows right now |
+| `{"cx":..,"cy":..,"zoom":..}` | any window of the frame (source pixels, zoom 1..6) |
+
+Every response has `region` (the part of the frame the image shows, source pixels), so
+boxes and points are already converted back to the full frame.
+
+### Keeping an image encoded: `image_id`
+
+Encoding an image costs about 1.8 s; a query or detect on top is much cheaper. To ask
+several things about the same image, encode it once:
+
+```
+curl -X POST .../vlm/encode -d '{"source":"view"}'           -> {"image_id": 7, ...}
+curl -X POST .../vlm/query  -d '{"image_id":7,"question":"how many shoes?"}'
+curl -X POST .../vlm/detect -d '{"image_id":7,"target":"shoes"}'
+```
+
+There is **one** cached image (the embeddings are large and the Jetson is short on RAM). It is
+the same slot as the interactive `vlm` console's current image: encoding a new image, through
+the API or in the console, expires the previous id. A stale or unknown id returns **410**
+(`"code": "image_expired"`); encode again. `image_id` and `source` cannot be combined.
+One-shot calls (no `image_id`) encode for that call only and do not touch the cache.
 
 ## Endpoints
 
-### `POST /zoom_on`
-```
-curl -X POST http://192.168.55.1:8090/zoom_on -d '{"target": "the shoes"}'
-```
+| | body | returns |
+|--|------|---------|
+| `POST /vlm/query` | `question` (<=300 chars), `brief` (default true: a single short sentence) | `answer` |
+| `POST /vlm/detect` (alias `/find`) | `target` | `found`, `boxes` (`x0,y0,x1,y1`), `overlay` |
+| `POST /vlm/points` | `target` | `found`, `points` (`x,y`), `overlay` |
+| `POST /vlm/encode` | `source` | `image_id` |
+| `POST /zoom_on` | `target`, see below | the chosen box and the final view |
+| `GET /vlm/health` | | VLM socket, video API, `cached_image_id` |
+| `GET /vlm/last` | | the last request and its result |
+| `GET /vlm/overlay/<name>.png` | | annotated image of the last detect/points/zoom_on |
+
+`overlay` values are full URLs on the address you used (e.g.
+`http://192.168.55.1:8080/vlm/overlay/detect.png`). Articles are stripped from `target`
+("the shoes" -> "shoes"). One job at a time: **429** if busy, **503** while the VLM loads,
+**502** on a backend failure, **400** for bad input.
+
+## `/zoom_on`
+
 | field | default | |
 |-------|---------|--|
-| `target` | required | what to find. Articles are stripped ("the shoes" -> "shoes"), max 100 chars |
-| `padding` | 1.6 | final window = box x padding (1..10). Bigger = more context around the object |
+| `target` | required | what to find |
+| `padding` | 1.6 | final window = box x padding (1..10) |
 | `duration` | 2.0 | zoom animation seconds (0..30) |
-| `pick` | `"largest"` | several matches: `"largest"`, `"first"`, `"all"` (box enclosing all), or an index (0 = first) |
-| `refine` | true | second pass, see below |
+| `pick` | `"largest"` | several matches: `"largest"`, `"first"`, `"all"` (box enclosing all), or an index |
+| `refine` | true | second pass, below |
 
-Returns 200 with `found`, all `boxes`, the `chosen` one, the final `view` (`cx`, `cy`,
-`zoom`), the `refine` outcome, `timings_s` and `overlays` (annotated detection images,
-served by image-server on :8000). Nothing found: **404** and the view is not moved.
-Busy (one job at a time): **429**. VLM still loading: **503**. Backend failure: 502.
+1. Snapshot of the whole field of view (1280x720, independent of the current zoom).
+2. VLM detect -> boxes -> source pixels.
+3. **Refine:** the video starts flying to a wide window around the box, a slow move that
+   outlasts the second pass, while a second snapshot of exactly that window is detected
+   again. That snapshot is cut from the 4K source, so the object has far more detail and the
+   tight box is much better. The final view comes from it, and the video flows on from the
+   first move without stopping (the zoom API keeps the current velocity when retargeted).
+   No second detection / no overlap with the first box -> the first box is used.
+4. `POST /view` with the final centre and zoom (limited to 1..6).
 
-### `POST /find`
-Same detection, no zoom. Optional `"region": {"cx":..,"cy":..,"zoom":..}` searches that
-part of the frame instead of the whole field of view.
-
-### `GET /health`, `GET /last`
-Backend status; the last request and its result (handy for debugging from a browser).
-
-## How it works
-
-1. `GET video :8080/snapshot` - the whole field of view, 1280x720, cut from the live 4K frame
-   (independent of the current zoom, so the target can be anywhere in front of the camera).
-2. VLM `detect_image` -> boxes (0..1), converted to source pixels.
-3. **Refine** (default): the video immediately starts flying to a wide window (box x 3)
-   while a second snapshot of exactly that window is detected again. That snapshot is cut
-   from the 4K source, so the object has far more detail than in the downscaled full frame
-   and the tight box is much better. The final view comes from the second box. If the second
-   pass finds nothing (`status: no_detection`) or nothing overlapping the first box
-   (`no_overlap`), the first box is used.
-4. `POST video :8080/view` with the final centre and zoom (zoom limited to 1..6).
-
-Expect about 6-8 s end to end: 2 x (encode ~1.8 s + detect ~1.2 s) plus the final 2 s animation.
+Not found: **404**, the view is not moved. About 5 s end to end, plus the final animation.
 `"refine": false` halves the model time.
+
+## Errors, and what happens while the VLM loads
+
+After a restart the model takes ~70 s to load and ~20 s to warm up. During that time every
+VLM call fails **fast** (before any snapshot is taken) with a clear, machine-readable error;
+the zoom API (`/view`, `/snapshot`, ...) is not affected.
+
+```
+$ curl -i -X POST http://192.168.55.1:8080/vlm/query -d '{"question":"what is this?"}'
+HTTP/1.0 503 Service Unavailable
+Retry-After: 62
+{"error": "VLM is loading the model (38 s so far, usually ~100 s in total): retry in about 62 s",
+ "code": "vlm_loading", "retry_after_s": 62, "vlm_state": "loading"}
+```
+
+| status | `code` | meaning |
+|--------|--------|---------|
+| 400 | | bad input (checked first, even while the VLM loads) |
+| 404 | | `/zoom_on`: nothing found, the view was not moved |
+| 410 | `image_expired` | the `image_id` is stale (another image was encoded, or the VLM restarted) |
+| 429 | | another VLM job is running |
+| 503 | `vlm_loading` | loading or warming up; `retry_after_s` and a `Retry-After` header say how long |
+| 503 | `vlm_not_running` | no VLM server process (restarting?); retry in about a minute |
+| 503 | `vlm_failed` | it could not start; `error` has the reason |
+| 503 | `vlm_restarted` | it went away **during** the request; retry in about two minutes |
+| 503 | `vlm_unreachable` | claims to be ready but refuses connections; retry shortly |
+| 504 | `vlm_timeout` | no answer within 90 s |
+| 503 | `video_no_frame` | the camera pipeline is not running (is `video-keepalive` active?) |
+| 502 | `video_unreachable` | the video API did not answer |
+| 502 | `vision_unavailable` | the vision service itself is down (answered by the video service) |
+| 502 | | the video API or the VLM failed in another way |
+
+`GET /vlm/health` always answers: `{"vlm": {"state": "loading", "elapsed_s": 38}, "video_api": true,
+"cached_image_id": null, "ok": false}`. Poll it to wait for `"ok": true` instead of retrying calls.
+The state comes from `/tmp/vlm-status.json`, written by `vlm-server.py` (`loading` ->
+`warming_up` -> `ready`, or `failed`) and only trusted if the process that wrote it is alive.
+After a VLM restart the cached `image_id` is gone (410), so encode again.
+
+If the VLM disappears **between the two passes of `/zoom_on`**, the zoom is still finished on
+the first-pass box instead of failing half-way: the response has `"refine": {"status":
+"failed", "code": "vlm_restarted", ...}`. If it fails during the first pass, the view is not moved.
+
+## The `vlm` console
+
+`vlm` (on the Jetson, `/usr/local/bin/vlm`) is a client of this API, nothing more. It needs
+only python3, so you can also run it from your laptop: `VLM_API=http://192.168.55.1:8080 vlm`
+(copy `services/vlm/vlm`). It works whenever the API does, and fails with the same clear
+messages while the VLM loads.
+
+```
+vlm> encode view                  keep the current view encoded (image id kept for you)
+vlm> what is on the floor?        fast: reuses it
+vlm> detect shoes                 boxes + overlay URL
+vlm> zoom --all the shoes         find them and zoom the video on them
+vlm> status                       VLM state, video API, cached image
+```
+
+`encode [full|view|CX,CY,ZOOM]` (default `full`) replaces the old `encode <path>`: the API only
+looks at live camera images. Without a prior `encode`, each question snapshots and encodes
+fresh. The old socket commands still exist in `vlm-server.py` but nothing uses them any more.
 
 ## Notes
 
 - Moondream gives no confidence scores, so `largest` is the only automatic choice among
-  several matches. Use `/find` to see them all first.
-- One job at a time: the model and the RAM are tight on the Orin Nano (8 GB).
+  several matches. Use `/vlm/detect` to see them all first.
 - Single shot, not tracking: a detection takes seconds.
-- The `vlm` interactive console is not disturbed: the API uses the stateless `detect_image`
-  command of the VLM server, not the shared "current image".
-- Tests: `python3 -m unittest discover -s tests -v` (geometry and the whole flow against
-  a fake video API and fake VLM; no Jetson needed).
+- The console `vlm` keeps working: it uses the same server through its own commands.
+- Tests: `python3 -m unittest discover -s tests -v` (geometry, the whole flow against a fake
+  video API and fake VLM, the VLM cache logic with a fake model, the forwarding; no Jetson).

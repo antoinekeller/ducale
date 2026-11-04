@@ -3,6 +3,33 @@
 import socket
 import os
 import sys
+import json
+import time
+
+# ---------------------------------------------------------------------------
+# Startup status, for programs that talk to this server (the vision API): while the
+# model loads (~70 s) and warms up (~20 s) there is no socket yet, and a client
+# should be able to say "loading, ~N s left" instead of a bare connection error.
+# Written first thing, before the slow imports.  state: loading -> warming_up ->
+# ready, or failed. A reader must check that `pid` is still alive.
+# ---------------------------------------------------------------------------
+STATUS_PATH = "/tmp/vlm-status.json"
+SOCKET_PATH = "/tmp/vlm.sock"
+_started = time.time()
+
+
+def set_status(state, detail=None):
+    tmp = STATUS_PATH + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"state": state, "pid": os.getpid(), "started": _started,
+                   "since": time.time(), "detail": detail}, f)
+    os.replace(tmp, STATUS_PATH)
+
+
+# a socket left by a previous run would make clients connect to nothing
+if os.path.exists(SOCKET_PATH):
+    os.remove(SOCKET_PATH)
+set_status("loading")
 
 # FORCE OFFLINE MODE - Must be set before importing transformers
 os.environ['TRANSFORMERS_OFFLINE'] = '1'
@@ -10,16 +37,12 @@ os.environ['HF_DATASETS_OFFLINE'] = '1'
 
 import msgpack
 import torch
-import time
 from PIL import Image
 from transformers import AutoModelForCausalLM
 import cv2
 import numpy as np
 
-SOCKET_PATH = "/tmp/vlm.sock"
-
-if os.path.exists(SOCKET_PATH):
-    os.remove(SOCKET_PATH)
+from vlm_api import VlmApi
 
 print("Loading model...")
 
@@ -37,8 +60,10 @@ try:
     )
     model = torch.compile(model)
     print(f"Model loading took {time.time() - start:.02f}s")
+    set_status("warming_up")
 except Exception as e:
     print(f"CRITICAL ERROR: Failed to load model. Reason: {e}")
+    set_status("failed", f"model load failed: {e}")
     # Cleanup the socket before exiting so the next run isn't blocked
     if os.path.exists(SOCKET_PATH):
         os.remove(SOCKET_PATH)
@@ -61,6 +86,21 @@ def draw_boxes(pil_image, objects, label, out_path):
         cv2.rectangle(img_cv, (x1, ty - th), (x1 + tw, ty), (0, 0, 0), -1)
         cv2.putText(img_cv, label, (x1, ty - 2), cv2.FONT_HERSHEY_SIMPLEX,
                     0.6, (255, 255, 255), 1)
+    cv2.imwrite(out_path, img_cv)
+
+
+def draw_points(pil_image, points, label, out_path):
+    """Save a copy of pil_image with the points (normalised 0..1) drawn on it."""
+    img_cv = cv2.cvtColor(np.array(pil_image), cv2.COLOR_RGB2BGR)
+    h, w = img_cv.shape[:2]
+    for pt in points:
+        x, y = int(pt['x'] * w), int(pt['y'] * h)
+        cv2.circle(img_cv, (x, y), 5, (0, 0, 255), -1)
+        (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+        ty = max(y - 8, th)
+        cv2.rectangle(img_cv, (x, ty - th), (x + tw, ty), (0, 0, 0), -1)
+        cv2.putText(img_cv, label, (x, ty - 2), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.5, (255, 255, 255), 1)
     cv2.imwrite(out_path, img_cv)
 
 # ---------------------------------------------------------------------------
@@ -157,10 +197,24 @@ if WARMUP_ENABLED:
 else:
     print("Warm-up disabled (VLM_WARMUP=0)")
 
+def _slot_get():
+    return image_embeds, original_image
+
+
+def _slot_set(embeds, image):
+    global image_embeds, original_image
+    image_embeds, original_image = embeds, image
+
+
+# API commands (encode_image/query_image/detect_image/points_image): see vlm_api.py
+api = VlmApi(model, _slot_get, _slot_set, sync=_sync,
+             draw_boxes=draw_boxes, draw_points=draw_points)
+
 server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 server.bind(SOCKET_PATH)
 server.listen(1)
 
+set_status("ready")
 print("✅ Server ready.")
 
 while True:
@@ -174,6 +228,7 @@ while True:
         path = request["path"]
         original_image = Image.open(path)
         image_embeds = model.encode_image(original_image)
+        api.invalidate()          # image ids handed out by the API are now stale
         w, h = original_image.size
         response = f"✅ Image ({w}x{h}) encoded"
 
@@ -275,34 +330,8 @@ while True:
             cv2.imwrite(output_path, img_cv)
             response = {"points": points, "image": output_path}
 
-    elif cmd == "detect_image":
-        # Atomic encode + detect on a given file. Unlike encode/detect above it
-        # does NOT touch the shared image_embeds / original_image, so it can be
-        # used by other programs while someone is in the interactive console.
-        # Errors are returned, never raised: an exception here would kill the
-        # server and cost a ~90s model reload.
-        try:
-            path = request["path"]
-            question = request["question"]
-            out = request.get("out")
-            t0 = time.time()
-            img = Image.open(path).convert("RGB")
-            embeds = model.encode_image(img)
-            _sync()
-            t1 = time.time()
-            objects = model.detect(embeds, question)["objects"]
-            _sync()
-            t2 = time.time()
-            if out:
-                draw_boxes(img, objects, question, out)
-            response = {
-                "objects": objects,
-                "size": [img.size[0], img.size[1]],
-                "image": out,
-                "timings": {"encode": round(t1 - t0, 2), "detect": round(t2 - t1, 2)},
-            }
-        except Exception as e:
-            response = {"error": f"{type(e).__name__}: {e}"}
+    elif cmd in VlmApi.COMMANDS:
+        response = api.handle(request)
 
     else:
         response = "❌ Error: Unknown command"

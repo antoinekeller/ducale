@@ -2,29 +2,15 @@
 
 Needs PyGObject + GStreamer to import the module (skipped otherwise); no camera.
 """
-import importlib.util
 import math
 import os
 import sys
-import types
 import unittest
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-try:
-    import gi
-    _real_require = gi.require_version
-    gi.require_version = lambda ns, v: None if ns == "GstRtspServer" else _real_require(ns, v)
-    import gi.repository
-    gi.repository.GstRtspServer = types.SimpleNamespace(
-        RTSPMediaFactory=object, RTSPSuspendMode=None, RTSPServer=object)
-    os.environ["VIEW_API_PORT"] = "0"
-    spec = importlib.util.spec_from_file_location(
-        "video_rtsp", os.path.join(HERE, "..", "services", "video-streaming", "video-rtsp.py"))
-    vr = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(vr)
-except Exception as e:                      # pragma: no cover
-    vr = None
-    _why = str(e)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _loader import load_video_rtsp  # noqa: E402
+
+vr = load_video_rtsp()
 
 
 def smoothstep(u):

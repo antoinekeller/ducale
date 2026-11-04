@@ -13,8 +13,9 @@ The Jetson is a deployment target, not the source of truth: edit here, then
 services/
   video-streaming/   RTSP server + virtual zoom/gimbal (video-rtsp.py), unit file
   mavlink-router/    main.conf (Pixhawk on /dev/ttyTHS1 -> TCP :5760 + UDP broadcast), debug.conf
-  vlm/               Moondream2 server (vlm-server.py), `vlm` CLI wrapper, unit file
-  vision-api/        "zoom on the shoes": VLM detection -> video zoom (port 8090)
+  vlm/               Moondream2 server (vlm-server.py + vlm_api.py), unit file, and the `vlm`
+                     console (a plain HTTP client of the API, also runnable from a laptop)
+  vision-api/        VLM over HTTP (query/detect/points/encode) and "zoom on the shoes"; 127.0.0.1:8090
   image-server/      python http.server on :8000 serving /tmp (VLM images)
 network/             hotspot (hostapd/dnsmasq units), NAT + fast-fail route script
 scripts/             deploy.sh, manifest.sh, wifi-revert.sh
@@ -26,7 +27,8 @@ docs/                zoom-api.md, vision-api.md, network.md
 
 ```
 scripts/deploy.sh -d            # what differs between repo and Jetson (no changes)
-scripts/deploy.sh               # install changed files for video mavlink vlm vision image
+scripts/deploy.sh               # install changed files for video mavlink vlm console vision image
+scripts/deploy.sh console       # only the `vlm` console (never reloads the model)
 scripts/deploy.sh video         # only the video service
 scripts/deploy.sh network       # network files; does NOT restart the hotspot
 ```
@@ -45,6 +47,9 @@ scripts/deploy.sh network       # network files; does NOT restart the hotspot
 - A `queue` after the decoder is required: without it decode and crop/scale share
   one thread and fps drops to ~14 while the zoom animates.
 - Output is always 1280x720 H.264 on `rtsp://<jetson>:8554/video`.
+- The camera pipeline exists only while an RTSP client is connected, so
+  `video-keepalive.service` keeps one local client on it: snapshots and the vision API then
+  work with nobody watching (the pipeline then runs permanently, ~1.8 of the 6 cores).
 - Zoom/pan HTTP API on port 8080, see `docs/zoom-api.md`.
 - RC wheel (channel 11) tilts the view through MAVLink (`tcp:127.0.0.1:5760`).
 - `VIEW_SCALER` (or `/home/nano/video-scaler.conf`): `sw` (default) or `nv`
@@ -53,9 +58,12 @@ scripts/deploy.sh network       # network files; does NOT restart the hotspot
 
 ## Vision API in short
 
-`POST :8090/zoom_on {"target": "the shoes"}` finds the object with the VLM on a
-full-field-of-view snapshot, refines on a high-detail crop, and zooms the video on it.
-Details in `docs/vision-api.md`. Deploying `vlm` restarts the model server (~90 s to reload).
+One port for everything, **8080**: `POST /zoom_on {"target": "the shoes"}` finds the object
+with the VLM on a full-field-of-view snapshot, refines on a high-detail crop and zooms the
+video on it; `POST /vlm/query|detect|points|encode` expose the model itself (with an
+`image_id` cache to ask several things about one image). The video service forwards these to
+the vision service on 127.0.0.1:8090. Details in `docs/vision-api.md`. Deploying `vlm`
+restarts the model server (~90 s to reload).
 
 ## Network
 
