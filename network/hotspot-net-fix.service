@@ -1,0 +1,12 @@
+[Unit]
+Description=Hotspot networking fixes (fast-fail route + NAT for AP clients)
+After=network.target hotspot.service hotspot-dhcp.service
+Wants=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/hotspot-net-fix.sh
+
+[Install]
+WantedBy=multi-user.target

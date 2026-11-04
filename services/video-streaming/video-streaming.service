@@ -1,0 +1,18 @@
+[Unit]
+Description=Camera RTSP server (rtsp://<jetson>:8554/video)
+After=network.target
+
+[Service]
+Type=simple
+User=nano
+ExecStartPre=-/usr/bin/v4l2-ctl -d /dev/video0 --set-ctrl=contrast=0,sharpness=4
+Environment=GIMBAL_INVERT=1
+ExecStart=/usr/bin/python3 /usr/local/bin/video-rtsp.py
+# Prime the pipeline once so /tmp/latest.jpg updates before any client has
+# ever connected. With suspend_mode=NONE the pipeline then stays running.
+ExecStartPost=-/bin/bash -c 'sleep 4; timeout 10 gst-launch-1.0 rtspsrc location=rtsp://127.0.0.1:8554/video latency=0 ! fakesink num-buffers=15 >/dev/null 2>&1'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

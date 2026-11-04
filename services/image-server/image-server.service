@@ -1,0 +1,13 @@
+[Unit]
+Description=VLM Image Visualization Server
+After=network.target
+
+[Service]
+User=nano
+# We serve from /tmp because that is where your detection script saves images
+WorkingDirectory=/tmp
+ExecStart=/usr/bin/python3 -m http.server 8000
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

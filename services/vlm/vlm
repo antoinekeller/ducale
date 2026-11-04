@@ -1,0 +1,113 @@
+#!/home/nano/vlm/env/bin/python3
+
+import socket
+import sys
+import msgpack
+import time
+import shlex
+
+# Enable GNU Readline for arrow keys, history, and editing over SSH / macOS
+try:
+    import readline
+except ImportError:
+    pass
+
+SOCKET_PATH = "/tmp/vlm.sock"
+
+def send(request):
+    try:
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.connect(SOCKET_PATH)
+        client.send(msgpack.packb(request))
+        response = msgpack.unpackb(client.recv(10_000_000))
+        client.close()
+        return response
+    except Exception as e:
+        print(f"❌ Socket error: {e}")
+        return None
+
+def print_help():
+    print("Available commands:")
+    print("  encode [image_path]   Encode image (default: /tmp/latest.jpg)")
+    print("  <question>           Ask any question directly (implicit query mode)")
+    print("  detect <object>      Detect objects with bounding boxes")
+    print("  points <object>      Locate objects with point coordinates")
+
+def execute_command(args, raw_line=""):
+    if not args:
+        return
+
+    cmd = args[0]
+    start = time.time()
+
+    if cmd in ("exit", "quit", "q"):
+        sys.exit(0)
+
+    elif cmd == "encode":
+        path = args[1] if len(args) > 1 else "/tmp/latest.jpg"
+        res = send({"cmd": "encode", "path": path})
+        if res:
+            print(f"{res} [{time.time() - start:.01f}s]")
+
+    elif cmd == "detect":
+        if len(args) < 2:
+            print("❌ Usage: detect <object>")
+            return
+        question = " ".join(args[1:])
+        res = send({"cmd": "detect", "question": question})
+        if res and isinstance(res, dict) and 'objects' in res:
+            print(f"Found {len(res['objects'])} {question} [{time.time() - start:.01f}s] See http://10.42.0.1:8000/detect.png")
+        else:
+            print(f"{res} [{time.time() - start:.01f}s]")
+
+    elif cmd == "points":
+        if len(args) < 2:
+            print("❌ Usage: points <object>")
+            return
+        question = " ".join(args[1:])
+        res = send({"cmd": "points", "question": question})
+        if res and isinstance(res, dict) and 'points' in res:
+            print(f"Found {len(res['points'])} {question} [{time.time() - start:.01f}s] See http://10.42.0.1:8000/points.png")
+        else:
+            print(f"{res} [{time.time() - start:.01f}s]")
+
+    elif cmd == "help":
+        print_help()
+
+    else:
+        # Implicit query mode
+        if cmd == "query":
+            question = " ".join(args[1:])
+        else:
+            question = raw_line if raw_line else " ".join(args)
+
+        if not question.strip():
+            print("❌ Usage: query <question>")
+            return
+
+        res = send({"cmd": "query", "question": question})
+        if res:
+            print(f"{res} [{time.time() - start:.01f}s]")
+
+def run_repl():
+    print("🤖 VLM Interactive Console (type 'exit' or Ctrl+D to quit)")
+    print_help()
+    print()
+    while True:
+        try:
+            user_input = input("vlm> ").strip()
+            if not user_input:
+                continue
+            args = shlex.split(user_input)
+            execute_command(args, raw_line=user_input)
+        except (KeyboardInterrupt, EOFError):
+            print("\nExiting.")
+            break
+
+if __name__ == "__main__":
+    if len(sys.argv) == 1:
+        # No arguments given -> enter interactive console
+        run_repl()
+    else:
+        # Standard execution from command line
+        execute_command(sys.argv[1:], raw_line=" ".join(sys.argv[1:]))

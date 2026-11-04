@@ -1,0 +1,19 @@
+[Unit]
+Description=Wifi Hotspot service
+After=sys-subsystem-net-devices-wlan1.device                                                                                                                                                              
+BindsTo=sys-subsystem-net-devices-wlan1.device 
+
+[Service]
+Type=simple
+ExecStartPre=/sbin/iw reg set FR
+ExecStartPre=/sbin/ip link set wlP1p1s0 down
+ExecStartPre=/sbin/ip link set wlan1 down
+ExecStartPre=/sbin/ip addr replace 10.42.0.1/24 dev wlan1
+ExecStartPre=/sbin/ip link set wlan1 mtu 1450
+ExecStartPre=/sbin/ip link set wlan1 txqueuelen 2000
+ExecStartPre=/sbin/ip link set wlan1 up
+ExecStart=/usr/sbin/hostapd /etc/hostapd/hostapd.conf
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+*.bak
+*.bak-*
+*.pyc
+__pycache__/
+env/
+.venv/
+.env
+# real hostapd config holds the Wi-Fi passphrase; only the .example is tracked
+network/hostapd.conf
+*.pcap
+*.ts
