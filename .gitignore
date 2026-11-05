@@ -12,3 +12,7 @@ network/hostapd.conf
 # stray test output
 *.jpg
 *.png
+
+# trained models and generated datasets (big, reproducible with llm/)
+llm/data/
+llm/runs/

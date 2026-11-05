@@ -28,7 +28,7 @@ network/             hotspot (hostapd/dnsmasq units), NAT + fast-fail route scri
 scripts/             deploy.sh, manifest.sh, wifi-revert.sh
 tools/               memory probe and smoke test of the model server (run on the Jetson, not deployed)
 tests/               unit + flow tests for the vision API (no Jetson needed)
-docs/                zoom-api.md, vision-api.md, drone-ai.md, drone-chat.md, network.md
+docs/                zoom-api.md, vision-api.md, drone-ai.md, drone-chat.md, llm-training.md, network.md
 ```
 
 ## Deploy

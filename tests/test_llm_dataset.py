@@ -1,0 +1,55 @@
+"""The dataset generator for the drone-command model (llm/generate_dataset.py): labels are valid by construction,
+the splits do not leak, and the held-out nouns stay out of train."""
+import os
+import random
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "llm"))
+
+import generate_dataset as g
+from schema import decode, encode, validate_calls
+
+
+class Dataset(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        rng = random.Random(0)
+        cls.train = g.make_split(rng, 600, "train")
+        cls.test = g.make_split(rng, 300, "test", seen={r["prompt"] for r in cls.train})
+
+    def test_every_label_is_valid_and_survives_the_compact_format(self):
+        for r in self.train + self.test:
+            self.assertEqual(validate_calls(r["label"]), [], r["prompt"])
+            self.assertEqual(decode(encode(r["label"]["calls"])), r["label"], r["prompt"])
+
+    def test_same_seed_same_data(self):
+        a = g.make_split(random.Random(7), 50, "train")
+        b = g.make_split(random.Random(7), 50, "train")
+        self.assertEqual([r["prompt"] for r in a], [r["prompt"] for r in b])
+
+    def test_no_prompt_is_in_both_splits(self):
+        self.assertFalse({r["prompt"] for r in self.train} & {r["prompt"] for r in self.test})
+
+    def test_zoom_targets_are_english_and_pass_the_safety_pattern(self):
+        import re
+        pattern = re.compile(r"^[a-z0-9][a-z0-9 '\-]*$")          # same rule as services/drone-chat/drone_safety.py
+        targets = [c["args"]["target"] for r in self.train + self.test for c in r["label"]["calls"] if c["fn"] == "zoom_on"]
+        self.assertGreater(len(targets), 20)
+        for t in targets:
+            self.assertTrue(t.startswith("the ") and pattern.match(t), t)
+
+    def test_held_out_nouns_are_drawn_only_for_the_test_split(self):
+        rng = random.Random(1)
+        drawn = {pool: {g.NOUNS.index(g.pick(rng, g.NOUNS, pool)) for _ in range(3000)} for pool in ("train", "test")}
+        self.assertTrue(drawn["train"] and drawn["test"])
+        self.assertTrue(all(i % 4 != 3 for i in drawn["train"]))      # every 4th noun is held out of train
+        self.assertTrue(all(i % 4 == 3 for i in drawn["test"]))
+
+    def test_unseen_nouns_are_tagged_in_test_only(self):
+        self.assertTrue(any(r["tag"] == "novel_noun" for r in self.test))
+        self.assertFalse(any(r["tag"] for r in self.train))
+
+
+if __name__ == "__main__":
+    unittest.main()

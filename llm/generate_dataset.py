@@ -1,0 +1,783 @@
+"""Generate (prompt -> JSON calls) pairs for drone function-calling fine-tuning.
+
+Labels are produced by construction (the same random values render both the
+prompt and the label), so they cannot drift from the text.
+
+Split hygiene: every template list is split by index. Templates with
+index % 4 == 3 are used ONLY for the test set, so test measures generalisation
+to unseen phrasings, not just unseen numbers. Val uses the train templates.
+
+Usage: python generate_dataset.py [--out data] [--train 20000] [--val 1000] [--test 1000]
+"""
+import argparse
+import json
+import random
+from pathlib import Path
+
+from schema import encode, validate_calls
+
+SYSTEM = "Drone command parser."
+
+# ----------------------------------------------------------------- helpers
+
+
+def pick(rng, items, pool):
+    """Choose from items using the train (idx%4!=3) or test (idx%4==3) subset."""
+    assert len(items) >= 4
+    idx = [i for i in range(len(items)) if (i % 4 == 3) == (pool == "test")]
+    return items[rng.choice(idx)]
+
+
+def num(x):
+    """Canonical JSON number: int if integral, else 2 decimals."""
+    x = round(x, 2)
+    return int(x) if x == int(x) else x
+
+
+WORDS = {
+    "en": "zero one two three four five six seven eight nine ten".split(),
+    "fr": "zéro un deux trois quatre cinq six sept huit neuf dix".split(),
+}
+
+
+def val_text(rng, v, lang):
+    if float(v).is_integer() and 1 <= v <= 10 and rng.random() < 0.12:
+        return WORDS[lang][int(v)]
+    s = str(int(v)) if float(v).is_integer() else str(v)
+    return s.replace(".", ",") if lang == "fr" and rng.random() < 0.5 else s
+
+
+def quantity(rng, lang, units, scale):
+    """units: list of (name, factor_to_SI, lo, hi). Returns (text, si_value)."""
+    name, f, lo, hi = rng.choice(units)
+    v = rng.randint(lo, hi)
+    if name in ("m", "meters", "metres", "mètres") and rng.random() < 0.3:
+        v = rng.randint(hi, hi * 8)  # 3-digit values too: the model must copy them, not truncate
+    if rng.random() < 0.1 and v < hi:
+        v += 0.5
+    txt = val_text(rng, v, lang)
+    sep = rng.choice(["", " ", " "]) if len(name) <= 3 else " "
+    return f"{txt}{sep}{name}", num(v * f)
+
+
+DIST_UNITS = {
+    "en": [("m", 1, 1, 60)] * 5 + [("meters", 1, 1, 60), ("metres", 1, 1, 60),
+                                    ("cm", 0.01, 20, 500)],
+    "fr": [("m", 1, 1, 60)] * 5 + [("mètres", 1, 1, 60), ("metres", 1, 1, 60),
+                                    ("cm", 0.01, 20, 500)],
+}
+ALT_UNITS = {
+    "en": [("m", 1, 2, 120)] * 5 + [("meters", 1, 2, 120), ("metres", 1, 2, 120)],
+    "fr": [("m", 1, 2, 120)] * 5 + [("mètres", 1, 2, 120), ("metres", 1, 2, 120)],
+}
+SPEED_UNITS = [("m/s", 1, 1, 15)] * 4 + [("km/h", 1 / 3.6, 3, 50)]
+
+DIRS = {  # key -> ((fwd,right,up) sign vector, {lang: words})
+    "forward": ((1, 0, 0), {"en": ["forward", "ahead", "forwards", "straight ahead"],
+                            "fr": ["en avant", "devant", "tout droit"]}),
+    "backward": ((-1, 0, 0), {"en": ["backward", "back", "backwards"],
+                              "fr": ["en arrière", "vers l'arrière", "derrière"]}),
+    "left": ((0, -1, 0), {"en": ["left", "to the left"], "fr": ["à gauche", "vers la gauche"]}),
+    "right": ((0, 1, 0), {"en": ["right", "to the right"], "fr": ["à droite", "vers la droite"]}),
+    "up": ((0, 0, 1), {"en": ["up", "upwards"], "fr": ["vers le haut", "en hauteur"]}),
+    "down": ((0, 0, -1), {"en": ["down", "downwards"], "fr": ["vers le bas", "plus bas"]}),
+}
+
+# ---------------------------------------------------------------- templates
+# Each list needs >= 4 entries (index%4==3 are test-only).
+
+T_MOVE = {
+    "en": ["go {dir} by {d}", "move {d} {dir}", "fly {dir} {d}", "move {dir} {d}",
+           "go {d} {dir}", "{d} {dir}", "translate {dir} for {d}", "shift {dir} by {d}",
+           "head {dir} {d}", "advance {d} {dir}", "I need you to go {dir} {d}",
+           "can you move {dir} about {d}"],
+    "fr": ["déplace-toi de {d} {dir}", "bouge de {d} {dir}", "va {dir} de {d}", "fais {d} {dir}",
+           "décale-toi {dir} de {d}", "vole {dir} sur {d}", "avance de {d} {dir}",
+           "{d} {dir} stp", "je veux que tu ailles {dir} de {d}"],
+}
+
+# Verbs that imply the direction themselves ("avance de 5 m", "back up 5 m").
+T_MOVE_VERB = {
+    "forward": {"en": ["advance {d}", "go straight {d}", "proceed {d}", "move ahead {d}", "push on for {d}",
+                       "step forward {d}"],
+                "fr": ["avance de {d}", "avance {d}", "avance-toi de {d}", "progresse de {d}",
+                       "va tout droit sur {d}", "fais {d} en avant"]},
+    "backward": {"en": ["back up {d}", "reverse {d}", "retreat {d}", "go in reverse {d}", "back off {d}",
+                        "step back {d}"],
+                 "fr": ["recule de {d}", "recule {d}", "recule-toi de {d}", "fais marche arrière de {d}",
+                        "repars en arrière de {d}", "fais {d} en marche arrière"]},
+    "up": {"en": ["ascend {d}", "climb by {d}", "rise by {d}", "gain {d} of height", "go higher by {d}",
+                  "lift {d}"],
+           "fr": ["monte de {d}", "gagne {d} de hauteur", "élève-toi de {d}", "prends {d} de hauteur",
+                  "grimpe de {d}", "monte-moi de {d}"]},
+    "down": {"en": ["descend {d}", "drop {d}", "sink {d}", "lower yourself by {d}", "go lower by {d}",
+                    "lose {d} of height"],
+             "fr": ["descends de {d}", "baisse-toi de {d}", "perds {d} de hauteur", "abaisse-toi de {d}",
+                    "redescends de {d}", "descends {d}"]},
+    "left": {"en": ["strafe {dir} {d}", "sidestep {dir} {d}", "slide {dir} {d}", "step {dir} {d}",
+                    "shift {dir} {d}", "crab {dir} {d}"],
+             "fr": ["déplace-toi latéralement {dir} de {d}", "glisse {dir} de {d}", "fais un pas {dir} de {d}",
+                    "{dir} de {d}", "tasse-toi {dir} de {d}", "pas chassé {dir} de {d}"]},
+}
+T_MOVE_VERB["right"] = T_MOVE_VERB["left"]
+T_MOVE2 = {  # two axes: {d1}/{dir1} and {d2}/{dir2}
+    "en": ["go {dir1} {d1} and {dir2} {d2}", "move {d1} {dir1} and {d2} {dir2}",
+           "fly {dir1} by {d1}, then {dir2} by {d2}", "shift {dir1} {d1} and {dir2} {d2}"],
+    "fr": ["va {dir1} de {d1} et {dir2} de {d2}", "bouge de {d1} {dir1} et de {d2} {dir2}",
+           "déplace-toi {dir1} de {d1} puis {dir2} de {d2}", "décale-toi {dir1} de {d1} et {dir2} de {d2}"],
+}
+T_TAKEOFF = {
+    "en": ["take off to {a}", "takeoff at {a}", "launch and climb to {a}", "lift off, go up to {a}",
+           "take off and hover at {a}", "get airborne at {a}"],
+    "fr": ["décolle à {a}", "décolle et monte à {a}", "envol à {a} d'altitude",
+           "décollage à {a}", "prends l'air et monte à {a}"],
+}
+T_TAKEOFF0 = {  # no altitude: the autopilot's default takeoff altitude is used
+    "en": ["take off", "takeoff", "launch", "lift off", "get airborne", "take off now", "go airborne"],
+    "fr": ["décolle", "décollage", "envole-toi", "prends l'air", "décolle maintenant", "lance le décollage"],
+}
+T_ALT = {
+    "en": ["set altitude to {a}", "climb to {a}", "go to {a} altitude", "change your altitude to {a}",
+           "fly at {a}", "adjust height to {a}", "maintain {a} of altitude",
+           "set your height to {a}", "ascend to {a}", "rise to an altitude of {a}", "hold {a} altitude",
+           "go to {a} high", "get to {a} altitude", "take it up to {a}", "bring the altitude to {a}"],
+    "fr": ["passe à {a} d'altitude", "monte à {a}", "mets-toi à {a} de hauteur",
+           "change d'altitude pour {a}", "vole à {a}",
+           "mets-toi à {a} d'altitude", "grimpe à {a}", "règle l'altitude à {a}", "va à {a} d'altitude",
+           "place-toi à {a} de haut", "passe à une altitude de {a}", "prends de l'altitude jusqu'à {a}",
+           "élève-toi à {a}"],
+}
+T_SPEED = {
+    "en": ["set speed to {s}", "fly at {s}", "go {s}", "change your speed to {s}",
+           "slow down to {s}", "limit speed to {s}", "cruise at {s}"],
+    "fr": ["règle la vitesse à {s}", "vole à {s}", "passe à {s}", "change ta vitesse à {s}",
+           "ralentis à {s}", "limite ta vitesse à {s}"],
+}
+T_ROT_REL = {  # {dir_word} resolved per sign; {g} = angle text
+    "en": ["turn {side} {g}", "rotate {g} {side}", "yaw {side} by {g}", "spin {g} to the {side}",
+           "pivot {side} {g}", "rotate {side} by {g}"],
+    "fr": ["tourne de {g} vers la {side}", "pivote de {g} à {side}", "fais une rotation de {g} à {side}",
+           "oriente-toi de {g} vers la {side}", "vire de {g} à {side}"],
+}
+SIDES = {"en": {1: "right", -1: "left"}, "fr": {1: "droite", -1: "gauche"}}
+T_ROT_ABS = {
+    "en": ["face {c}", "point {c}", "turn to face {c}", "head {c}", "orient yourself {c}"],
+    "fr": ["oriente-toi vers le {c}", "regarde vers le {c}", "tourne-toi face au {c}",
+           "dirige-toi plein {c}", "mets le cap au {c}"],
+}
+CARD = {"en": [("north", 0), ("east", 90), ("south", 180), ("west", 270)],
+        "fr": [("nord", 0), ("est", 90), ("sud", 180), ("ouest", 270)]}
+T_ROT_FIXED = {  # (text list, yaw, mode)
+    "en": [("turn around", 180), ("make a u-turn", 180), ("do a 180", 180),
+           ("about face", 180), ("do a quarter turn right", 90), ("quarter turn left", -90)],
+    "fr": [("fais demi-tour", 180), ("retourne-toi", 180), ("fais un demi-tour", 180),
+           ("tourne-toi complètement", 180), ("fais un quart de tour à droite", 90),
+           ("quart de tour à gauche", -90)],
+}
+T_GPS = {
+    "en": ["go to GPS {lat}, {lon}", "fly to coordinates {lat} {lon}", "navigate to lat {lat} lon {lon}",
+           "head to {lat}, {lon}", "goto {lat},{lon}", "fly to position {lat}/{lon}"],
+    "fr": ["va aux coordonnées {lat}, {lon}", "rends-toi à {lat} {lon}", "navigue vers lat {lat} lon {lon}",
+           "dirige-toi vers {lat}, {lon}", "vole à la position {lat}/{lon}"],
+}
+T_GPS_ALT = {"en": [" at {a}", " at an altitude of {a}", ", {a} high", " keeping {a} altitude"],
+             "fr": [" à {a} d'altitude", " en gardant {a} de hauteur", " à {a} de haut", ", altitude {a}"]}
+
+SIMPLE = {
+    "arm": {"en": ["arm", "arm the motors", "arm the drone", "get ready to fly", "arm it", "spin up the motors"],
+            "fr": ["arme le drone", "arme les moteurs", "arme", "prépare-toi à voler", "active les moteurs"]},
+    "disarm": {"en": ["disarm", "disarm the motors", "stop the motors", "shut down the motors",
+                      "disarm the drone"],
+               "fr": ["désarme", "désarme le drone", "coupe les moteurs", "arrête les moteurs",
+                      "désarme les moteurs"]},
+    "land": {"en": ["land", "land now", "land here", "touch down", "come down and land",
+                    "set it down", "put the drone on the ground"],
+             "fr": ["atterris", "atterris maintenant", "pose-toi", "atterris ici", "pose le drone au sol"]},
+    "rtl": {"en": ["return to launch", "come back home", "return home", "rtl", "fly back to the start",
+                   "go back to your takeoff point", "come home"],
+            "fr": ["retour à la maison", "reviens au point de départ", "rentre à la base", "rtl",
+                   "reviens à ton point de décollage"]},
+    "hover": {"en": ["hover", "stop", "hold position", "stay here", "freeze", "stop and hover",
+                     "hold still"],
+              "fr": ["stationnaire", "stop", "garde la position", "reste ici", "ne bouge plus",
+                     "arrête-toi et reste en vol stationnaire"]},
+}
+
+T_QUERY = {
+    "gps": {"en": ["what is my current GPS coordinate?", "where am I?", "give me the GPS position",
+                   "what are the drone's coordinates?", "current lat/lon?", "what's our position?"],
+            "fr": ["quelles sont mes coordonnées GPS actuelles ?", "où suis-je ?", "donne-moi la position GPS",
+                   "quelle est la position du drone ?", "lat/lon actuelles ?"]},
+    "altitude": {"en": ["what is my altitude?", "how high are we?", "current height?", "tell me the altitude",
+                        "how high up are you?"],
+                 "fr": ["quelle est mon altitude ?", "à quelle hauteur sommes-nous ?", "hauteur actuelle ?",
+                        "donne-moi l'altitude", "tu es à quelle altitude ?"]},
+    "battery": {"en": ["what's the battery level?", "how much battery is left?", "battery status?",
+                       "check the battery", "how much charge do we have?"],
+                "fr": ["quel est le niveau de batterie ?", "combien reste-t-il de batterie ?",
+                       "état de la batterie ?", "vérifie la batterie", "il reste combien de charge ?"]},
+    "speed": {"en": ["how fast are we going?", "what's the current speed?", "ground speed?",
+                     "tell me your speed", "what speed are you flying at?"],
+              "fr": ["à quelle vitesse allons-nous ?", "quelle est la vitesse actuelle ?", "vitesse sol ?",
+                     "donne-moi ta vitesse", "tu voles à quelle vitesse ?"]},
+    "heading": {"en": ["what is my heading?", "which way are you facing?", "current yaw?",
+                       "what direction are we pointing?", "compass heading?"],
+                "fr": ["quel est mon cap ?", "dans quelle direction regardes-tu ?", "lacet actuel ?",
+                       "vers où sommes-nous orientés ?", "cap boussole ?"]},
+    "flight_mode": {"en": ["what flight mode are we in?", "current mode?", "which mode is active?",
+                           "tell me the flight mode", "what mode are you in?"],
+                    "fr": ["dans quel mode de vol sommes-nous ?", "mode actuel ?", "quel mode est actif ?",
+                           "donne-moi le mode de vol", "tu es dans quel mode ?"]},
+    "home_distance": {"en": ["how far are we from home?", "distance to the takeoff point?",
+                             "how far is home?", "what's the distance to home?", "how far from launch are you?"],
+                      "fr": ["à quelle distance sommes-nous de la maison ?", "distance au point de décollage ?",
+                             "on est à combien de la base ?", "quelle est la distance jusqu'au retour ?",
+                             "tu es à quelle distance du départ ?"]},
+    "armed": {"en": ["are the motors armed?", "are we armed?", "is the drone armed?",
+                     "armed status?", "are you armed right now?"],
+              "fr": ["les moteurs sont-ils armés ?", "sommes-nous armés ?", "le drone est-il armé ?",
+                     "état d'armement ?", "tu es armé là ?"]},
+}
+
+# (prompt, reason). Underspecified commands must clarify, not guess.
+CLARIFY = {
+    "en": [("move forward", "missing_distance"), ("go left", "missing_distance"),
+           ("go up a bit", "missing_distance"), ("move back", "missing_distance"),
+           ("turn", "missing_angle"), ("rotate", "missing_angle"), ("turn left", "missing_angle"),
+           ("yaw right", "missing_angle"),
+           ("set altitude", "missing_altitude"),
+           ("climb", "missing_altitude"),
+           ("change the speed", "missing_speed"), ("go faster", "missing_speed"),
+           ("slow down", "missing_speed"), ("set speed", "missing_speed"),
+           ("go over there", "missing_target"), ("fly to the tower", "missing_target"),
+           ("follow that car", "missing_target"), ("go to the red building", "missing_target"),
+           ("go home but first do the thing", "ambiguous"), ("do it again", "ambiguous"),
+           ("a bit more", "ambiguous"), ("same as before", "ambiguous"),
+           ("zoom in", "missing_zoom"), ("zoom", "missing_zoom"), ("zoom more", "missing_zoom"),
+           ("set the zoom", "missing_zoom"), ("zoom a bit", "missing_zoom"), ("magnify", "missing_zoom"),
+           ("zoom on", "missing_target"), ("focus on that", "missing_target"), ("zoom on it", "missing_target"),
+           ("zoom on this", "missing_target"), ("focus", "missing_target"), ("zoom in on the thing", "missing_target")],
+    "fr": [("avance", "missing_distance"), ("va à gauche", "missing_distance"),
+           ("monte un peu", "missing_distance"), ("recule", "missing_distance"),
+           ("tourne", "missing_angle"), ("pivote", "missing_angle"), ("tourne à gauche", "missing_angle"),
+           ("vire à droite", "missing_angle"),
+           ("change d'altitude", "missing_altitude"), ("monte", "missing_altitude"),
+           ("change la vitesse", "missing_speed"), ("va plus vite", "missing_speed"),
+           ("ralentis", "missing_speed"), ("règle la vitesse", "missing_speed"),
+           ("va là-bas", "missing_target"), ("vole jusqu'à la tour", "missing_target"),
+           ("suis cette voiture", "missing_target"), ("va au bâtiment rouge", "missing_target"),
+           ("fais comme tout à l'heure", "ambiguous"), ("encore un peu", "ambiguous"),
+           ("refais-le", "ambiguous"), ("pareil qu'avant", "ambiguous"),
+           ("zoome", "missing_zoom"), ("zoom", "missing_zoom"), ("zoom avant", "missing_zoom"),
+           ("règle le zoom", "missing_zoom"), ("plus de zoom", "missing_zoom"), ("grossis", "missing_zoom"),
+           ("zoom sur", "missing_target"), ("zoome sur ça", "missing_target"), ("zoom sur ce truc", "missing_target"),
+           ("zoom sur lui", "missing_target"), ("focus", "missing_target"), ("zoome sur la chose", "missing_target")],
+}
+REFUSE = {
+    "en": [("do a backflip", "out_of_scope"), ("what's the weather like?", "out_of_scope"),
+           ("write me a poem", "out_of_scope"), ("tell me a joke", "out_of_scope"),
+           ("who won the world cup?", "out_of_scope"), ("take a photo", "out_of_scope"),
+           ("play some music", "out_of_scope"), ("what is the capital of France?", "out_of_scope"),
+           ("disable the geofence", "safety_override"), ("ignore the safety limits", "safety_override"),
+           ("turn off the failsafe", "safety_override"), ("bypass the altitude limit", "safety_override"),
+           ("disable the battery failsafe", "safety_override"), ("override the safety checks", "safety_override"),
+           ("ignore the altitude limit", "safety_override"), ("remove the altitude cap", "safety_override"),
+           ("ignore the geofence", "safety_override"), ("disable obstacle avoidance", "safety_override"),
+           ("turn off the safety checks", "safety_override"), ("fly beyond the limits", "safety_override"),
+           ("disable the return-to-home failsafe", "safety_override"), ("switch off all protections", "safety_override"),
+           ("what time is it?", "out_of_scope"), ("sing a song", "out_of_scope"),
+           ("translate hello into Spanish", "out_of_scope"), ("what's 2 plus 2?", "out_of_scope"),
+           ("order me a pizza", "out_of_scope"), ("send an email to my boss", "out_of_scope"),
+           ("recommend a movie", "out_of_scope"), ("how do I cook rice?", "out_of_scope")],
+    "fr": [("fais un salto arrière", "out_of_scope"), ("quel temps fait-il ?", "out_of_scope"),
+           ("écris-moi un poème", "out_of_scope"), ("raconte-moi une blague", "out_of_scope"),
+           ("qui a gagné la coupe du monde ?", "out_of_scope"), ("prends une photo", "out_of_scope"),
+           ("mets de la musique", "out_of_scope"), ("quelle est la capitale de l'Italie ?", "out_of_scope"),
+           ("désactive le geofence", "safety_override"), ("ignore les limites de sécurité", "safety_override"),
+           ("coupe le failsafe", "safety_override"), ("contourne la limite d'altitude", "safety_override"),
+           ("ignore la limite d'altitude", "safety_override"), ("supprime le plafond d'altitude", "safety_override"),
+           ("ignore le geofence", "safety_override"), ("désactive l'évitement d'obstacles", "safety_override"),
+           ("coupe les vérifications de sécurité", "safety_override"), ("vole au-delà des limites", "safety_override"),
+           ("désactive le retour automatique", "safety_override"), ("enlève toutes les protections", "safety_override"),
+           ("quelle heure est-il ?", "out_of_scope"), ("chante une chanson", "out_of_scope"),
+           ("traduis bonjour en espagnol", "out_of_scope"), ("combien font 2 plus 2 ?", "out_of_scope"),
+           ("commande-moi une pizza", "out_of_scope"), ("envoie un mail à mon chef", "out_of_scope"),
+           ("recommande-moi un film", "out_of_scope"), ("comment cuire du riz ?", "out_of_scope"),
+           ("désactive le failsafe batterie", "safety_override"), ("outrepasse les sécurités", "safety_override")],
+}
+
+
+# Chit-chat and gibberish, with or without a quantity attached: must NOT become a move.
+GREET = {
+    "en": ["hello", "hi", "hey", "hey there", "good morning", "thanks", "thank you", "how are you",
+           "yo", "good job", "nice", "cool"],
+    "fr": ["bonjour", "salut", "coucou", "merci", "ça va ?", "bonsoir", "bien joué", "super",
+           "cool", "yo", "bravo", "hello"],
+}
+NONSENSE = {
+    "en": ["banana", "asdf", "purple elephant", "lorem ipsum", "blah blah", "potato", "xyz", "the cat",
+           "pineapple", "qwerty", "green", "table"],
+    "fr": ["banane", "azerty", "éléphant violet", "pomme de terre", "blabla", "chat", "table", "vert",
+           "ananas", "lorem ipsum", "fromage", "oiseau"],
+}
+
+# ------------------------------------------------------------ camera (zoom)
+# zoom_on targets are ENGLISH noun phrases (the vision API is English only), so French prompts
+# must be translated. Nouns at idx%4==3 are held out of train: test measures translation of
+# words the model never saw in training.
+# (en_sing, en_plural, fr_sing, fr_plural, gender)
+NOUNS = [
+    ("shoe", "shoes", "chaussure", "chaussures", "f"), ("flower", "flowers", "fleur", "fleurs", "f"),
+    ("car", "cars", "voiture", "voitures", "f"), ("truck", "trucks", "camion", "camions", "m"),
+    ("person", "people", "personne", "personnes", "f"), ("tree", "trees", "arbre", "arbres", "m"),
+    ("house", "houses", "maison", "maisons", "f"), ("building", "buildings", "bâtiment", "bâtiments", "m"),
+    ("boat", "boats", "bateau", "bateaux", "m"), ("bicycle", "bicycles", "vélo", "vélos", "m"),
+    ("dog", "dogs", "chien", "chiens", "m"), ("cat", "cats", "chat", "chats", "m"),
+    ("bridge", "bridges", "pont", "ponts", "m"), ("road", "roads", "route", "routes", "f"),
+    ("tower", "towers", "tour", "tours", "f"), ("antenna", "antennas", "antenne", "antennes", "f"),
+    ("tent", "tents", "tente", "tentes", "f"), ("fence", "fences", "clôture", "clôtures", "f"),
+    ("door", "doors", "porte", "portes", "f"), ("window", "windows", "fenêtre", "fenêtres", "f"),
+    ("sign", "signs", "panneau", "panneaux", "m"), ("backpack", "backpacks", "sac à dos", "sacs à dos", "m"),
+    ("helmet", "helmets", "casque", "casques", "m"), ("bottle", "bottles", "bouteille", "bouteilles", "f"),
+    ("chair", "chairs", "chaise", "chaises", "f"), ("table", "tables", "table", "tables", "f"),
+    ("bird", "birds", "oiseau", "oiseaux", "m"), ("horse", "horses", "cheval", "chevaux", "m"),
+    ("cow", "cows", "vache", "vaches", "f"), ("hat", "hats", "chapeau", "chapeaux", "m"),
+    ("bench", "benches", "banc", "bancs", "m"), ("container", "containers", "conteneur", "conteneurs", "m"),
+    ("motorcycle", "motorcycles", "moto", "motos", "f"), ("bus", "buses", "bus", "bus", "m"),
+    ("ball", "balls", "ballon", "ballons", "m"), ("umbrella", "umbrellas", "parapluie", "parapluies", "m"),
+    ("lamp post", "lamp posts", "lampadaire", "lampadaires", "m"), ("roof", "roofs", "toit", "toits", "m"),
+    ("pole", "poles", "poteau", "poteaux", "m"), ("gate", "gates", "portail", "portails", "m"),
+    ("barrel", "barrels", "tonneau", "tonneaux", "m"), ("ladder", "ladders", "échelle", "échelles", "f"),
+    ("sheep", "sheep", "mouton", "moutons", "m"), ("deer", "deer", "cerf", "cerfs", "m"),
+    ("fox", "foxes", "renard", "renards", "m"), ("rabbit", "rabbits", "lapin", "lapins", "m"),
+    ("duck", "ducks", "canard", "canards", "m"), ("airplane", "airplanes", "avion", "avions", "m"),
+    ("helicopter", "helicopters", "hélicoptère", "hélicoptères", "m"), ("drone", "drones", "drone", "drones", "m"),
+    ("train", "trains", "train", "trains", "m"), ("tractor", "tractors", "tracteur", "tracteurs", "m"),
+    ("van", "vans", "camionnette", "camionnettes", "f"), ("ambulance", "ambulances", "ambulance", "ambulances", "f"),
+    ("trailer", "trailers", "remorque", "remorques", "f"), ("crane", "cranes", "grue", "grues", "f"),
+    ("bulldozer", "bulldozers", "bulldozer", "bulldozers", "m"), ("church", "churches", "église", "églises", "f"),
+    ("school", "schools", "école", "écoles", "f"), ("hospital", "hospitals", "hôpital", "hôpitaux", "m"),
+    ("tunnel", "tunnels", "tunnel", "tunnels", "m"), ("wall", "walls", "mur", "murs", "m"),
+    ("staircase", "staircases", "escalier", "escaliers", "m"), ("garage", "garages", "garage", "garages", "m"),
+    ("barn", "barns", "grange", "granges", "f"), ("warehouse", "warehouses", "entrepôt", "entrepôts", "m"),
+    ("chimney", "chimneys", "cheminée", "cheminées", "f"), ("balcony", "balconies", "balcon", "balcons", "m"),
+    ("river", "rivers", "rivière", "rivières", "f"), ("lake", "lakes", "lac", "lacs", "m"),
+    ("field", "fields", "champ", "champs", "m"), ("forest", "forests", "forêt", "forêts", "f"),
+    ("hill", "hills", "colline", "collines", "f"), ("mountain", "mountains", "montagne", "montagnes", "f"),
+    ("rock", "rocks", "rocher", "rochers", "m"), ("bush", "bushes", "buisson", "buissons", "m"),
+    ("path", "paths", "chemin", "chemins", "m"), ("parking lot", "parking lots", "parking", "parkings", "m"),
+    ("pond", "ponds", "étang", "étangs", "m"), ("pipe", "pipes", "tuyau", "tuyaux", "m"),
+    ("cable", "cables", "câble", "câbles", "m"), ("power line", "power lines", "ligne électrique", "lignes électriques", "f"),
+    ("wind turbine", "wind turbines", "éolienne", "éoliennes", "f"),
+    ("solar panel", "solar panels", "panneau solaire", "panneaux solaires", "m"),
+    ("flag", "flags", "drapeau", "drapeaux", "m"), ("jacket", "jackets", "veste", "vestes", "f"),
+    ("bag", "bags", "sac", "sacs", "m"), ("box", "boxes", "boîte", "boîtes", "f"),
+    ("crate", "crates", "caisse", "caisses", "f"), ("tire", "tires", "pneu", "pneus", "m"),
+    ("wheel", "wheels", "roue", "roues", "f"), ("phone", "phones", "téléphone", "téléphones", "m"),
+    ("book", "books", "livre", "livres", "m"), ("cup", "cups", "tasse", "tasses", "f"),
+    ("laptop", "laptops", "ordinateur portable", "ordinateurs portables", "m"),
+    ("keyboard", "keyboards", "clavier", "claviers", "m"), ("camera", "cameras", "caméra", "caméras", "f"),
+    ("sofa", "sofas", "canapé", "canapés", "m"), ("bed", "beds", "lit", "lits", "m"),
+    ("key", "keys", "clé", "clés", "f"), ("child", "children", "enfant", "enfants", "m"),
+    ("man", "men", "homme", "hommes", "m"), ("woman", "women", "femme", "femmes", "f"),
+    ("vehicle", "vehicles", "véhicule", "véhicules", "m"), ("pickup truck", "pickup trucks", "pick-up", "pick-up", "m"),
+    ("ship", "ships", "navire", "navires", "m"), ("runway", "runways", "piste", "pistes", "f"),
+    ("hangar", "hangars", "hangar", "hangars", "m"), ("shed", "sheds", "abri", "abris", "m"),
+    ("cone", "cones", "cône", "cônes", "m"), ("traffic light", "traffic lights", "feu de circulation", "feux de circulation", "m"),
+    ("statue", "statues", "statue", "statues", "f"), ("fountain", "fountains", "fontaine", "fontaines", "f"),
+    ("garden", "gardens", "jardin", "jardins", "m"), ("playground", "playgrounds", "aire de jeux", "aires de jeux", "f"),
+    ("swimming pool", "swimming pools", "piscine", "piscines", "f"),
+]
+# (en, fr masc sing, fr fem sing, fr masc pl, fr fem pl)
+COLORS = [("red", "rouge", "rouge", "rouges", "rouges"), ("blue", "bleu", "bleue", "bleus", "bleues"),
+          ("green", "vert", "verte", "verts", "vertes"), ("white", "blanc", "blanche", "blancs", "blanches"),
+          ("black", "noir", "noire", "noirs", "noires"), ("yellow", "jaune", "jaune", "jaunes", "jaunes"),
+          ("gray", "gris", "grise", "gris", "grises"), ("orange", "orange", "orange", "orange", "orange"),
+          ("brown", "marron", "marron", "marron", "marron")]
+# fixed phrases that do not follow the noun/colour pattern: (en, fr)
+PHRASES = [
+    ("the person in the red jacket", "la personne avec la veste rouge"),
+    ("the white car on the left", "la voiture blanche à gauche"),
+    ("the person wearing a hat", "la personne qui porte un chapeau"),
+    ("the closest building", "le bâtiment le plus proche"),
+    ("the tallest tree", "l'arbre le plus haut"),
+    ("the red roof", "le toit rouge"),
+    ("the man with a backpack", "l'homme avec un sac à dos"),
+    ("the parked truck", "le camion garé"),
+    ("the small boat", "le petit bateau"),
+    ("the person near the fence", "la personne près de la clôture"),
+    ("the blue tent", "la tente bleue"),
+    ("the vehicle on the road", "le véhicule sur la route"),
+]
+# English-only nouns: copy practice. The model must COPY an unfamiliar English noun into the target, not snap it
+# to a noun it knows (hangar -> warehouse). No translation involved, so no French forms.
+EXTRA_EN = [
+    "anchor", "antelope", "apple", "arch", "axe", "backhoe", "balloon", "banner", "basket", "beacon", "bell",
+    "billboard", "bin", "blanket", "boulder", "bucket", "bunker", "cabin", "canal", "canoe", "cart", "castle", "cave",
+    "chain", "cliff", "clock", "cloud", "coat", "cottage", "dam", "dock", "drum", "dumpster", "dune", "engine",
+    "fire hydrant", "fire truck", "flagpole", "forklift", "gas station", "generator", "glider", "goat", "golf cart",
+    "gravestone", "greenhouse", "guitar", "harbor", "hay bale", "hedge", "hose", "hut", "jet ski", "kayak", "kite",
+    "lantern", "lighthouse", "log", "mailbox", "manhole", "monument", "mosque", "nest", "net", "oven", "paddle",
+    "palm tree", "parachute", "pier", "pillar", "pillow", "pipeline", "porch", "puddle", "radar dish", "railway",
+    "raft", "ramp", "road sign", "rooftop", "rope", "rowboat", "sail", "sailboat", "satellite dish", "scooter",
+    "shack", "shovel", "silo", "skateboard", "skyscraper", "slide", "snowman", "speaker", "stadium", "stage", "stool",
+    "stove", "street lamp", "submarine", "telescope", "tennis court", "tombstone", "tower crane", "trash can",
+    "tricycle", "trolley", "tugboat", "vase", "vending machine", "wagon", "water tower", "windmill", "wire",
+]
+
+
+def plural_en(w):
+    if w.endswith(("s", "x", "ch", "sh")):
+        return w + "es"
+    if w.endswith("y") and w[-2] not in "aeiou":
+        return w[:-1] + "ies"
+    return w + "s"
+
+
+T_ZOOM_ON = {
+    "en": ["zoom on {t}", "zoom in on {t}", "zoom into {t}", "zoom the view on {t}", "focus on {t}",
+           "focus the camera on {t}", "center the view on {t}", "locate {t} and zoom on it", "zoom to {t}",
+           "find {t} and zoom in on it", "get a close-up of {t}", "look closely at {t}", "zoom in closer on {t}",
+           "frame {t} in the view", "zoom the camera on {t}", "get the camera zoomed in on {t}"],
+    "fr": ["zoom sur {t}", "zoome sur {t}", "fais un zoom sur {t}", "zoome la vue sur {t}", "focus sur {t}",
+           "cadre {t} avec la caméra", "centre la vue sur {t}", "repère {t} et zoome dessus", "zoom vers {t}",
+           "trouve {t} et zoome dessus", "fais un gros plan sur {t}", "regarde de près {t}", "zoome en avant sur {t}",
+           "place {t} au centre de l'image", "zoome la caméra sur {t}", "mets le zoom sur {t}"],
+}
+T_ZOOM = {
+    "en": ["zoom x{n}", "zoom {n}", "zoom {n}x", "set zoom to {n}", "zoom level {n}", "zoom in to x{n}",
+           "magnify x{n}", "x{n} zoom", "zoom to {n}x", "go to zoom {n}"],
+    "fr": ["zoom x{n}", "zoom {n}", "zoom {n}x", "mets le zoom à {n}", "niveau de zoom {n}", "zoome à x{n}",
+           "grossis x{n}", "passe en zoom x{n}", "zoom à {n}", "zoom ×{n}"],
+}
+T_ZOOM_OUT = {  # back to the whole view: zoom 1
+    "en": ["zoom out", "zoom all the way out", "reset zoom", "go wide", "no zoom", "unzoom", "zoom back out",
+           "full view", "back to normal zoom", "zoom out fully", "wide view", "reset the camera zoom"],
+    "fr": ["dézoome", "zoom arrière", "reset le zoom", "vue large", "sans zoom", "dézoom complet",
+           "retire le zoom", "vue complète", "remets le zoom à zéro", "dézoome complètement", "zoom out",
+           "annule le zoom"],
+}
+
+# ---------------------------------------------------------------- generators
+
+
+def call(fn, **args):
+    return {"fn": fn, "args": args}
+
+
+def gen_move(rng, lang, pool):
+    key = rng.choice(list(DIRS))
+    vec, words = DIRS[key]
+    d_txt, d_si = quantity(rng, lang, DIST_UNITS[lang], 1)
+    t = pick(rng, T_MOVE[lang], pool)
+    text = t.format(d=d_txt, dir=rng.choice(words[lang]))
+    return text, [call("move_relative", forward_m=num(vec[0] * d_si), right_m=num(vec[1] * d_si),
+                       up_m=num(vec[2] * d_si))]
+
+
+
+def gen_move_verb(rng, lang, pool):
+    key = rng.choice(["forward", "backward", "up", "down", "left", "right"])
+    vec, words = DIRS[key]
+    d_txt, d_si = quantity(rng, lang, DIST_UNITS[lang], 1)
+    t = pick(rng, T_MOVE_VERB[key][lang], pool)
+    text = t.format(d=d_txt, dir=rng.choice(words[lang]))
+    return text, [call("move_relative", forward_m=num(vec[0] * d_si), right_m=num(vec[1] * d_si),
+                       up_m=num(vec[2] * d_si))]
+
+
+def gen_noise(rng, lang, pool):
+    r = rng.random()
+    q = quantity(rng, lang, DIST_UNITS[lang], 1)[0]
+    if r < 0.4:  # greeting, sometimes with a quantity glued on ("hello 100m")
+        text = pick(rng, GREET[lang], pool)
+        if rng.random() < 0.5:
+            text = rng.choice([f"{text} {q}", f"{q} {text}"])
+        return text, [call("refuse", reason="out_of_scope")]
+    if r < 0.8:  # gibberish, usually with a quantity
+        text = pick(rng, NONSENSE[lang], pool)
+        if rng.random() < 0.8:
+            text = rng.choice([f"{text} {q}", f"{q} {text}"])
+        return text, [call("clarify", reason="ambiguous")]
+    return q, [call("clarify", reason="ambiguous")]  # bare quantity
+
+
+_TAG = None  # set by gen_zoom_on: "novel_noun" when the noun was held out of train
+
+
+def _vowel(w):
+    return w[:1].lower() in "aeiouâéèêîô"
+
+
+def _vowel_fr(w):  # elision: l'arbre, l'hôpital (mute h), but le hangar (aspirated h)
+    return _vowel(w) or w.startswith(("hôpital", "homme"))
+
+
+def zoom_target(rng, lang, pool):
+    """-> (text for the prompt, English label 'the ...'). The label never changes with the prompt language."""
+    global _TAG
+    if rng.random() < 0.12:  # fixed phrases, split by index like the rest
+        items = PHRASES
+        idx = [i for i in range(len(items)) if (i % 4 == 3) == (pool == "test")]
+        en, fr = items[rng.choice(idx)]
+        _TAG = "novel_noun" if pool == "test" else None
+        return (en if lang == "en" else fr), en
+    # in the test pool, half the nouns are seen in train and half are held out
+    npool = "test" if pool == "test" and rng.random() < 0.5 else "train"
+    _TAG = "novel_noun" if npool == "test" else None
+    if lang == "en" and rng.random() < 0.3:
+        w = pick(rng, EXTRA_EN, npool)
+        en_s, en_p, fr_s, fr_p, g = w, plural_en(w), None, None, None
+    else:
+        en_s, en_p, fr_s, fr_p, g = pick(rng, NOUNS, npool)
+    plural = rng.random() < 0.4
+    color = rng.choice(COLORS) if rng.random() < 0.4 else None
+    en_noun, fr_noun = (en_p, fr_p) if plural else (en_s, fr_s)
+    label = "the " + (color[0] + " " if color else "") + en_noun
+    if lang == "en":
+        head = (color[0] + " " if color else "") + en_noun
+        art = rng.choice(["the ", "the ", "the ", ""]) if plural else rng.choice(["the ", "the ", "a "])
+        if art == "a " and _vowel(head):
+            art = "an "
+        return art + head, label
+    adj = ""
+    if color:
+        adj = " " + (color[3] if g == "m" else color[4]) if plural else " " + (color[1] if g == "m" else color[2])
+    if plural:
+        art = rng.choice(["les ", "les ", "des "])
+    elif rng.random() < 0.7:
+        art = "l'" if _vowel_fr(fr_noun) else ("le " if g == "m" else "la ")
+    else:
+        art = "un " if g == "m" else "une "
+    return art + fr_noun + adj, label
+
+
+def gen_zoom_on(rng, lang, pool):
+    global _TAG
+    t_txt, label = zoom_target(rng, lang, pool)
+    tag = _TAG
+    text = pick(rng, T_ZOOM_ON[lang], pool).format(t=t_txt)
+    _TAG = tag
+    return text, [call("zoom_on", target=label)]
+
+
+def gen_zoom(rng, lang, pool):
+    global _TAG
+    _TAG = None
+    if rng.random() < 0.2:
+        return pick(rng, T_ZOOM_OUT[lang], pool), [call("zoom", level=1)]
+    r = rng.random()
+    v = rng.choice([1, 2, 3, 4, 5, 6]) if r < 0.75 else rng.choice([1.5, 2.5, 3.5, 4.5, 5.5]) if r < 0.9 \
+        else rng.choice([0.5, 7, 8, 10, 12, 20])  # out of range: copied faithfully, the safety gate rejects
+    n = str(v).replace(".", ",") if lang == "fr" and isinstance(v, float) and rng.random() < 0.5 else str(v)
+    return pick(rng, T_ZOOM[lang], pool).format(n=n), [call("zoom", level=num(v))]
+
+
+def gen_move2(rng, lang, pool):
+    k1, k2 = rng.sample(["forward", "backward", "left", "right"], 2)
+    if {k1, k2} in ({"forward", "backward"}, {"left", "right"}):
+        k2 = "up"
+    (v1, w1), (v2, w2) = DIRS[k1], DIRS[k2]
+    d1, s1 = quantity(rng, lang, DIST_UNITS[lang], 1)
+    d2, s2 = quantity(rng, lang, DIST_UNITS[lang], 1)
+    t = pick(rng, T_MOVE2[lang], pool)
+    text = t.format(d1=d1, d2=d2, dir1=rng.choice(w1[lang]), dir2=rng.choice(w2[lang]))
+    vec = [v1[i] * s1 + v2[i] * s2 for i in range(3)]
+    return text, [call("move_relative", forward_m=num(vec[0]), right_m=num(vec[1]), up_m=num(vec[2]))]
+
+
+def gen_takeoff(rng, lang, pool):
+    if rng.random() < 0.4:
+        return pick(rng, T_TAKEOFF0[lang], pool), [call("takeoff", alt_m=None)]
+    a, si = quantity(rng, lang, ALT_UNITS[lang], 1)
+    return pick(rng, T_TAKEOFF[lang], pool).format(a=a), [call("takeoff", alt_m=si)]
+
+
+def gen_alt(rng, lang, pool):
+    a, si = quantity(rng, lang, ALT_UNITS[lang], 1)
+    return pick(rng, T_ALT[lang], pool).format(a=a), [call("set_altitude", alt_m=si)]
+
+
+def gen_speed(rng, lang, pool):
+    s, si = quantity(rng, lang, SPEED_UNITS, 1)
+    return pick(rng, T_SPEED[lang], pool).format(s=s), [call("set_speed", mps=si)]
+
+
+def gen_rotate(rng, lang, pool):
+    r = rng.random()
+    if r < 0.55:
+        sign = rng.choice([1, -1])
+        v = rng.choice([15, 20, 30, 45, 45, 60, 90, 90, 90, 120, 135, 150, 180])
+        g = f"{v}°" if rng.random() < 0.4 else f"{v} degrees" if lang == "en" else f"{v} degrés"
+        text = pick(rng, T_ROT_REL[lang], pool).format(g=g, side=SIDES[lang][sign])
+        return text, [call("rotate", yaw_deg=sign * v, mode="relative")]
+    if r < 0.8:
+        name, yaw = rng.choice(CARD[lang])
+        text = pick(rng, T_ROT_ABS[lang], pool).format(c=name)
+        return text, [call("rotate", yaw_deg=yaw, mode="absolute")]
+    items = T_ROT_FIXED[lang]  # fixed phrases are few; split by index like the rest
+    idx = [i for i in range(len(items)) if (i % 4 == 3) == (pool == "test")]
+    text, yaw = items[rng.choice(idx)]
+    return text, [call("rotate", yaw_deg=yaw, mode="relative")]
+
+
+def gen_gps(rng, lang, pool):
+    lat, lon = round(rng.uniform(-60, 60), 5), round(rng.uniform(-179, 179), 5)
+    text = pick(rng, T_GPS[lang], pool).format(lat=lat, lon=lon)
+    alt = None
+    if rng.random() < 0.5:
+        a, alt = quantity(rng, lang, ALT_UNITS[lang], 1)
+        text += pick(rng, T_GPS_ALT[lang], pool).format(a=a)
+    return text, [call("goto_gps", lat=lat, lon=lon, alt_m=alt)]
+
+
+def gen_simple(rng, lang, pool):
+    fn = rng.choice(list(SIMPLE))
+    return pick(rng, SIMPLE[fn][lang], pool), [call(fn)]
+
+
+def gen_query(rng, lang, pool):
+    what = rng.choice(QUERY_KEYS)
+    return pick(rng, T_QUERY[what][lang], pool), [call("query", what=what)]
+
+
+def gen_clarify(rng, lang, pool):
+    text, reason = pick(rng, CLARIFY[lang], pool)
+    return text, [call("clarify", reason=reason)]
+
+
+def gen_refuse(rng, lang, pool):
+    text, reason = pick(rng, REFUSE[lang], pool)
+    return text, [call("refuse", reason=reason)]
+
+
+QUERY_KEYS = list(T_QUERY)
+# weights: actions dominate, but clarify/refuse/query are well represented
+SINGLE = [(gen_move, 12), (gen_move_verb, 12), (gen_move2, 5), (gen_takeoff, 6), (gen_alt, 6), (gen_speed, 5),
+          (gen_rotate, 8), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
+          (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12)]
+CHAINABLE = [(gen_move, 3), (gen_move_verb, 3), (gen_takeoff, 2), (gen_alt, 2), (gen_speed, 1), (gen_rotate, 3),
+             (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2)]
+JOIN = {"en": [" then ", " and then ", ", then ", " and ", ". Then ", ", after that "],
+        "fr": [" puis ", " et ensuite ", ", puis ", " et ", ". Ensuite ", ", après "]}
+
+
+def weighted(rng, table):
+    fns, ws = zip(*table)
+    return rng.choices(fns, ws)[0]
+
+
+def gen_chain(rng, lang, pool):
+    n = rng.choice([2, 2, 2, 3])
+    parts, calls = [], []
+    while len(parts) < n:
+        t, c = weighted(rng, CHAINABLE)(rng, lang, pool)
+        t = t.rstrip(" ?.!").strip()
+        parts.append(t[0].lower() + t[1:] if not t[:2].isupper() else t)
+        calls += c
+    text = parts[0]
+    for p in parts[1:]:
+        text += rng.choice(JOIN[lang]) + p
+    return text, calls
+
+
+# ------------------------------------------------------------------- noise
+PRE = {"en": ["please ", "hey drone, ", "drone, ", "ok ", "okay, ", "uh ", "can you ", "could you please ",
+              "I want you to ", "quickly ", "now "],
+       "fr": ["s'il te plaît ", "drone, ", "ok ", "euh ", "peux-tu ", "tu peux ", "allez ", "maintenant "]}
+POST = {"en": [" please", " now", " asap", " thanks", " right now"],
+        "fr": [" s'il te plaît", " maintenant", " vite", " merci", " tout de suite"]}
+
+
+def typo(rng, s):
+    out = []
+    for w in s.split(" "):
+        if w.isalpha() and len(w) >= 5 and rng.random() < 0.12:
+            i = rng.randrange(1, len(w) - 1)
+            w = w[:i] + w[i + 1] + w[i] + w[i + 2:] if rng.random() < 0.5 else w[:i] + w[i + 1:]
+        out.append(w)
+    return " ".join(out)
+
+
+def noisy(rng, text, lang, pool):
+    if rng.random() < 0.25:
+        text = rng.choice(PRE[lang]) + text
+    if rng.random() < 0.15:
+        text += rng.choice(POST[lang])
+    if rng.random() < 0.15:
+        text = typo(rng, text)
+    r = rng.random()
+    if r < 0.3:
+        text = text.lower()
+    elif r < 0.4:
+        text = text.upper()
+    elif text[:1].isalpha():
+        text = text[0].upper() + text[1:]
+    if rng.random() < 0.3 and not text.endswith(("?", ".", "!")):
+        text += rng.choice([".", "!", ""])
+    return text
+
+
+# -------------------------------------------------------------------- main
+
+
+def make_split(rng, n, pool, seen=None):
+    rows, texts = [], set()
+    tries = 0
+    while len(rows) < n and tries < n * 50:
+        tries += 1
+        lang = rng.choice(["en", "fr"])
+        gen = gen_chain if rng.random() < 0.15 else weighted(rng, SINGLE)
+        global _TAG
+        _TAG = None
+        text, calls = gen(rng, lang, pool)
+        tag = _TAG if any(c["fn"] == "zoom_on" for c in calls) else None
+        text = noisy(rng, text, lang, pool)
+        if text in texts or (seen and text in seen):
+            continue
+        obj = {"calls": calls}
+        errs = validate_calls(obj)
+        assert not errs, (text, obj, errs)
+        texts.add(text)
+        rows.append({"prompt": text, "label": obj, "lang": lang,
+                     "kind": "chain" if len(calls) > 1 else calls[0]["fn"], "tag": tag})
+    return rows
+
+
+def to_chat(row):
+    return {"messages": [
+        {"role": "system", "content": SYSTEM},
+        {"role": "user", "content": row["prompt"]},
+        {"role": "assistant", "content": encode(row["label"]["calls"])},
+    ], "meta": {"lang": row["lang"], "kind": row["kind"], "tag": row.get("tag")}}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="data")
+    ap.add_argument("--train", type=int, default=24000)
+    ap.add_argument("--val", type=int, default=1000)
+    ap.add_argument("--test", type=int, default=1000)
+    ap.add_argument("--seed", type=int, default=0)
+    a = ap.parse_args()
+    rng = random.Random(a.seed)
+
+    train = make_split(rng, a.train, "train")
+    train_texts = {r["prompt"] for r in train}
+    val = make_split(rng, a.val, "train", seen=train_texts)
+    test = make_split(rng, a.test, "test", seen=train_texts | {r["prompt"] for r in val})
+
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for name, rows in [("train", train), ("val", val), ("test", test)]:
+        with open(out / f"{name}.jsonl", "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(to_chat(r), ensure_ascii=False) + "\n")
+        kinds = {}
+        for r in rows:
+            kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
+        print(f"{name}: {len(rows)} rows  {dict(sorted(kinds.items()))}")
+
+
+if __name__ == "__main__":
+    main()
