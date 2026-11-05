@@ -1,0 +1,90 @@
+"""Client for the drone camera's HTTP API (video-rtsp.py, port 8080 on the Jetson).
+
+  POST /view     {"zoom": 2}                         virtual zoom, 1 = whole sensor
+  POST /zoom_on  {"target": "the shoes", "pick": "all"}   VLM finds the target, then zooms on it
+  GET  /view                                          current view, including transition_remaining_s
+
+On the Jetson itself the URL is http://127.0.0.1:8080; from a laptop on the USB link it is
+http://192.168.55.1:8080. zoom_on targets must be English (the vision model is English only).
+"""
+import json
+import time
+import urllib.error
+import urllib.request
+
+
+class CameraError(Exception):
+    pass
+
+
+def _body(d):
+    return json.dumps(d, separators=(",", ":"))
+
+
+class Camera:
+    def __init__(self, base_url="http://127.0.0.1:8080"):
+        self.base = base_url.rstrip("/")
+        self.last_curl = ""
+
+    def curl(self, path, body):
+        return f"curl -X POST {self.base}{path} -d '{_body(body)}'"
+
+    def _request(self, path, body=None, timeout=10):
+        data = None if body is None else _body(body).encode()
+        req = urllib.request.Request(self.base + path, data=data, method="GET" if body is None else "POST",
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            try:
+                detail = json.loads(e.read()).get("error", "")
+            except Exception:
+                detail = ""
+            raise CameraError(f"HTTP {e.code} from {path}" + (f": {detail}" if detail else "")) from None
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            hint = " - from a laptop use --camera http://192.168.55.1:8080 or set DRONE_CAMERA_URL" \
+                if "127.0.0.1" in self.base or "localhost" in self.base else ""
+            raise CameraError(f"camera API unreachable at {self.base} ({getattr(e, 'reason', e)}){hint}") from None
+
+    def view(self):
+        return self._request("/view")
+
+    def _settle(self, timeout=8.0):
+        """Wait for the animated view change (2 s by default) to finish."""
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.view().get("transition_remaining_s", 0) <= 0.05:
+                return
+            time.sleep(0.2)
+
+    def set_zoom(self, level):
+        body = {"zoom": int(level) if float(level).is_integer() else level}
+        self.last_curl = self.curl("/view", body)
+        self._request("/view", body)
+        self._settle()
+        return round(self.view().get("zoom", level), 2)
+
+    def zoom_on(self, target, pick="all"):
+        body = {"target": target, "pick": pick}
+        self.last_curl = self.curl("/zoom_on", body)
+        res = self._request("/zoom_on", body, timeout=90)  # two VLM passes, several seconds
+        self._settle()
+        return res
+
+
+class DryRunCamera(Camera):
+    """Prints nothing itself; the executor shows last_curl. Pretends everything worked."""
+
+    def __init__(self):
+        super().__init__("http://127.0.0.1:8080")
+        self.zoom = 3.0  # the video API's default view is x3
+
+    def set_zoom(self, level):
+        self.last_curl = self.curl("/view", {"zoom": int(level) if float(level).is_integer() else level})
+        self.zoom = float(level)
+        return self.zoom
+
+    def zoom_on(self, target, pick="all"):
+        self.last_curl = self.curl("/zoom_on", {"target": target, "pick": pick})
+        return {"target": target, "found": 1, "moved": True, "dry_run": True}

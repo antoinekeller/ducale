@@ -2,7 +2,7 @@
 
 Everything that runs on the drone's Jetson Orin Nano (JetPack 6 / L4T R36.4.4,
 kernel 5.15.148-tegra): the camera RTSP server with the virtual-zoom API, the
-MAVLink router, the VLM server, and the Wi-Fi hotspot setup.
+MAVLink router, the model server (moondream2 VLM and the drone-command LLM), and the Wi-Fi hotspot setup.
 
 The Jetson is a deployment target, not the source of truth: edit here, then
 `scripts/deploy.sh`.
@@ -13,21 +13,31 @@ The Jetson is a deployment target, not the source of truth: edit here, then
 services/
   video-streaming/   RTSP server + virtual zoom/gimbal (video-rtsp.py), unit file
   mavlink-router/    main.conf (Pixhawk on /dev/ttyTHS1 -> TCP :5760 + UDP broadcast), debug.conf
-  vlm/               Moondream2 server (vlm-server.py + vlm_api.py), unit file, and the `vlm`
-                     console (a plain HTTP client of the API, also runnable from a laptop)
+  drone-ai/          the model server that runs as vlm-server.service: moondream2 (int8) and the Qwen
+                     drone-command model in one process, the int8 loader; 127.0.0.1:8091/llm
+  drone-chat/        `drone_chat`: natural language to flight and camera commands (Qwen endpoint,
+                     safety gate, MAVLink to the Pixhawk via mavlink-router, camera API); no service
+  vlm/               original fp16 server (vlm-server.py, no longer started), vlm_api.py (used by
+                     drone-ai), and the `vlm` console (a plain HTTP client of the API, also runnable
+                     from a laptop)
   vision-api/        VLM over HTTP (query/detect/points/encode) and "zoom on the shoes"; 127.0.0.1:8090
   image-server/      python http.server on :8000 serving /tmp (VLM images)
+llm/                 the drone-command model: command schema (also deployed), dataset generator, LoRA
+                     training, evaluation; runs on a GPU box, not on the Jetson
 network/             hotspot (hostapd/dnsmasq units), NAT + fast-fail route script
 scripts/             deploy.sh, manifest.sh, wifi-revert.sh
+tools/               memory probe and smoke test of the model server (run on the Jetson, not deployed)
 tests/               unit + flow tests for the vision API (no Jetson needed)
-docs/                zoom-api.md, vision-api.md, network.md
+docs/                zoom-api.md, vision-api.md, drone-ai.md, drone-chat.md, network.md
 ```
 
 ## Deploy
 
 ```
 scripts/deploy.sh -d            # what differs between repo and Jetson (no changes)
-scripts/deploy.sh               # install changed files for video mavlink vlm console vision image
+scripts/deploy.sh               # install changed files for video mavlink vlm ai chat console vision image
+scripts/deploy.sh ai            # the model server (restarts vlm-server, ~90 s to reload)
+scripts/deploy.sh chat          # drone_chat and its modules (no restart)
 scripts/deploy.sh console       # only the `vlm` console (never reloads the model)
 scripts/deploy.sh video         # only the video service
 scripts/deploy.sh network       # network files; does NOT restart the hotspot
@@ -62,7 +72,7 @@ One port for everything, **8080**: `POST /zoom_on {"target": "the shoes"}` finds
 with the VLM on a full-field-of-view snapshot, refines on a high-detail crop and zooms the
 video on it; `POST /vlm/query|detect|points|encode` expose the model itself (with an
 `image_id` cache to ask several things about one image). The video service forwards these to
-the vision service on 127.0.0.1:8090. Details in `docs/vision-api.md`. Deploying `vlm`
+the vision service on 127.0.0.1:8090. Details in `docs/vision-api.md`. Deploying `vlm` or `ai`
 restarts the model server (~90 s to reload).
 
 ## Network
@@ -84,5 +94,7 @@ deployed by `deploy.sh`.
 ## Not in this repo
 
 - The VLM model weights and Python virtualenv (`/home/nano/vlm/env`, ~1.2 GB).
+- The Qwen drone-command model (`/home/nano/drone-ai/models/qwen05_v9`, 954 MB); how to make and install it is in
+  `docs/drone-ai.md`.
 - The Jetson's own `vlm` git repo (local only, no remote) still exists at
   `/home/nano/vlm/.git`; this repo now carries the same code. Prefer editing here.

@@ -21,6 +21,16 @@ MANIFEST=(
   "ai|services/drone-ai/int8_loader.py|/home/nano/drone-ai/int8_loader.py|664|nano"
   "ai|services/drone-ai/vlm-server.service|/etc/systemd/system/vlm-server.service|644|root"
 
+  # drone_chat: natural language -> the Qwen endpoint -> safety gate -> MAVLink (mavlink-router) and the camera API.
+  # schema.py is the command language shared with the trainer, so it is deployed from llm/. No service: run `drone_chat`.
+  "chat|services/drone-chat/drone_chat|/home/nano/drone-ai/drone_chat|775|nano"
+  "chat|services/drone-chat/drone_chat.py|/home/nano/drone-ai/drone_chat.py|664|nano"
+  "chat|services/drone-chat/drone_exec.py|/home/nano/drone-ai/drone_exec.py|664|nano"
+  "chat|services/drone-chat/drone_link.py|/home/nano/drone-ai/drone_link.py|664|nano"
+  "chat|services/drone-chat/drone_safety.py|/home/nano/drone-ai/drone_safety.py|664|nano"
+  "chat|services/drone-chat/drone_camera.py|/home/nano/drone-ai/drone_camera.py|664|nano"
+  "chat|llm/schema.py|/home/nano/drone-ai/schema.py|664|nano"
+
   # the `vlm` console: a plain HTTP client, so changing it never reloads the model
   "console|services/vlm/vlm|/home/nano/vlm/vlm|775|nano"
 
@@ -46,6 +56,7 @@ declare -A RESTART=(
   [vlm]="vlm-server"
   [ai]="vlm-server"
   [console]=""
+  [chat]=""
   [image]="image-server"
   [vision]="vision-api"
   [network]=""

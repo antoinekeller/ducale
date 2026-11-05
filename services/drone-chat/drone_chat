@@ -1,0 +1,9 @@
+#!/bin/bash
+# Run the drone chat on the Jetson:  ~/drone-ai/drone_chat   (extra flags are passed through, e.g. --no-drone, --dry-run)
+#   LLM    -> http://127.0.0.1:8091   (Qwen inside the combined vlm-server service)
+#   camera -> http://127.0.0.1:8080   (video-rtsp, the default of drone_chat.py)
+#   drone  -> tcp:127.0.0.1:5760      (mavlink-router -> the REAL Pixhawk; --no-drone for camera only, --dry-run to simulate)
+cd "$(dirname "$(readlink -f "$0")")"
+export DRONE_LLM="${DRONE_LLM:-http://127.0.0.1:8091}"
+export DRONE_MAVLINK="${DRONE_MAVLINK:-tcp:127.0.0.1:5760}"
+exec /usr/bin/python3 drone_chat.py "$@"
