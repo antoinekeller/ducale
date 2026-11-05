@@ -119,7 +119,7 @@ Retry-After: 62
 
 `GET /vlm/health` always answers: `{"vlm": {"state": "loading", "elapsed_s": 38}, "video_api": true,
 "cached_image_id": null, "ok": false}`. Poll it to wait for `"ok": true` instead of retrying calls.
-The state comes from `/tmp/vlm-status.json`, written by `vlm-server.py` (`loading` ->
+The state comes from `/tmp/vlm-status.json`, written by the model server (`drone_ai_server.py`, see `docs/drone-ai.md`; `loading` ->
 `warming_up` -> `ready`, or `failed`) and only trusted if the process that wrote it is alive.
 After a VLM restart the cached `image_id` is gone (410), so encode again.
 
@@ -144,7 +144,7 @@ vlm> status                       VLM state, video API, cached image
 
 `encode [full|view|CX,CY,ZOOM]` (default `full`) replaces the old `encode <path>`: the API only
 looks at live camera images. Without a prior `encode`, each question snapshots and encodes
-fresh. The old socket commands still exist in `vlm-server.py` but nothing uses them any more.
+fresh. The old socket commands still exist in `vlm-server.py` and `drone_ai_server.py` but nothing uses them any more.
 
 ## Notes
 

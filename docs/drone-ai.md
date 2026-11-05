@@ -1,0 +1,147 @@
+# Drone AI server: moondream2 (int8) and the Qwen command model in one process
+
+`services/drone-ai/drone_ai_server.py` replaces the original fp16 `vlm-server.py` as the process behind
+`vlm-server.service`. It loads two models into **one** process and one CUDA context:
+
+- **moondream2**, with the text and vision linear layers in int8 (the vision API and `/zoom_on` use it);
+- **Qwen2.5-0.5B-Instruct**, fine-tuned (`llm/`) to turn "zoom sur les fleurs" or "go forward 10 m" into a compact
+  command, in bf16 (not quantised).
+
+It is a drop-in for the old server: same unix socket `/tmp/vlm.sock`, same msgpack protocol (the `VlmApi`
+commands from `services/vlm/vlm_api.py`, imported from `/home/nano/vlm`), same status file
+`/tmp/vlm-status.json`. `vision-api`, `video-rtsp` and the `vlm` console did not change. What it adds:
+
+```
+POST http://127.0.0.1:8091/llm   {"text": "zoom sur la porte"}  ->  {"out": "zoomon the door", "ms": 465}
+GET  http://127.0.0.1:8091/llm/health                           ->  {"ok": true, "model": "qwen05_v9"}
+```
+
+The endpoint is bound to 127.0.0.1 (`--llm-host` to change it); it only translates text, nothing it returns is
+executed by the server. `drone_chat` (`docs/drone-chat.md`) is its client. A lock serialises GPU use, so an LLM
+request waits while a VLM request is running and the other way round.
+
+## Why one process, and why int8
+
+The Orin Nano has 8 GB shared by CPU and GPU. GPU weights are ordinary RAM, but they do **not** appear in any
+process's RSS: `vlm-server` showed 1.2 GB RSS while about 5 GB of system memory was unaccounted for by `ps` and
+`/proc/meminfo`'s `AnonPages`. That is the GPU side. With the fp16 VLM running, `MemAvailable` was about 600 MB,
+which is not enough for a second model.
+
+Measured on the Jetson with `tools/mem_probe.py` (gauge: `MemTotal - MemFree - Buffers - Cached - SReclaimable`,
+i.e. without the page cache, which `MemAvailable` counts as free):
+
+| | system memory in use |
+|---|---|
+| OS, desktop, video pipeline, nothing of ours loaded | about 2.3 GB |
+| CUDA context in a fresh process | +35 MB |
+| first CUDA kernels (matmul, softmax) | +200 MB |
+| real model operations (loads cuBLAS etc. lazily) | about +450 MB more |
+| Qwen2.5-0.5B bf16 weights | about 0.95 GB (int8 linears would be 0.6 GB; not used) |
+
+So **every extra CUDA process costs about 0.7 GB before its weights**; a second model inside the same
+process pays only for its weights. That is why Qwen lives in this process and not in its own service.
+
+| state | in use | `MemAvailable` |
+|---|---|---|
+| fp16 VLM service alone (estimate from one `/proc/meminfo` snapshot, not a controlled measurement) | about 6.8 GB | about 600 MB |
+| this server, after warm-up (measured) | 6.5 to 6.6 GB | 780 to 830 MB |
+
+Qwen therefore fits at no net cost; there is no large saving to spend on anything else. Allocated by torch at
+the end of warm-up: 3353 MB (moondream int8 2016 MB, its KV cache about 400 MB, Qwen 944 MB). The same measurement
+for the original loader was 3683 MB for the weights alone.
+
+### The int8 scheme
+
+Weight-only, symmetric, one scale per output row, on the 208 `nn.Linear` layers of the moondream text decoder
+(97) and vision encoder (111). `Int8Linear.weight` dequantises on access, so moondream's own code, which reads
+`.weight` directly, is untouched. Embeddings, norms and the `region` heads that decode boxes and points stay
+bf16. Activations are not quantised, so there is no calibration.
+
+Accuracy was checked on **one** frame against the live fp16 server: the same caption, 5 of 5 boxes found, mean
+IoU 0.948, largest corner shift 7 px on 1280x720 (the small bottle and cup boxes, about 105x40 px, are the worst
+at IoU 0.85 and 0.93), and the same 7 targets absent. That is encouraging, not a benchmark: people, vehicles,
+outdoor scenes and tiny objects were not tested.
+
+### The loader (`int8_loader.py`)
+
+Quantising an fp16 model that is already on the GPU frees GPU memory but not system RAM: the original blocks
+stay referenced and the int8 copies pile up beside them (an early attempt tripped the memory watchdog because a
+list of modules kept every old layer alive). The loader never creates the fp16 weights:
+
+1. build the model on the `meta` device (no memory);
+2. swap every eligible `nn.Linear` for an empty `Int8Linear` shell;
+3. stream `model.safetensors` tensor by tensor to the GPU; a linear weight is quantised in 512-row chunks the
+   moment it arrives and only the int8 tensor and its scale are kept.
+
+Things that went wrong on the way, and why the code looks as it does:
+
+- The config is resolved by repo id and pinned revision (`vikhyatk/moondream2` at `6b714b26`) from the local HF
+  cache, as `vlm-server.py` does. Pointing `from_pretrained` at the snapshot folder makes transformers copy only
+  part of moondream's helper modules and fail on `layers.py`.
+- **The model runs in bf16, not fp16.** moondream's code hard-codes `bfloat16` (`vision.py:36`,
+  `moondream.py:851,855`) and the checkpoint is bf16. `vlm-server.py` passes `dtype=torch.float16`, which evidently
+  does not change that; a real fp16 skeleton fails with "mat1 and mat2 must have the same dtype".
+
+## Install and roll back
+
+The Qwen weights are not in the repo (like the VLM weights); the unit expects them in
+`/home/nano/drone-ai/models/qwen05_v9`. Produce them with `docs/llm-training.md` and copy the folder over, then
+fix its tokenizer config for the Jetson's transformers 4.57, which reads `extra_special_tokens` as a dict while the
+transformers 5 that trained the model wrote a list:
+
+```
+python3 - <<'EOF'
+import json; p = "/home/nano/drone-ai/models/qwen05_v9/tokenizer_config.json"
+c = json.load(open(p)); c.pop("extra_special_tokens", None); json.dump(c, open(p, "w"), indent=1)
+EOF
+```
+
+Then `scripts/deploy.sh -d ai` to see the changes and `scripts/deploy.sh ai` to install (one sudo prompt; the model
+takes about 90 s to load, `/zoom_on` answers 503 `vlm_loading` meanwhile). Stop the old `vlm-server` first if it is
+still running with the fp16 model: both together need more memory than the board has.
+
+The unit allows 3 failed starts per 15 minutes (`StartLimitBurst`): a start that gets past the imports costs a
+full load, and an endless restart loop would keep the board busy and short of memory. Watch with
+`journalctl -u vlm-server -f`.
+
+To go back to the original server, check out the commit before this one and `scripts/deploy.sh vlm ai`; on the
+Jetson the replaced unit was also saved as `/etc/systemd/system/vlm-server.service.fp16.bak`.
+
+## Options
+
+| flag | default | |
+|---|---|---|
+| `--vlm-snapshot` | HF cache snapshot `6b714b26...` | folder with `model.safetensors` |
+| `--llm-path` | `/home/nano/drone-ai/models/qwen05_v9` | Qwen model folder |
+| `--no-int8` | off | load moondream the original way, for an A/B comparison (needs about 1.3 GB more) |
+| `--no-llm` | off | VLM only |
+| `--compile` | off | `torch.compile` the VLM like `vlm-server.py` did |
+| `--llm-host`, `--llm-port` | 127.0.0.1, 8091 | where the endpoint listens |
+| `--socket`, `--status` | `/tmp/vlm.sock`, `/tmp/vlm-status.json` | use other paths to test beside the running service |
+| `--watchdog-mb` | 0 (off) | abort when `MemAvailable` drops below this |
+| `--protect` | off | make this process the first OOM-kill victim (tests only) |
+
+`--socket`, `--status`, `--watchdog-mb 600` and `--protect` are how it was developed on a live board: another
+instance on its own socket, with a thread that exits the process before the system starts swapping.
+
+## Measured
+
+On the Jetson, from the laptop, with the service installed:
+
+- Qwen endpoint: 290 to 860 ms per command (median 474 ms over the 10 cases in `tools/check_drone_ai.py`).
+  On a laptop RTX 500 Ada the same model takes about 80 ms; the Jetson runs it eager, no CUDA graphs.
+- `/zoom_on "the door"`: found 1, 10.1 s in total (each of the two passes: encode 2.3 s, detect 1.9 s).
+- While a `/zoom_on` runs, an LLM request waits for the lock between the VLM calls: median 850 ms, worst 4.3 s.
+- Warm-up: about 90 s from start to ready, of which 49 s is streaming the int8 weights.
+
+## Known limits
+
+- `torch.compile` is off. I did not time the original compiled fp16 server on the same calls, so how much slower
+  `/zoom_on` is than before is not known.
+- The old socket commands (`encode`, `query`, `detect`, `points`) are re-implemented for compatibility, together with
+  OpenCV overlay drawing. `docs/vision-api.md` says nothing uses them; they could be removed.
+- One GPU lock, no queue priorities: a typed command can wait several seconds behind a zoom.
+- Only the Qwen answer is returned; validating and executing it is `drone_chat`'s job, not the server's.
+- A first memory test that loaded the full fp16 model next to the desktop made the board unresponsive and it
+  rebooted. Do not load a second copy of a model on this board without a memory watchdog (`--watchdog-mb`) and a
+  log you can read after an SSH drop.

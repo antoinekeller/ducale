@@ -1,0 +1,19 @@
+[Unit]
+Description=Drone AI server: moondream2 (int8) + Qwen2.5-0.5B drone-command model (replaces the fp16 Moondream2 VLM Server)
+After=network.target
+# stop retrying after 3 failed starts in 15 minutes: every attempt that gets past the imports costs ~90 s of full load
+StartLimitIntervalSec=900
+StartLimitBurst=3
+
+[Service]
+User=nano
+WorkingDirectory=/home/nano/drone-ai
+# same unix socket (/tmp/vlm.sock) and status file (/tmp/vlm-status.json) as the old vlm-server.py, so vision-api and
+# video-rtsp keep working unchanged. Qwen is served on http://127.0.0.1:8091/llm
+ExecStart=/home/nano/vlm/env/bin/python3 -u drone_ai_server.py --vlm-snapshot /home/nano/.cache/huggingface/hub/models--vikhyatk--moondream2/snapshots/6b714b26eea5cbd9f31e4edb2541c170afa935ba --llm-path /home/nano/drone-ai/models/qwen05_v9
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

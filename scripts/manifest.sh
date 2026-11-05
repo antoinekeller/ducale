@@ -14,7 +14,12 @@ MANIFEST=(
 
   "vlm|services/vlm/vlm-server.py|/home/nano/vlm/vlm-server.py|664|nano"
   "vlm|services/vlm/vlm_api.py|/home/nano/vlm/vlm_api.py|664|nano"
-  "vlm|services/vlm/vlm-server.service|/etc/systemd/system/vlm-server.service|644|root"
+
+  # the model server that actually runs: moondream2 (int8) + the Qwen drone-command model in one process, see
+  # docs/drone-ai.md. vlm-server.py above is the original fp16 server, kept as reference; it is not started.
+  "ai|services/drone-ai/drone_ai_server.py|/home/nano/drone-ai/drone_ai_server.py|664|nano"
+  "ai|services/drone-ai/int8_loader.py|/home/nano/drone-ai/int8_loader.py|664|nano"
+  "ai|services/drone-ai/vlm-server.service|/etc/systemd/system/vlm-server.service|644|root"
 
   # the `vlm` console: a plain HTTP client, so changing it never reloads the model
   "console|services/vlm/vlm|/home/nano/vlm/vlm|775|nano"
@@ -39,6 +44,7 @@ declare -A RESTART=(
   [video]="video-streaming video-keepalive"
   [mavlink]="mavlink-router"
   [vlm]="vlm-server"
+  [ai]="vlm-server"
   [console]=""
   [image]="image-server"
   [vision]="vision-api"
