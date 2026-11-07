@@ -26,8 +26,8 @@ HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom sur
 LOST_AFTER = 5.0          # seconds of silence from the autopilot before the drone is given up
 GPS_FIX = {0: "no fix", 1: "no fix", 2: "2D", 3: "3D", 4: "3D DGPS", 5: "RTK float", 6: "RTK fixed"}
 LOGO = ("▄▄▄▄▄   ▄▄▄▄▄",           # a drone seen from the front, 13 wide, mirrored around column 6
-        "  █▄▄▄▄▄▄▄█  ",
-        "   ▐█■█■█▌   ")
+        "  █▐▛███▛▌█  ",
+        "   ▜█████▛   ")
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 ICON = {"pending": ("○", "dim"), "running": ("▸", "bold yellow"), "done": ("✓", "green"), "failed": ("✗", "bold red")}
 
@@ -225,7 +225,7 @@ class DucaleApp(App):
         out = Text()
         for i, (mark, line) in enumerate(zip(logo, lines)):
             for j, ch in enumerate(mark):               # blades and posts yellow, body cyan, eyes white
-                out.append(ch, style="bold white" if ch == "■" else "yellow" if i == 0 or j in (2, 10) else "cyan")
+                out.append(ch, style="yellow" if i == 0 or j in (2, 10) else "cyan")
             out.append("  ")
             out.append_text(line)
             if i < 2:
