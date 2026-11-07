@@ -14,8 +14,8 @@ import time
 from collections import deque
 from dataclasses import dataclass, replace
 
-NAN = float("nan")
-EARTH_R = 6378137.0
+from .errors import LinkError
+from .geometry import NAN, EARTH_R, angle_diff, body_to_ne, ne_between, offset_latlon  # noqa: F401 (re-exported)
 
 # MAV_CMD ids
 CMD_NAV_RETURN_TO_LAUNCH = 20
@@ -35,10 +35,6 @@ SUB_NAMES = {1: "READY", 2: "TAKEOFF", 3: "HOLD", 4: "MISSION", 5: "RTL", 6: "LA
              8: "FOLLOW", 9: "PRECLAND"}
 ACK_NAMES = {0: "ACCEPTED", 1: "TEMPORARILY_REJECTED", 2: "DENIED", 3: "UNSUPPORTED", 4: "FAILED",
              5: "IN_PROGRESS", 6: "CANCELLED"}
-
-
-class LinkError(Exception):
-    pass
 
 
 @dataclass
@@ -64,31 +60,6 @@ class State:
     @property
     def home_amsl(self):
         return self.alt_amsl - self.rel_alt
-
-
-# ----------------------------------------------------------------------- geometry
-def offset_latlon(lat, lon, north, east):
-    dlat = math.degrees(north / EARTH_R)
-    dlon = math.degrees(east / (EARTH_R * math.cos(math.radians(lat))))
-    return lat + dlat, lon + dlon
-
-
-def ne_between(lat0, lon0, lat, lon):
-    """North/east metres from (lat0, lon0) to (lat, lon); fine at the km scale."""
-    north = math.radians(lat - lat0) * EARTH_R
-    east = math.radians(lon - lon0) * EARTH_R * math.cos(math.radians(lat0))
-    return north, east
-
-
-def body_to_ne(forward, right, heading_deg):
-    h = math.radians(heading_deg)
-    return (forward * math.cos(h) - right * math.sin(h),
-            forward * math.sin(h) + right * math.cos(h))
-
-
-def angle_diff(a, b):
-    """Smallest absolute difference between two headings, degrees."""
-    return abs((a - b + 180) % 360 - 180)
 
 
 # ----------------------------------------------------------------------- real link

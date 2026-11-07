@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Work with the training box (thor) from the repo root.
 #
-#   scripts/thor.sh sync [-n]   copy models/*.py, ducale/schema.py and the frozen test set to thor (-n: dry run)
+#   scripts/thor.sh sync [-n]   copy models/*.py, the ducale package and the frozen test set to thor (-n: dry run)
 #   scripts/thor.sh train NAME  generate data (frozen prompts kept out) and train runs/NAME on thor
 #   scripts/thor.sh eval  NAME  score runs/NAME on the frozen test set; misses go to runs/NAME/failures_frozen.jsonl
 #   scripts/thor.sh pull  NAME  copy runs/NAME/merged back to models/runs/NAME/merged (not in git)
 #
 # Env: THOR_HOST  ssh destination (default thor)    THOR_DIR  project dir on thor (default drone_llm)
 #      THOR_ENV   conda env (default drone_llm)
-# The project dir on thor is flat (generate_dataset.py, train.py, schema.py, ... side by side), as it was before
+# The project dir on thor is flat (generate_dataset.py, train.py, ... side by side, with the ducale/ package beside them), as it was before
 # this repo existed, so existing data/ and runs/ there are untouched.
 set -euo pipefail
 
@@ -29,7 +29,8 @@ case "$CMD" in
     dry=()
     [[ "${1:-}" == "-n" ]] && dry=(--dry-run)
     [[ ${#dry[@]} -eq 0 ]] && ssh -o BatchMode=yes "$HOST" "mkdir -p $DIR/eval/frozen"
-    rsync -av "${dry[@]}" models/*.py ducale/schema.py "$HOST:$DIR/"
+    rsync -av "${dry[@]}" models/*.py "$HOST:$DIR/"
+    rsync -av "${dry[@]}" --exclude bin --exclude __pycache__ ducale/ "$HOST:$DIR/ducale/"
     rsync -av "${dry[@]}" models/eval/frozen/ "$HOST:$DIR/eval/frozen/"
     ;;
   train)

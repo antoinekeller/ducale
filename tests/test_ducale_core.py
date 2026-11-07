@@ -1,4 +1,4 @@
-"""The drone chat pipeline offline: command language, safety gate and executor on a simulated vehicle and camera
+"""The ducale core offline: command language, safety gate and executor on a simulated vehicle and camera
 (ducale/). No Jetson, no PX4 and no model needed."""
 import math
 import os
@@ -6,13 +6,15 @@ import sys
 import unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-sys.path[:0] = [os.path.join(ROOT, "ducale")]
+sys.path.insert(0, ROOT)
 
-from drone_camera import CameraError, DryRunCamera
-from drone_exec import ExecError, Executor
-from drone_link import DryRunLink, LinkError, NoLink, State, body_to_ne, ne_between, offset_latlon
-from drone_safety import Limits, check_plan
-from schema import decode, encode, validate_calls
+from ducale.camera import DryRunCamera
+from ducale.errors import ExecError, LinkError
+from ducale.executor import Executor
+from ducale.geometry import body_to_ne, ne_between, offset_latlon
+from ducale.language import decode, encode, validate_calls
+from ducale.link import DryRunLink, NoLink
+from ducale.safety import Limits, check_plan
 
 
 def c(fn, **args):

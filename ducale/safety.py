@@ -9,7 +9,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from drone_link import angle_diff, body_to_ne, ne_between
+from .geometry import angle_diff, body_to_ne, ne_between
 
 
 @dataclass

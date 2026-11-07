@@ -12,9 +12,7 @@ import time
 import urllib.error
 import urllib.request
 
-
-class CameraError(Exception):
-    pass
+from .errors import CameraError
 
 
 def _body(d):

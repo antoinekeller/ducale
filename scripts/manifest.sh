@@ -21,15 +21,21 @@ MANIFEST=(
   "ai|platform/jetson/services/drone-ai/int8_loader.py|/home/nano/drone-ai/int8_loader.py|664|nano"
   "ai|platform/jetson/services/drone-ai/vlm-server.service|/etc/systemd/system/vlm-server.service|644|root"
 
-  # drone_chat: natural language -> the Qwen endpoint -> safety gate -> MAVLink (mavlink-router) and the camera API.
-  # schema.py is the command language shared with the trainer, so it is deployed from ducale/. No service: run `drone_chat`.
-  "chat|ducale/drone_chat|/home/nano/drone-ai/drone_chat|775|nano"
-  "chat|ducale/drone_chat.py|/home/nano/drone-ai/drone_chat.py|664|nano"
-  "chat|ducale/drone_exec.py|/home/nano/drone-ai/drone_exec.py|664|nano"
-  "chat|ducale/drone_link.py|/home/nano/drone-ai/drone_link.py|664|nano"
-  "chat|ducale/drone_safety.py|/home/nano/drone-ai/drone_safety.py|664|nano"
-  "chat|ducale/drone_camera.py|/home/nano/drone-ai/drone_camera.py|664|nano"
-  "chat|ducale/schema.py|/home/nano/drone-ai/schema.py|664|nano"
+  # ducale: natural language -> the Qwen endpoint -> safety gate -> MAVLink (mavlink-router) and the camera API.
+  # A python package deployed to /home/nano/drone-ai/ducale/, started by the launcher (also kept as drone_chat, its old
+  # name). No service: run `ducale`. The old flat modules (drone_chat.py, drone_exec.py, ...) are not removed by deploy.
+  "chat|ducale/bin/ducale|/home/nano/drone-ai/bin/ducale|775|nano"
+  "chat|ducale/bin/ducale|/home/nano/drone-ai/drone_chat|775|nano"
+  "chat|ducale/__init__.py|/home/nano/drone-ai/ducale/__init__.py|664|nano"
+  "chat|ducale/__main__.py|/home/nano/drone-ai/ducale/__main__.py|664|nano"
+  "chat|ducale/cli.py|/home/nano/drone-ai/ducale/cli.py|664|nano"
+  "chat|ducale/errors.py|/home/nano/drone-ai/ducale/errors.py|664|nano"
+  "chat|ducale/geometry.py|/home/nano/drone-ai/ducale/geometry.py|664|nano"
+  "chat|ducale/language.py|/home/nano/drone-ai/ducale/language.py|664|nano"
+  "chat|ducale/link.py|/home/nano/drone-ai/ducale/link.py|664|nano"
+  "chat|ducale/camera.py|/home/nano/drone-ai/ducale/camera.py|664|nano"
+  "chat|ducale/executor.py|/home/nano/drone-ai/ducale/executor.py|664|nano"
+  "chat|ducale/safety.py|/home/nano/drone-ai/ducale/safety.py|664|nano"
 
   # the `vlm` console: a plain HTTP client, so changing it never reloads the model
   "console|platform/jetson/services/vlm/vlm|/home/nano/vlm/vlm|775|nano"

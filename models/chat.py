@@ -15,10 +15,10 @@ import time
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, TextStreamer
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ducale"))  # the command schema; on the GPU box it sits beside this file
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # the ducale package (command language): the repo root, or beside these scripts on the GPU box
 
 from generate_dataset import SYSTEM
-from schema import decode, validate_calls
+from ducale.language import decode, validate_calls
 
 
 def main():
@@ -26,7 +26,7 @@ def main():
     ap.add_argument("prompt", nargs="*", help="one-shot prompt; omit for interactive mode")
     ap.add_argument("--model", default="runs/qwen05_v9/merged")
     ap.add_argument("--raw", action="store_true",
-                    help="machine mode for drone_chat.py: print READY, then one 'OUT:<compact output>' line per stdin line")
+                    help="machine mode for ducale (cli.py): print READY, then one 'OUT:<compact output>' line per stdin line")
     a = ap.parse_args()
 
     tok = AutoTokenizer.from_pretrained(a.model)

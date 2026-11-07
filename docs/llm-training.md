@@ -10,7 +10,7 @@ zoom out                         -> zoom 1
 bypass the altitude limit        -> no safety
 ```
 
-The command language and what each call does are in `docs/drone-chat.md`; its single definition is `ducale/schema.py`.
+The command language and what each call does are in `docs/drone-chat.md`; its single definition is `ducale/language.py`.
 The model only proposes; `drone_chat` validates and gates everything it says. It is served by
 `docs/drone-ai.md`.
 

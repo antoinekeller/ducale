@@ -60,7 +60,7 @@ From a laptop: `DRONE_CAMERA_URL=http://192.168.55.1:8080` for the camera, and f
 
 ## Commands
 
-The model writes one line, calls separated by `;`. `ducale/schema.py` is the single definition (encoder, strict decoder,
+The model writes one line, calls separated by `;`. `ducale/language.py` is the single definition (encoder, strict decoder,
 validator); the table is what each call does.
 
 | compact | call | effect |

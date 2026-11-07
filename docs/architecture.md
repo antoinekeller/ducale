@@ -36,7 +36,7 @@ scripts/       deploy.sh and manifest.sh (laptop to Jetson), thor.sh (laptop to 
 tests/  docs/
 ```
 
-`ducale/schema.py` is the command language shared by the trainer and the runtime, so it lives with the product and
+`ducale/language.py` is the command language shared by the trainer and the runtime, so it lives with the product and
 is deployed from there. `scripts/manifest.sh` is the single list of repo file to Jetson path;
 `tests/test_repo.py` keeps it consistent with the tree.
 

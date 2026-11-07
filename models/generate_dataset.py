@@ -16,9 +16,9 @@ import random
 import sys
 from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ducale"))  # the command schema; on the GPU box it sits beside this file
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # the ducale package (command language): the repo root, or beside these scripts on the GPU box
 
-from schema import encode, validate_calls
+from ducale.language import encode, validate_calls
 
 SYSTEM = "Drone command parser."
 

@@ -10,7 +10,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "models"))
 
 import generate_dataset as g
-from schema import decode, encode, validate_calls
+from ducale.language import decode, encode, validate_calls
 
 
 class Dataset(unittest.TestCase):
@@ -35,7 +35,7 @@ class Dataset(unittest.TestCase):
 
     def test_zoom_targets_are_english_and_pass_the_safety_pattern(self):
         import re
-        pattern = re.compile(r"^[a-z0-9][a-z0-9 '\-]*$")          # same rule as ducale/drone_safety.py
+        pattern = re.compile(r"^[a-z0-9][a-z0-9 '\-]*$")          # same rule as ducale/safety.py
         targets = [c["args"]["target"] for r in self.train + self.test for c in r["label"]["calls"] if c["fn"] == "zoom_on"]
         self.assertGreater(len(targets), 20)
         for t in targets:

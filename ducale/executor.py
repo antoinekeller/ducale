@@ -1,16 +1,12 @@
 """Executes validated calls on a link (MavLink or DryRunLink): one handler per schema function.
 
 Handlers send the command, then wait for the vehicle to actually get there, and
-raise ExecError if it does not. Callers must run drone_safety.check_plan first.
+raise ExecError if it does not. Callers must run ducale.safety.check_plan first.
 """
 import math
 
-from drone_camera import CameraError
-from drone_link import NAN, angle_diff, body_to_ne, ne_between, offset_latlon
-
-
-class ExecError(Exception):
-    pass
+from .errors import CameraError, ExecError
+from .geometry import NAN, angle_diff, body_to_ne, ne_between, offset_latlon
 
 
 COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]

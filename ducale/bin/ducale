@@ -1,0 +1,13 @@
+#!/bin/bash
+# Run ducale on the Jetson:  ~/drone-ai/bin/ducale   (also installed as ~/drone-ai/drone_chat, the old name)
+# Extra flags are passed through, e.g. --no-drone, --dry-run.
+#   LLM    -> http://127.0.0.1:8091   (Qwen inside the combined vlm-server service)
+#   camera -> http://127.0.0.1:8080   (video-rtsp, the default of ducale)
+#   drone  -> tcp:127.0.0.1:5760      (mavlink-router -> the REAL Pixhawk; --no-drone for camera only, --dry-run to simulate)
+here="$(dirname "$(readlink -f "$0")")"
+for d in "$here" "$here/.." "$here/../.."; do     # the folder that holds the ducale package: ~/drone-ai, or the repo root
+  [ -f "$d/ducale/__init__.py" ] && { cd "$d" && break; }
+done
+export DRONE_LLM="${DRONE_LLM:-http://127.0.0.1:8091}"
+export DRONE_MAVLINK="${DRONE_MAVLINK:-tcp:127.0.0.1:5760}"
+exec /usr/bin/python3 -m ducale "$@"

@@ -5,7 +5,7 @@ known from the work so far:
 
 - Run PX4 in `~/Documents/PX4-Autopilot`: `PX4_GZ_WORLD=baylands make px4_sitl gz_x500` (Gazebo Harmonic, the
   basic x500 drone, the Baylands park world). Its onboard MAVLink port is UDP 14540, which is the default of
-  `ducale/drone_chat.py --connect`.
+  `ducale --connect`.
 - **Before connecting, make sure nothing else listens on UDP 14540.** An early test attached to a different
   running sim drone this way and sent it commands.
 - The simulated vehicle has no camera API and no VLM, so `drone_chat --no-drone` or `--dry-run` cover the camera

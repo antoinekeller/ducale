@@ -15,15 +15,16 @@ import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 GOLDEN = os.path.join(ROOT, "tests", "golden", "chat_transcripts.json")
-sys.path[:0] = [os.path.join(ROOT, "ducale")]
+sys.path.insert(0, ROOT)
 
-from drone_camera import CameraError, DryRunCamera
-from drone_chat import handle
-from drone_exec import Executor
-from drone_link import DryRunLink, LinkError, NoLink
-from drone_safety import Limits
+from ducale.camera import CameraError, DryRunCamera
+from ducale.cli import handle
+from ducale.errors import LinkError
+from ducale.executor import Executor
+from ducale.link import DryRunLink, NoLink
+from ducale.safety import Limits
 
-CLI = [sys.executable, os.path.join(ROOT, "ducale", "drone_chat.py")]
+CLI = [sys.executable, "-m", "ducale"]
 
 
 class FakeModel:
@@ -132,7 +133,7 @@ def run_scenario(sc):
 
 def run_cli(sc):
     with tempfile.TemporaryDirectory() as home:
-        env = dict(os.environ, HOME=home, PYTHONDONTWRITEBYTECODE="1")
+        env = dict(os.environ, HOME=home, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=ROOT)
         env.pop("DRONE_LLM", None), env.pop("DRONE_MAVLINK", None), env.pop("DRONE_CAMERA_URL", None)
         r = subprocess.run(CLI + sc["args"], input=sc["stdin"], capture_output=True, text=True, env=env, timeout=60)
     return f"exit={r.returncode}\n--- stdout\n{r.stdout}--- stderr\n{r.stderr}"

@@ -1,10 +1,10 @@
 """Natural language -> LLM JSON -> safety check -> MAVLink -> PX4. Commands run immediately.
 
-  python drone_chat.py --dry-run                      # no vehicle: prints the MAVLink it would send
-  python drone_chat.py --connect udpin:0.0.0.0:14540  # PX4 SITL / real drone
-  python drone_chat.py --no-drone                     # camera commands only, no PX4 needed
-  python drone_chat.py --camera http://192.168.55.1:8080 ...   # camera API on the Jetson, from a laptop
-  python drone_chat.py --llm none ...                 # no model: type JSON like {"calls":[{"fn":"land","args":{}}]}
+  python3 -m ducale --dry-run                      # no vehicle: prints the MAVLink it would send
+  python3 -m ducale --connect udpin:0.0.0.0:14540  # PX4 SITL / real drone
+  python3 -m ducale --no-drone                     # camera commands only, no PX4 needed
+  python3 -m ducale --camera http://192.168.55.1:8080 ...   # camera API on the Jetson, from a laptop
+  python3 -m ducale --llm none ...                 # no model: type JSON like {"calls":[{"fn":"land","args":{}}]}
 
 The LLM runs in-process by default (--llm local); --llm thor runs it on a remote GPU over SSH
 (chat.py --raw). Lines starting with '{' skip the LLM.
@@ -19,11 +19,12 @@ import readline
 import subprocess
 import sys
 
-from drone_camera import Camera, CameraError, DryRunCamera
-from drone_exec import ExecError, Executor
-from drone_link import DryRunLink, LinkError, MavLink, NoLink
-from drone_safety import CAMERA_FNS, Limits, check_plan, describe
-from schema import decode, validate_calls
+from .camera import Camera, DryRunCamera
+from .errors import CameraError, ExecError, LinkError
+from .executor import Executor
+from .language import decode, validate_calls
+from .link import DryRunLink, MavLink, NoLink
+from .safety import CAMERA_FNS, Limits, check_plan, describe
 
 SYSTEM = "Drone command parser."   # the system prompt the model was trained with (llm/generate_dataset.py)
 REMOTE = ("bash -lc 'source ~/miniconda3/etc/profile.d/conda.sh && conda activate drone_llm "
@@ -214,6 +215,3 @@ def main():
             except (LinkError, RuntimeError) as e:
                 print(f"  ERROR: {e}")
 
-
-if __name__ == "__main__":
-    main()
