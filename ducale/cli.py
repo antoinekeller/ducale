@@ -24,7 +24,7 @@ import sys
 import threading
 
 from .agent import Agent
-from .backends import default_model_path, make_model
+from .backends import default_model_path, make_model, model_label, whoami
 from .camera import Camera, DryRunCamera
 from .connect import DEFAULT_CAMERAS, DEFAULT_MAVLINK, describe_connections, find_camera, find_drone
 from .events import (EventLog, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan,
@@ -162,7 +162,7 @@ def main():
         from .tui import run_tui
         retry = {"drone": drone_candidates if look_for_drone else None, "camera": DEFAULT_CAMERAS if look_for_camera else None,
                  "seconds": a.connect_timeout, "every": 3.0}
-        run_tui(agent, log, hist, a.dry_run, retry)
+        run_tui(agent, log, hist, a.dry_run, retry, (model_label(a.llm, a.model), whoami()))
         return
     print(f"ready ({describe_connections(agent.link, agent.ex.camera, a.dry_run)})")
     try:

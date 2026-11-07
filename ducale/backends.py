@@ -62,6 +62,27 @@ def default_model_path():
     return os.environ.get("DRONE_MODEL") or str(Path(__file__).resolve().parent.parent / "models" / "runs" / "qwen05_v9" / "merged")
 
 
+def model_label(spec, path):
+    """What the header shows: the base model and the fine-tune, e.g. 'Qwen2.5-0.5B · qwen05_v9'."""
+    if spec == "none":
+        return "no model (JSON only)"
+    run = Path(path).parent.name if Path(path).name == "merged" else Path(path).name
+    if spec.startswith("http"):
+        return f"Qwen2.5-0.5B · {spec}"
+    return f"Qwen2.5-0.5B · {run}" + ("" if spec == "local" else f" on {spec}")
+
+
+def whoami():
+    """The user's name for the header: git's user.name, else the login."""
+    import getpass
+    import subprocess
+    try:
+        name = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, timeout=2).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        name = ""
+    return name or getpass.getuser()
+
+
 class LocalModel:
     """Runs the model in this process (GPU if available); same interface as SSHModel."""
 

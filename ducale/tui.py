@@ -120,7 +120,7 @@ class TurnView(Static):
 class DucaleApp(App):
     CSS = """
     Screen { layout: vertical; }
-    #top { height: 1; background: $boost; padding: 0 1; }
+    #top { height: 4; padding: 1 1 0 1; }
     #log { height: 1fr; padding: 0 1; }
     TurnView { margin-bottom: 1; }
     #hint { margin-bottom: 1; color: $text-muted; }
@@ -130,11 +130,12 @@ class DucaleApp(App):
     BINDINGS = [Binding("escape", "hold", "hold", priority=True), Binding("ctrl+c", "hold", "hold", priority=True, show=False),
                 Binding("ctrl+d", "leave", "leave", priority=True)]
 
-    def __init__(self, agent, log=None, history_path=None, dry_run=False, retry=None):
-        """retry: what to keep looking for while it is missing, {"drone": [addresses], "camera": [urls], "seconds": s,
+    def __init__(self, agent, log=None, history_path=None, dry_run=False, retry=None, who=None):
+        """who: (model label, user name) for the header; retry: what to keep looking for while it is missing, {"drone": [addresses], "camera": [urls], "seconds": s,
         "every": s}; a missing key or None means "do not look"."""
         super().__init__()
         self.agent, self.executor, self.log_file = agent, agent.ex, log
+        self.who = who or ("", "")
         self.history_path, self.dry_run, self.retry = history_path, dry_run, retry or {}
         self.busy, self.info, self.io_lock, self._last_progress, self._polls = False, {}, threading.Lock(), 0.0, 0
         self._reconnecting, self._pending, self._said = False, {}, set()
@@ -171,7 +172,18 @@ class DucaleApp(App):
         self._poll()
 
     def _top_text(self):
-        return Text.assemble(("ducale", "bold"), f"  ·  {connect.describe_connections(self.link, self.camera, self.dry_run)}")
+        model, user = self.who
+        logo = ("▐▛███▛▌", "▜█████▛", "  ▘▘ ▝▝")
+        lines = [Text.assemble(("ducale", "bold"), f"  ·  {user}" if user else ""),
+                 Text(model, style="dim") if model else Text(""),
+                 Text(connect.describe_connections(self.link, self.camera, self.dry_run), style="dim")]
+        out = Text()
+        for i, (mark, line) in enumerate(zip(logo, lines)):
+            out.append(f"{mark}  ", style="bold cyan")
+            out.append_text(line)
+            if i < 2:
+                out.append("\n")
+        return out
 
     # -- the transcript, as plain text (tests, debugging)
     def transcript(self):
@@ -402,5 +414,5 @@ class DucaleApp(App):
         return " │ ".join(parts)
 
 
-def run_tui(agent, log=None, history_path=None, dry_run=False, retry=None):
-    DucaleApp(agent, log, history_path, dry_run, retry).run()
+def run_tui(agent, log=None, history_path=None, dry_run=False, retry=None, who=None):
+    DucaleApp(agent, log, history_path, dry_run, retry, who).run()
