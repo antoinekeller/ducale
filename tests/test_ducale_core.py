@@ -114,16 +114,16 @@ class DroneChat(unittest.TestCase):
             (air, [c("takeoff", alt_m=10)]),                                          # already flying
             (air, [c("disarm")]),                                                     # never in flight
             (air, [c("set_speed", mps=50)]),
-            (air, [c("goto_gps", lat=48.5, lon=8.5, alt_m=20)]),                      # far outside geofence
             (ground, [c("takeoff", alt_m=500)]),
             (air, [c("query", what="gps")] * 6),                                      # too many steps
         ]
         for st, calls in bad:
             assert check_plan(calls, st, lim), calls
-        # chain judged on predicted state: each step is fine alone but the sum leaves the geofence
+        # chain judged on predicted state: each step is fine alone but the sum leaves the altitude band
         hop = c("move_relative", forward_m=50, right_m=0, up_m=0)
-        assert check_plan([hop, hop, hop, hop], air, lim)
-        assert not check_plan([hop, hop, hop], air, lim)
+        up = c("move_relative", forward_m=0, right_m=0, up_m=40)
+        assert check_plan([up, up, up, up], air, lim)
+        assert not check_plan([hop, hop, hop, hop], air, lim)       # horizontal distance from home is not limited
         # no GPS fix blocks motion but not queries
         nofix = flying().state()
         nofix.gps_fix = 0

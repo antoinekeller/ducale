@@ -16,7 +16,6 @@ from .registry import TOOLS
 class Limits:
     max_calls: int = 5
     max_move_m: float = 50.0     # per move_relative, per axis group
-    geofence_m: float = 150.0    # horizontal radius around home
     min_alt_m: float = 2.0       # lowest altitude for in-flight commands (land is the way down)
     max_alt_m: float = 120.0
     max_speed_mps: float = 12.0
@@ -48,13 +47,11 @@ class Sim:
         return tool.check(self, call["args"], lim)
 
     def go(self, n, e, z, lim):
-        """Move the predicted position if the target is inside the altitude band and the geofence."""
+        """Move the predicted position if the target is inside the altitude band."""
         if not self.home_known:
-            return "home position unknown, cannot enforce the geofence"
+            return "home position unknown, cannot predict the position"
         if not lim.min_alt_m <= z <= lim.max_alt_m:
             return f"target altitude {z:.1f} m outside {lim.min_alt_m:g}-{lim.max_alt_m:g} m"
-        if math.hypot(n, e) > lim.geofence_m:
-            return f"target is {math.hypot(n, e):.0f} m from home, geofence is {lim.geofence_m:g} m"
         self.n, self.e, self.z = n, e, z
         return None
 

@@ -105,14 +105,13 @@ def main():
                                                          "(also used automatically when input is not a terminal)")
     ap.add_argument("--log", default=None, help="append every event of the session to this file, one JSON object per line")
     ap.add_argument("--max-move", type=float, default=Limits.max_move_m)
-    ap.add_argument("--geofence", type=float, default=Limits.geofence_m)
     ap.add_argument("--max-alt", type=float, default=Limits.max_alt_m)
     a = ap.parse_args()
     if a.no_camera and a.camera:
         ap.error("--no-camera and --camera cannot be used together")
     if a.no_camera and a.no_drone:
         ap.error("--no-camera and --no-drone together leave nothing to control")
-    lim = Limits(max_move_m=a.max_move, geofence_m=a.geofence, max_alt_m=a.max_alt)
+    lim = Limits(max_move_m=a.max_move, max_alt_m=a.max_alt)
 
     # What to look for. Explicit flags are used as given; otherwise ducale looks, quickly and in parallel, and the UI keeps
     # looking for whatever is still missing (so the simulator or the Jetson can be started after ducale).
@@ -166,11 +165,11 @@ def main():
         from .tui import run_tui
         retry = {"drone": drone_candidates if look_for_drone else None, "camera": DEFAULT_CAMERAS if look_for_camera else None,
                  "seconds": a.connect_timeout, "every": 3.0}
-        run_tui(agent, f"move {lim.max_move_m:g} m · geofence {lim.geofence_m:g} m · alt {lim.min_alt_m:g}-{lim.max_alt_m:g} m",
+        run_tui(agent, f"move {lim.max_move_m:g} m · alt {lim.min_alt_m:g}-{lim.max_alt_m:g} m",
                 log, hist, a.dry_run, retry)
         return
     print(f"ready ({describe_connections(agent.link, agent.ex.camera, a.dry_run)}); limits: move {lim.max_move_m:g} m, "
-          f"geofence {lim.geofence_m:g} m, alt {lim.min_alt_m:g}-{lim.max_alt_m:g} m")
+          f"alt {lim.min_alt_m:g}-{lim.max_alt_m:g} m")
     try:
         readline.read_history_file(hist)
     except OSError:

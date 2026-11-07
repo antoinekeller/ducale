@@ -3,7 +3,7 @@
 The LLM output is {"calls": [{"fn": ..., "args": {...}}, ...]}. All values are SI (metres, m/s, degrees); body-frame
 offsets are forward/right/up. Which functions exist, their arguments and their compact spelling all come from the tool
 registry (ducale/tools/); this module is the generic engine over it. The validator is the first deterministic gate;
-flight-state, geofence and range checks belong to the safety gate that sits after it.
+flight-state and range checks belong to the safety gate that sits after it.
 
 Compact format, calls separated by ';', about 4x fewer tokens than JSON:   takeoff 15;mv 10 0 0;rot -90
 """
