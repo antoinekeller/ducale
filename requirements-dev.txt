@@ -6,10 +6,9 @@ pillow             # tests of the vision API and the VLM server code
 numpy
 # not msgpack: tests/test_vision_api.py swaps in a JSON stand-in only when msgpack is absent and breaks if it is installed
 
-# Only for `--llm local` (the Qwen model on this laptop's GPU); otherwise use the Jetson's endpoint or thor over ssh.
-# Install transformers 5, which is what trained the model; the Jetson's server uses 4.57 and needs the tokenizer fix of
-# docs/drone-ai.md.
-# torch
-# transformers
-# accelerate
-# safetensors
+# The Qwen command model on this laptop's GPU (the default `--llm local`). transformers 5 is what trained it; the Jetson's
+# server uses 4.57 and needs the tokenizer fix of docs/drone-ai.md. Skip these four if you only use --llm http://... or --llm thor.
+torch==2.6.0
+transformers==5.22.1
+accelerate
+safetensors

@@ -34,7 +34,8 @@ ducale --no-camera              # flight and telemetry only (PX4 SITL on a lapto
 ducale --log session.jsonl       # also write every event as one JSON line (see "Events and the session log")
 ```
 
-Use the launcher, not `python3 -m ducale` directly. It sets what is right on the Jetson:
+Use the launcher, not `python3 -m ducale` directly. On the Jetson it sets what is right there (on the laptop it adds no
+defaults: the local Qwen and the PX4 SITL port):
 
 | | launcher sets | plain `python3 -m ducale` would use |
 |---|---|---|

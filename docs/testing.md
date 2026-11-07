@@ -23,12 +23,12 @@ Start the simulator in its own terminal as you do today (for example `PX4_GZ_WOR
 `PX4-Autopilot`), wait until it has a GPS fix, then:
 
 ```
-export DRONE_MODEL=~/Documents/llm/runs/qwen05_v9/merged     # the merged Qwen on this laptop; once per shell
 ducale --no-camera
 ```
 
 `--no-camera` refuses any plan with a camera call before anything moves, so a "zoom" cannot half-run. The model runs on
-the laptop GPU (`--llm local`, about 80 ms a command); `--llm none` types JSON by hand instead.
+the laptop GPU (`--llm local`, the default: 50 to 300 ms a command) from `models/runs/qwen05_v9/merged`, or from `$DRONE_MODEL`;
+`--llm none` types JSON by hand instead.
 
 Before connecting, make sure nothing else listens on UDP 14540 that you did not mean to command (`ss -lun | grep 14540`):
 an early test attached to a different, already flying sim vehicle and sent it commands.
@@ -40,7 +40,7 @@ API answers `503 vlm_loading` until then). From the laptop:
 
 ```
 export DRONE_CAMERA_URL=http://192.168.55.1:8080
-ducale --no-drone --llm local --model ~/Documents/llm/runs/qwen05_v9/merged
+ducale --no-drone
 ```
 
 or on the Jetson itself, with the Qwen that runs there: `ssh nano-usb`, then `ducale --no-drone`. Try "zoom x2", "zoom out",

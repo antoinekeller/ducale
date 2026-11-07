@@ -19,8 +19,9 @@ the line-by-line prompt). See `docs/architecture.md` for the plan.
 ## Run it
 
 ```
-python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt    # once, on the laptop
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt    # once, on the laptop (about 5.6 GB with torch)
 ln -s "$PWD/ducale/bin/ducale" ~/.local/bin/ducale                          # once: then just type `ducale`
+scripts/thor.sh pull qwen05_v9                                              # once: the Qwen model into models/runs/ (git-ignored)
 ducale --no-camera          # laptop with PX4 SITL + Gazebo (you start it): flight and telemetry, no VLM
 ducale --no-drone           # drone/Jetson connected: camera and VLM, no MAVLink
 ducale --dry-run            # nothing connected: simulated vehicle and camera

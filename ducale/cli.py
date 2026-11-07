@@ -24,7 +24,7 @@ import shutil
 import sys
 
 from .agent import Agent
-from .backends import make_model
+from .backends import default_model_path, make_model
 from .camera import Camera, DryRunCamera
 from .events import (EventLog, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan,
                      Problem, Prompt, StepFailed, StepFinished, StepStarted, Unsafe)
@@ -90,8 +90,9 @@ def main():
     g.add_argument("--no-drone", action="store_true", help="camera commands only; do not wait for a PX4 heartbeat")
     ap.add_argument("--llm", default=os.environ.get("DRONE_LLM", "local"), help="'local' (this machine), an ssh host such as thor, an http URL of drone_ai_server.py on the Jetson "
                                                        "(http://127.0.0.1:8091), or 'none'")
-    ap.add_argument("--model", default=os.environ.get("DRONE_MODEL", "runs/qwen05_v9/merged"),
-                    help="merged Qwen folder for --llm local (default $DRONE_MODEL); on the ssh host for an ssh --llm")
+    ap.add_argument("--model", default=default_model_path(),
+                    help="merged Qwen folder for --llm local (default $DRONE_MODEL, else models/runs/qwen05_v9/merged in the repo); "
+                         "on the ssh host for an ssh --llm")
     ap.add_argument("--camera", default=os.environ.get("DRONE_CAMERA_URL"),
                     help="camera API URL (default $DRONE_CAMERA_URL, else http://127.0.0.1:8080 = the Jetson itself; with --dry-run "
                          "only the curl commands are printed unless you pass a URL, e.g. http://192.168.55.1:8080)")
@@ -121,7 +122,12 @@ def main():
             print(f"  {e}\n  continuing without a drone: camera commands only (--no-drone skips this wait)")
             link = NoLink()
     camera = None if a.no_camera else Camera(a.camera) if a.camera else DryRunCamera() if a.dry_run else Camera()
-    model = make_model(a.llm, a.model)
+    if a.llm == "local":
+        print(f"  loading the model from {a.model} ...", flush=True)
+    try:
+        model = make_model(a.llm, a.model)
+    except (RuntimeError, OSError) as e:
+        sys.exit(f"  {e}")
     if model:
         atexit.register(model.close)
     agent = Agent(model, link, Executor(link, camera), lim)

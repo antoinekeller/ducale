@@ -2,7 +2,9 @@
 
 All three have translate(text) -> the model's compact answer, and close()."""
 import json
+import os
 import subprocess
+from pathlib import Path
 
 SYSTEM = "Drone command parser."   # the system prompt the model was trained with (models/generate_dataset.py)
 REMOTE = ("bash -lc 'source ~/miniconda3/etc/profile.d/conda.sh && conda activate drone_llm "
@@ -55,12 +57,23 @@ class HttpModel:
         pass
 
 
+def default_model_path():
+    """$DRONE_MODEL, else the merged Qwen in the repo's (git-ignored) models/runs/ folder."""
+    return os.environ.get("DRONE_MODEL") or str(Path(__file__).resolve().parent.parent / "models" / "runs" / "qwen05_v9" / "merged")
+
+
 class LocalModel:
     """Runs the model in this process (GPU if available); same interface as SSHModel."""
 
     def __init__(self, path):
-        import torch
-        from transformers import AutoModelForCausalLM, AutoTokenizer
+        try:
+            import torch
+            from transformers import AutoModelForCausalLM, AutoTokenizer
+        except ImportError as e:
+            raise RuntimeError(f"--llm local needs torch and transformers ({e}); use --llm http://HOST:8091 (the Jetson's "
+                               f"endpoint), --llm thor, or --llm none to type JSON") from None
+        if not os.path.isdir(path):
+            raise RuntimeError(f"model folder not found: {path} (pass --model, or set DRONE_MODEL)")
         self.torch, self.system = torch, SYSTEM
         self.dev = "cuda" if torch.cuda.is_available() else "cpu"
         self.tok = AutoTokenizer.from_pretrained(path)
