@@ -763,12 +763,16 @@ def main():
     ap.add_argument("--val", type=int, default=1000)
     ap.add_argument("--test", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--frozen", default="", help="frozen test set (jsonl): its prompts are kept out of train and val")
     a = ap.parse_args()
     rng = random.Random(a.seed)
 
-    train = make_split(rng, a.train, "train")
+    frozen = set()
+    if a.frozen:
+        frozen = {json.loads(l)["messages"][1]["content"] for l in open(a.frozen, encoding="utf-8")}
+    train = make_split(rng, a.train, "train", seen=frozen)
     train_texts = {r["prompt"] for r in train}
-    val = make_split(rng, a.val, "train", seen=train_texts)
+    val = make_split(rng, a.val, "train", seen=train_texts | frozen)
     test = make_split(rng, a.test, "test", seen=train_texts | {r["prompt"] for r in val})
 
     out = Path(a.out)

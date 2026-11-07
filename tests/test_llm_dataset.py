@@ -1,5 +1,7 @@
 """The dataset generator for the drone-command model (models/generate_dataset.py): labels are valid by construction,
 the splits do not leak, and the held-out nouns stay out of train."""
+import hashlib
+import json
 import os
 import random
 import sys
@@ -49,6 +51,22 @@ class Dataset(unittest.TestCase):
     def test_unseen_nouns_are_tagged_in_test_only(self):
         self.assertTrue(any(r["tag"] == "novel_noun" for r in self.test))
         self.assertFalse(any(r["tag"] for r in self.train))
+
+
+FROZEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "models", "eval", "frozen")
+
+
+class FrozenTestSet(unittest.TestCase):
+    def test_the_frozen_set_has_not_been_edited(self):
+        want = open(os.path.join(FROZEN, "test_v1.sha256")).read().split()[0]
+        got = hashlib.sha256(open(os.path.join(FROZEN, "test_v1.jsonl"), "rb").read()).hexdigest()
+        self.assertEqual(got, want, "test_v1.jsonl changed: results measured on it are no longer comparable")
+
+    def test_frozen_prompts_are_kept_out_of_new_training_data(self):
+        frozen = {json.loads(l)["messages"][1]["content"] for l in open(os.path.join(FROZEN, "test_v1.jsonl"), encoding="utf-8")}
+        self.assertEqual(len(frozen), 1000)
+        train = g.make_split(random.Random(0), 3000, "train", seen=frozen)
+        self.assertFalse({r["prompt"] for r in train} & frozen)
 
 
 if __name__ == "__main__":

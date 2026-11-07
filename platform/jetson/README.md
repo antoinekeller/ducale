@@ -5,7 +5,7 @@ kernel 5.15.148-tegra): the camera RTSP server with the virtual-zoom API, the
 MAVLink router, the model server (moondream2 VLM and the drone-command LLM), and the Wi-Fi hotspot setup.
 
 The Jetson is a deployment target, not the source of truth: edit in this repo, then deploy from the
-repo root with `scripts/deploy.sh`. The deploy tooling lives in
+repo root with `scripts/deploy.sh` (`make deploy-diff`, `make deploy`). The deploy tooling lives in
 `scripts/` at the root because it also ships files from `ducale/`.
 
 ## Layout

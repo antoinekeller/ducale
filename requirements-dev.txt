@@ -1,0 +1,10 @@
+# Laptop development environment:  python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+# The offline test suite needs only the standard library; these add the tests and tools that use more.
+pymavlink          # drone_chat against PX4 SITL, run on the laptop
+pillow             # vlm_api tests
+numpy
+msgpack           # vlm_api / console
+torch              # int8 tests, running Qwen locally (the CPU build is enough for the tests)
+transformers==4.57.6   # same version as the Jetson; thor trains with transformers 5 (see docs/llm-training.md)
+accelerate
+safetensors
