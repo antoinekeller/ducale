@@ -17,8 +17,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 GOLDEN = os.path.join(ROOT, "tests", "golden", "chat_transcripts.json")
 sys.path.insert(0, ROOT)
 
+from ducale.agent import Agent
 from ducale.camera import CameraError, DryRunCamera
-from ducale.cli import handle
+from ducale.cli import render
 from ducale.errors import LinkError
 from ducale.executor import Executor
 from ducale.link import DryRunLink, NoLink
@@ -119,15 +120,13 @@ CLI_SCENARIOS = [
 
 def run_scenario(sc):
     link, camera = LINKS[sc["link"]](), CAMERAS[sc["camera"]]()
-    ex, lim, model = Executor(link, camera), Limits(), FakeModel(MODEL)
+    agent = Agent(FakeModel(MODEL), link, Executor(link, camera), Limits())
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         for line in sc["inputs"]:
             print(f"> {line}")
-            try:
-                handle(line, model, link, ex, lim)
-            except (LinkError, RuntimeError) as e:       # what the REPL loop does around handle()
-                print(f"  ERROR: {e}")
+            for event in agent.handle(line):
+                render(event)
     return out.getvalue()
 
 

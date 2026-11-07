@@ -1,0 +1,161 @@
+"""The agent's event stream (ducale/agent.py, ducale/events.py): what is yielded, in which order, for each situation,
+and the JSON-lines session log. The text a user sees is pinned by tests/test_chat_golden.py."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, ROOT)
+
+from ducale import events as ev
+from ducale.agent import Agent
+from ducale.camera import DryRunCamera
+from ducale.errors import CameraError
+from ducale.executor import Executor
+from ducale.link import DryRunLink, NoLink
+from ducale.safety import Limits
+
+
+class Model:
+    def __init__(self, table):
+        self.table, self.calls = table, 0
+
+    def translate(self, text):
+        self.calls += 1
+        if text == "boom":
+            raise RuntimeError("LLM endpoint down")
+        return self.table[text]
+
+
+TABLE = {"zoom": "zoom 2", "chain": "takeoff;zoomon the tree", "far": "mv 100 0 0", "ask": "ask zoom", "hello": "no scope",
+         "bad": "fly 3", "fly": "takeoff", "two": "zoom 2;zoom 3"}
+
+
+class BrokenCamera(DryRunCamera):
+    def set_zoom(self, level):
+        raise CameraError("camera API unreachable")
+
+    zoom_on = set_zoom
+
+
+class CtrlCCamera(DryRunCamera):
+    def set_zoom(self, level):
+        raise KeyboardInterrupt
+
+    zoom_on = set_zoom
+
+
+def agent(link=None, camera=None, model=TABLE):
+    link = link or DryRunLink(echo=False)
+    return Agent(Model(model) if model is not None else None, link, Executor(link, camera or DryRunCamera()), Limits())
+
+
+def kinds(a, line):
+    return [type(e).__name__ for e in a.handle(line)]
+
+
+class Events(unittest.TestCase):
+    def test_a_successful_plan_is_a_prompt_the_model_a_plan_and_a_pair_per_step(self):
+        self.assertEqual(kinds(agent(), "chain"),
+                         ["Prompt", "ModelOutput", "Plan", "StepStarted", "StepFinished", "StepStarted", "StepFinished"])
+
+    def test_the_events_carry_the_data_a_front_end_needs(self):
+        got = list(agent().handle("chain"))
+        self.assertEqual((got[0].text, got[1].raw), ("chain", "takeoff;zoomon the tree"))
+        self.assertEqual(got[2].steps, ["take off (default altitude)", "zoom camera on 'the tree'"])
+        self.assertEqual((got[3].index, got[3].total, got[3].text), (1, 2, "take off (default altitude)"))
+        self.assertEqual((got[5].index, got[5].total), (2, 2))
+        self.assertIn("dry run", got[6].result)
+
+    def test_nothing_runs_when_the_gate_the_model_or_camera_only_mode_says_no(self):
+        self.assertEqual(kinds(agent(), "far"), ["Prompt", "ModelOutput", "Unsafe"])
+        self.assertEqual(kinds(agent(), "bad"), ["Prompt", "ModelOutput", "Malformed"])
+        self.assertEqual(kinds(agent(), "ask"), ["Prompt", "ModelOutput", "NotExecuted"])
+        self.assertEqual(list(agent().handle("hello"))[-1].items, [("refuse", "out_of_scope")])
+        self.assertEqual(kinds(agent(link=NoLink()), "fly"), ["Prompt", "ModelOutput", "NoVehicle"])
+        link = DryRunLink(echo=False)
+        list(agent(link=link).handle("far"))
+        self.assertEqual(link.sent, [])                 # not one MAVLink message
+
+    def test_a_failing_step_ends_the_plan(self):
+        got = list(agent(camera=BrokenCamera()).handle("two"))
+        self.assertEqual([type(e).__name__ for e in got], ["Prompt", "ModelOutput", "Plan", "StepStarted", "StepFailed"])
+        self.assertEqual((got[-1].index, got[-1].total, got[-1].error), (1, 2, "camera API unreachable"))
+
+    def test_ctrl_c_during_a_step_holds_the_vehicle(self):
+        link = DryRunLink(echo=False)
+        self.assertEqual(kinds(agent(link=link, camera=CtrlCCamera()), "zoom"),
+                         ["Prompt", "ModelOutput", "Plan", "StepStarted", "Interrupted"])
+        self.assertIn("sub=LOITER", link.sent[-1])
+
+    def test_a_model_endpoint_failure_is_an_event_not_an_exception(self):
+        a = agent(model={"boom": ""})
+        got = list(a.handle("boom"))
+        self.assertEqual([type(e).__name__ for e in got], ["Prompt", "Problem"])
+        self.assertIn("LLM endpoint down", got[-1].message)
+
+    def test_handle_is_lazy_so_a_front_end_sees_each_step_as_it_happens(self):
+        m = Model(TABLE)
+        link = DryRunLink(echo=False)
+        a = Agent(m, link, Executor(link, DryRunCamera()), Limits())
+        stream = a.handle("chain")
+        self.assertEqual(m.calls, 0)                    # nothing happens until the first event is asked for
+        next(stream)
+        self.assertEqual(m.calls, 0)
+        next(stream), next(stream)
+        self.assertEqual(m.calls, 1)
+        self.assertEqual(link.sent, [])                 # planned, not started
+        for _ in range(3):
+            next(stream)                                # StepStarted, then ... the takeoff has run once the result is out
+        self.assertTrue(link.sent)
+
+    def test_slash_commands_are_answered_by_the_agent(self):
+        a = agent()
+        self.assertEqual(kinds(a, "/state"), ["Prompt", "Notice"])
+        self.assertTrue(list(a.handle("/state"))[-1].text.startswith("State("))
+        self.assertEqual(list(a.handle("/hold"))[-1].text, "holding position")
+        self.assertEqual(list(a.handle("/nope"))[-1].text, "commands: /state /hold /quit")
+        self.assertEqual(list(agent(link=NoLink()).handle("/state"))[-1].text, "no drone connected")
+        self.assertEqual(list(agent(model=None).handle("zoom 2"))[-1].text, "--llm none: enter JSON")
+
+    def test_hand_typed_json_skips_the_model(self):
+        m = Model(TABLE)
+        link = DryRunLink(echo=False)
+        a = Agent(m, link, Executor(link, DryRunCamera()), Limits())
+        list(a.handle('{"calls":[{"fn":"zoom","args":{"level":2}}]}'))
+        self.assertEqual(m.calls, 0)
+
+
+class SessionLog(unittest.TestCase):
+    def test_every_event_serialises_to_json_with_its_kind_and_a_timestamp(self):
+        samples = [ev.Prompt("x"), ev.ModelOutput("zoom 2"), ev.Malformed("bad"), ev.NotExecuted([("clarify", "missing_zoom")]),
+                   ev.NoVehicle(["land"]), ev.Unsafe(["step 1: no"]), ev.Plan(["a", "b"]), ev.StepStarted(1, 2, "a"),
+                   ev.StepFinished(1, 2, "ok"), ev.StepFailed(1, 2, "boom"), ev.Interrupted(), ev.Problem("p"), ev.Notice("n")]
+        kinds_seen = set()
+        for e in samples:
+            d = json.loads(json.dumps(e.to_dict()))
+            self.assertIn("kind", d)
+            self.assertIsInstance(d["t"], float)
+            kinds_seen.add(d["kind"])
+        self.assertEqual(len(kinds_seen), len(samples))             # one distinct kind per event class
+
+    def test_the_log_is_the_event_stream_one_json_object_per_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "s.jsonl")
+            log, a = ev.EventLog(path), agent()
+            for line in ("chain", "far"):
+                for e in a.handle(line):
+                    log.write(e)
+            log.close()
+            rows = [json.loads(l) for l in open(path, encoding="utf-8")]
+        self.assertEqual([r["kind"] for r in rows],
+                         ["prompt", "model_output", "plan", "step_started", "step_finished", "step_started", "step_finished",
+                          "prompt", "model_output", "unsafe"])
+        self.assertEqual(rows[0]["text"], "chain")
+        self.assertIn("exceeds the 50 m limit", rows[-1]["problems"][0])
+
+
+if __name__ == "__main__":
+    unittest.main()
