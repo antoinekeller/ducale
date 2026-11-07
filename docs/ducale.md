@@ -58,7 +58,8 @@ puts the vehicle in hold. Up/down arrows recall earlier commands (`~/.ducale_his
 
 From a laptop: `DRONE_CAMERA_URL=http://192.168.55.1:8080` for the camera, and for the model either
 `--llm http://127.0.0.1:18091` through `ssh -L 18091:127.0.0.1:8091 nano-usb`, or `--llm local` (needs a GPU and
-`--model` pointing at the merged model), or `--llm none` to type JSON by hand.
+`--model`, or `DRONE_MODEL`, pointing at the merged model), or `--llm none` to type JSON by hand. `docs/testing.md` has
+the two test setups (PX4 SITL without camera, the Jetson's camera and VLM without MAVLink).
 
 ## Real vehicle: read this first
 

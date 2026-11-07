@@ -1,13 +1,20 @@
 # Common tasks, run from the repo root.
 PY ?= python3
 
-.PHONY: help test docs deploy-diff deploy thor-sync thor-train thor-eval thor-pull
+.PHONY: help test test-sim test-jetson docs deploy-diff deploy thor-sync thor-train thor-eval thor-pull
 
 help:
 	@grep -E '^[a-z-]+:.*##' Makefile | sed 's/:.*## /\t/'
 
 test: ## offline tests: no hardware, no GPU (some skip without torch)
 	$(PY) -m unittest discover -s tests
+
+test-sim: ## scripted mission on the PX4 SITL + Gazebo YOU started: flies the simulated drone (MAVLink only, no camera)
+	DUCALE_SIM=1 $(PY) -m unittest tests.test_mission -v
+
+test-jetson: ## camera + VLM tests on the connected Jetson: make test-jetson URL=http://192.168.55.1:8080 (moves the view, restores it)
+	@test -n "$(URL)" || { echo "usage: make test-jetson URL=http://192.168.55.1:8080"; exit 2; }
+	DUCALE_JETSON_URL=$(URL) $(PY) -m unittest tests.test_jetson_camera -v
 
 docs: ## regenerate the parts of the docs that come from the code (the command table)
 	$(PY) scripts/gen_docs.py

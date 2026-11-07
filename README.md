@@ -22,16 +22,17 @@ that prints each step); the full-screen terminal UI is planned. See `docs/archit
 ducale/            the product: command language, safety gate, executor, MAVLink + camera clients, CLI
 models/            the drone-command model: dataset generator, LoRA training, evaluation, frozen test set
 platform/jetson/   what is deployed on the Jetson: camera/RTSP, VLM + LLM server, vision API, mavlink-router, network
-sim/               PX4 SITL + Gazebo (planned)
 scripts/           deploy.sh + manifest.sh (laptop to Jetson), thor.sh (laptop to the training box)
 tests/             offline tests, no hardware needed
-docs/              architecture, ducale, drone-ai, llm-training, zoom-api, vision-api, network
+docs/              architecture, ducale, testing, drone-ai, llm-training, zoom-api, vision-api, network
 ```
 
 ## Common tasks
 
 ```
 make test                   # offline tests (a few skip without torch)
+make test-sim                # scripted mission on the PX4 SITL + Gazebo you started (opt-in, flies the sim drone)
+make test-jetson URL=...    # camera + VLM tests on the connected Jetson (opt-in, restores the view)
 make docs                   # regenerate the command table in docs/ducale.md from the tool registry
 make deploy-diff            # what differs between this repo and the Jetson (changes nothing)
 make deploy                 # install the differences, restart affected services (one sudo prompt)
@@ -47,6 +48,7 @@ make thor-eval  NAME=...    # score a model on the frozen test set
 | | |
 |---|---|
 | `docs/architecture.md` | machines, layout, rules, the plan and the decisions taken |
+| `docs/testing.md` | the three ways to test: offline, PX4 SITL on the laptop, the Jetson's camera and VLM |
 | `docs/ducale.md` | the commands, the safety gate, running it on the Jetson, cautions for the real vehicle |
 | `docs/drone-ai.md` | the combined model server, int8 moondream2, memory on the Jetson |
 | `docs/llm-training.md` | data, training, results, the frozen test set |

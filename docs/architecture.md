@@ -12,7 +12,7 @@ camera. Qwen turns the sentence into a command, a deterministic safety gate chec
 ```
 laptop  (develop, simulate, git)    thor  (train)              Jetson  (deployment target)
   ducale/  agent, safety, TUI        models/  data, LoRA, eval   model server: Qwen + moondream int8
-  sim/     PX4 SITL + Gazebo         runs/    trained models     ducale on the drone, video, vision API
+  PX4 SITL + Gazebo (yours)  runs/    trained models     ducale on the drone, video, vision API
   this repo  ──── scripts/thor.sh ──►  ──── copy model ────────►   mavlink-router ── Pixhawk
                   ─────────────────── scripts/deploy.sh ────────►
 ```
@@ -32,7 +32,6 @@ ducale/        the product: tool registry, command language, safety gate, execut
                camera clients, CLI
 models/        the drone-command model: dataset generator, LoRA training, evaluation, frozen test set (runs on thor)
 platform/jetson/   everything deployed on the Jetson: services, network, tools; its own README
-sim/           PX4 SITL + Gazebo, fake camera (planned)
 scripts/       deploy.sh and manifest.sh (laptop to Jetson), thor.sh (laptop to thor)
 tests/  docs/
 ```
@@ -47,8 +46,9 @@ is deployed from there. `scripts/manifest.sh` is the single list of repo file to
    plan text and its handler live in one `Tool`. The validator, the compact format, the safety gate, the executor and the
    command table of `docs/ducale.md` are engines over the registry, and `tests/test_registry.py` checks every tool.
    Still by hand: the training data (`models/generate_dataset.py`), until it is generated from the registry too.
-2. **Profiles instead of branches**: the same code runs in `sim`, `sim+jetson`, `bench` and `flight`; only URLs and
-   the vehicle connection change.
+2. **Test modes instead of branches**: the same code runs against PX4 SITL on the laptop (`--no-camera`, no VLM), against
+   the connected Jetson's camera and VLM (`--no-drone`, no MAVLink), or against both (flight, or the Pixhawk on the bench).
+   Only URLs and the vehicle connection change; `docs/testing.md` has the commands and the opt-in tests.
 3. **Models are versioned artifacts with a gate**: a model is deployed only after it is scored on the frozen test set
    (`models/eval/frozen/`). Trained models are not in git; `scripts/thor.sh` moves them.
 4. **Every session can be logged** (`ducale --log FILE`: one JSON line per event). A logged session can be replayed in a
@@ -89,7 +89,7 @@ step that fails stops the rest. "Find a person and zoom on it" is the reference 
 |---|---|---|
 | 0 | this layout, Makefile, thor script, frozen test set | `make test` passes; deploy mapping unchanged (**done**) |
 | 1 | tool registry and event stream; the chat client becomes the `ducale` core library | all tests still green, behaviour unchanged (**done**) |
-| 2 | sim profile: PX4 + Gazebo launch, fake camera, scripted missions | a headless takeoff, move, zoom, land mission passes in `make test-sim` |
+| 2 | two test modes: PX4 SITL on the laptop without camera, the Jetson's camera and VLM without MAVLink; a scripted mission and a camera test, both opt-in | `make test-sim` passes on your SITL, `make test-jetson` on the connected Jetson (**built**, not yet run against either) |
 | 3 | ducale TUI v0, session log and replay | works on the Jetson and against the simulator |
 | 4 | camera pan and look, VLM question and detect tools, natural-language answers | the whole feature list demonstrated |
 | 5 | retrain on logged phrasings, fix the `arm` and `rtl` gaps, deploy gate on the frozen set | a measured gain on `test_v1` |
@@ -114,3 +114,4 @@ chat` once the drone is on.
 - No larger planner model.
 - The real-vehicle bench test waits until the drone is on; the MAVLink code has only run against SITL.
 - Latency is not a priority for now.
+- Testing: the user starts PX4 and Gazebo; no fake camera API. Two modes, laptop SITL without VLM and the Jetson's camera and VLM without MAVLink.

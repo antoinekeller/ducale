@@ -76,7 +76,8 @@ def main():
     g.add_argument("--no-drone", action="store_true", help="camera commands only; do not wait for a PX4 heartbeat")
     ap.add_argument("--llm", default=os.environ.get("DRONE_LLM", "local"), help="'local' (this machine), an ssh host such as thor, an http URL of drone_ai_server.py on the Jetson "
                                                        "(http://127.0.0.1:8091), or 'none'")
-    ap.add_argument("--model", default="runs/qwen05_v9/merged", help="model path (on the ssh host if remote)")
+    ap.add_argument("--model", default=os.environ.get("DRONE_MODEL", "runs/qwen05_v9/merged"),
+                    help="merged Qwen folder for --llm local (default $DRONE_MODEL); on the ssh host for an ssh --llm")
     ap.add_argument("--camera", default=os.environ.get("DRONE_CAMERA_URL"),
                     help="camera API URL (default $DRONE_CAMERA_URL, else http://127.0.0.1:8080 = the Jetson itself; with --dry-run "
                          "only the curl commands are printed unless you pass a URL, e.g. http://192.168.55.1:8080)")
