@@ -3,7 +3,7 @@
 Each prompt becomes a turn that shows how ducale understood it (the model's command), the plan with every step's status as
 it runs, and the safety verdict, rejection or failure. The turn is built from the same events the plain CLI prints
 (ducale/events.py); the agent runs in a worker thread, so the screen stays alive while the drone flies. Esc or Ctrl-C asks
-the running step to stop and holds the vehicle; Ctrl-D leaves. Needs the `textual` package (`ducale --plain` does not).
+the running step to stop and holds the vehicle; Ctrl-D on an empty line leaves. Needs the `textual` package (`ducale --plain` does not).
 """
 import functools
 import math
@@ -19,7 +19,7 @@ from textual.widgets import Input, Static
 from . import events as ev
 
 HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom sur les fleurs\", \"what is my battery?\"\n"
-        "Esc or Ctrl-C: hold now      up/down: history      /state: telemetry      /hold: hold      /quit or Ctrl-D: leave")
+        "Esc or Ctrl-C: hold now      up/down: history      /state: telemetry      /hold: hold      /quit or Ctrl-D on an empty line: leave")
 GPS_FIX = {0: "no fix", 1: "no fix", 2: "2D", 3: "3D", 4: "3D DGPS", 5: "RTK float", 6: "RTK fixed"}
 ICON = {"pending": ("○", "dim"), "running": ("▸", "bold yellow"), "done": ("✓", "green"), "failed": ("✗", "bold red")}
 
@@ -125,7 +125,7 @@ class DucaleApp(App):
     #status { height: 1; background: $boost; padding: 0 1; }
     """
     BINDINGS = [Binding("escape", "hold", "hold", priority=True), Binding("ctrl+c", "hold", "hold", priority=True, show=False),
-                Binding("ctrl+d", "quit", "leave")]
+                Binding("ctrl+d", "leave", "leave", priority=True)]
 
     def __init__(self, agent, link, camera, executor, mode, limits, log=None, history_path=None):
         super().__init__()
@@ -247,6 +247,18 @@ class DucaleApp(App):
             self.busy = True
             self.query_one("#prompt", Input).disabled = True
             self.run_worker(functools.partial(self._work, "/hold", view), thread=True)
+
+    # -- leave
+    def action_leave(self):
+        """Like a shell: Ctrl-D leaves on an empty line, deletes to the right otherwise (the input box's own Ctrl-D),
+        and does not leave while a command is running (Esc holds first)."""
+        box = self.query_one("#prompt", Input)
+        if self.busy:
+            self._append(Static("a command is running: press Esc to hold first, then Ctrl-D", classes="note"))
+        elif box.value:
+            box.action_delete_right()
+        else:
+            self.exit()
 
     # -- status bar
     def _progress(self, state):

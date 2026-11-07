@@ -208,6 +208,40 @@ class Tui(unittest.IsolatedAsyncioTestCase):
                 kinds = [json.loads(l)["kind"] for l in f]
         self.assertEqual(kinds, ["prompt", "model_output", "plan", "step_started", "step_finished"])
 
+    async def test_ctrl_d_leaves_on_an_empty_line_like_a_shell(self):
+        app, _ = make_app()
+        async with app.run_test(size=(110, 40)) as pilot:
+            await pilot.press("ctrl+d")
+            await pilot.pause(0.3)
+        self.assertFalse(app.is_running)
+
+    async def test_ctrl_d_with_text_typed_deletes_to_the_right_and_does_not_leave(self):
+        app, _ = make_app()
+        async with app.run_test(size=(110, 40)) as pilot:
+            box = app.query_one(Input)
+            box.value = "abc"
+            box.cursor_position = 1
+            await pilot.press("ctrl+d")
+            await pilot.pause(0.2)
+            self.assertEqual(box.value, "ac")
+            self.assertTrue(app.is_running)
+
+    async def test_ctrl_d_does_not_leave_while_a_command_is_running(self):
+        app, link = make_app(link=SlowLink())
+        async with app.run_test(size=(110, 40)) as pilot:
+            app.query_one(Input).value = "take off"
+            await pilot.press("enter")
+            await pilot.pause(0.3)
+            self.assertTrue(app.busy)
+            await pilot.press("ctrl+d")
+            await pilot.pause(0.2)
+            self.assertTrue(app.is_running and app.busy)
+            await pilot.press("escape")
+            await settle(app, pilot)
+            await pilot.press("ctrl+d")
+            await pilot.pause(0.3)
+        self.assertFalse(app.is_running)
+
     async def test_help_and_quit(self):
         app, _ = make_app()
         async with app.run_test(size=(110, 40)) as pilot:

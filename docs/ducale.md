@@ -83,7 +83,8 @@ the two test setups (PX4 SITL without camera, the Jetson's camera and VLM withou
 - The status bar shows the battery, GPS fix, altitude, heading, flight mode and arming, and with a camera the zoom and
   the VLM state. It updates while a step is running (every poll of the executor), and once a second when idle.
 - **Esc or Ctrl-C holds the vehicle**: the running step stops waiting and the vehicle is put in hold, also when nothing
-  is running. Ctrl-D or `/quit` leaves. Up and down walk through the history (`~/.ducale_history`). `/state`, `/hold`
+  is running. Ctrl-D on an empty line, or `/quit`, leaves; with text
+  typed Ctrl-D deletes to the right as in a shell, and it does not leave while a command is running. Up and down walk through the history (`~/.ducale_history`). `/state`, `/hold`
   and `/help` work as in the plain prompt.
 - The input is locked while a command runs; Esc is the one key that works then. A camera call (an HTTP request, up to
   tens of seconds for `zoomon`) cannot be interrupted midway; the stop applies to the next step that waits.
