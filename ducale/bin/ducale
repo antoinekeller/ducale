@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run ducale on the Jetson:  ~/drone-ai/bin/ducale   (also installed as ~/drone-ai/drone_chat, the old name)
+# Run ducale on the Jetson:  ~/drone-ai/bin/ducale
 # Extra flags are passed through, e.g. --no-drone, --dry-run.
 #   LLM    -> http://127.0.0.1:8091   (Qwen inside the combined vlm-server service)
 #   camera -> http://127.0.0.1:8080   (video-rtsp, the default of ducale)

@@ -29,9 +29,9 @@ tools/               memory probe and smoke test of the model server (run on the
 
 ```
 scripts/deploy.sh -d            # (from the repo root) what differs between repo and Jetson (no changes)
-scripts/deploy.sh               # install changed files for video mavlink vlm ai chat console vision image
+scripts/deploy.sh               # install changed files for video mavlink vlm ai ducale console vision image
 scripts/deploy.sh ai            # the model server (restarts vlm-server, ~90 s to reload)
-scripts/deploy.sh chat          # the ducale package and its launcher (no restart)
+scripts/deploy.sh ducale        # the ducale package and its launcher (no restart)
 scripts/deploy.sh console       # only the `vlm` console (never reloads the model)
 scripts/deploy.sh video         # only the video service
 scripts/deploy.sh network       # network files; does NOT restart the hotspot

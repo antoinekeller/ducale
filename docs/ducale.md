@@ -1,6 +1,6 @@
 # ducale: talk to the drone and its camera
 
-`ducale` (formerly `drone_chat`) takes a sentence in English or French and runs it:
+`ducale` takes a sentence in English or French and runs it:
 
 ```
 > zoom sur les fleurs
@@ -29,6 +29,7 @@ ssh nano-usb
 ducale                           # ~/drone-ai/bin/ducale, linked into ~/.local/bin
 ducale --no-drone                # camera commands only, no flight controller needed
 ducale --dry-run                 # simulated vehicle and camera: prints the MAVLink and curl it would send
+ducale --no-camera              # flight and telemetry only (PX4 SITL on a laptop, no VLM): a camera call is refused
 ducale --log session.jsonl       # also write every event as one JSON line (see "Events and the session log")
 ```
 
@@ -40,15 +41,20 @@ Use the launcher, not `python3 -m ducale` directly. It sets what is right on the
 | vehicle (`DRONE_MAVLINK`) | `tcp:127.0.0.1:5760`, mavlink-router, **the real Pixhawk** | `udpin:0.0.0.0:14540`, PX4 SITL |
 | camera (`DRONE_CAMERA_URL`) | not set: `http://127.0.0.1:8080` | same |
 
-Install it with `scripts/deploy.sh chat` (the package goes to `~/drone-ai/ducale/`, the launcher to `~/drone-ai/bin/ducale`
-and, under its old name, `~/drone-ai/drone_chat`), then once on the Jetson
-`ln -s ~/drone-ai/bin/ducale ~/.local/bin/ducale`. An existing `~/.local/bin/drone_chat` link keeps working. The first
-deploy of this layout leaves the old flat files in `~/drone-ai/` (`drone_chat.py`, `drone_exec.py`, `drone_link.py`,
-`drone_safety.py`, `drone_camera.py`, `schema.py`); nothing uses them and you can delete them.
+Install it with `scripts/deploy.sh ducale` (the package goes to `~/drone-ai/ducale/`, the launcher to
+`~/drone-ai/bin/ducale`), then once on the Jetson `ln -s ~/drone-ai/bin/ducale ~/.local/bin/ducale`.
+
+Deploy never deletes, so the first install of this layout leaves the earlier files behind; nothing uses them. Remove them
+once, on the Jetson:
+
+```
+rm -f ~/.local/bin/drone_chat ~/drone-ai/drone_chat ~/drone-ai/{drone_chat,drone_exec,drone_link,drone_safety,drone_camera,schema}.py
+```
+
 If no PX4 heartbeat arrives within 20 s it carries on in camera-only mode instead of failing.
 
 In the prompt: `/state` (telemetry), `/hold` (hold position), `/quit`. **Ctrl-C** during a flight step stops waiting and
-puts the vehicle in hold. Up/down arrows recall earlier commands (`~/.drone_exec_history`).
+puts the vehicle in hold. Up/down arrows recall earlier commands (`~/.ducale_history`).
 
 From a laptop: `DRONE_CAMERA_URL=http://192.168.55.1:8080` for the camera, and for the model either
 `--llm http://127.0.0.1:18091` through `ssh -L 18091:127.0.0.1:8091 nano-usb`, or `--llm local` (needs a GPU and

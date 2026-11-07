@@ -19,7 +19,7 @@ that prints each step); the full-screen terminal UI is planned. See `docs/archit
 ## Layout
 
 ```
-ducale/            the product: command language, safety gate, executor, MAVLink + camera clients, chat CLI
+ducale/            the product: command language, safety gate, executor, MAVLink + camera clients, CLI
 models/            the drone-command model: dataset generator, LoRA training, evaluation, frozen test set
 platform/jetson/   what is deployed on the Jetson: camera/RTSP, VLM + LLM server, vision API, mavlink-router, network
 sim/               PX4 SITL + Gazebo (planned)

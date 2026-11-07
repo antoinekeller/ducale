@@ -3,6 +3,7 @@
   python3 -m ducale --dry-run                      # no vehicle: prints the MAVLink it would send
   python3 -m ducale --connect udpin:0.0.0.0:14540  # PX4 SITL / real drone
   python3 -m ducale --no-drone                     # camera commands only, no PX4 needed
+  python3 -m ducale --no-camera                    # flight and telemetry only (PX4 SITL on a laptop, no VLM)
   python3 -m ducale --camera http://192.168.55.1:8080 ...   # camera API on the Jetson, from a laptop
   python3 -m ducale --llm none ...                 # no model: type JSON like {"calls":[{"fn":"land","args":{}}]}
   python3 -m ducale --log session.jsonl            # also write every event as a JSON line
@@ -17,13 +18,14 @@ import argparse
 import atexit
 import os
 import readline
+import shutil
 import sys
 
 from .agent import Agent
 from .backends import make_model
 from .camera import Camera, DryRunCamera
-from .events import (EventLog, Interrupted, Malformed, ModelOutput, NoVehicle, NotExecuted, Notice, Plan, Problem,
-                     Prompt, StepFailed, StepFinished, StepStarted, Unsafe)
+from .events import (EventLog, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan,
+                     Problem, Prompt, StepFailed, StepFinished, StepStarted, Unsafe)
 from .errors import LinkError
 from .executor import Executor
 from .link import DryRunLink, MavLink, NoLink
@@ -43,6 +45,9 @@ def render(ev):
     elif isinstance(ev, NoVehicle):
         print(f"  REJECTED: no drone connected, only camera commands (zoom) can run; needs the drone: "
               f"{', '.join(ev.needs)}")
+    elif isinstance(ev, NoCamera):
+        print(f"  REJECTED: no camera configured (--no-camera), only flight and telemetry commands can run; "
+              f"needs the camera: {', '.join(ev.needs)}")
     elif isinstance(ev, Unsafe):
         print("  REJECTED by safety check:\n    - " + "\n    - ".join(ev.problems))
     elif isinstance(ev, Plan):
@@ -75,11 +80,17 @@ def main():
     ap.add_argument("--camera", default=os.environ.get("DRONE_CAMERA_URL"),
                     help="camera API URL (default $DRONE_CAMERA_URL, else http://127.0.0.1:8080 = the Jetson itself; with --dry-run "
                          "only the curl commands are printed unless you pass a URL, e.g. http://192.168.55.1:8080)")
+    ap.add_argument("--no-camera", action="store_true",
+                    help="flight and telemetry only (e.g. PX4 SITL on a laptop, no VLM): a plan with a camera call is refused")
     ap.add_argument("--log", default=None, help="append every event of the session to this file, one JSON object per line")
     ap.add_argument("--max-move", type=float, default=Limits.max_move_m)
     ap.add_argument("--geofence", type=float, default=Limits.geofence_m)
     ap.add_argument("--max-alt", type=float, default=Limits.max_alt_m)
     a = ap.parse_args()
+    if a.no_camera and a.camera:
+        ap.error("--no-camera and --camera cannot be used together")
+    if a.no_camera and a.no_drone:
+        ap.error("--no-camera and --no-drone together leave nothing to control")
     lim = Limits(max_move_m=a.max_move, geofence_m=a.geofence, max_alt_m=a.max_alt)
 
     if a.dry_run:
@@ -92,17 +103,21 @@ def main():
         except LinkError as e:
             print(f"  {e}\n  continuing without a drone: camera commands only (--no-drone skips this wait)")
             link = NoLink()
-    camera = Camera(a.camera) if a.camera else DryRunCamera() if a.dry_run else Camera()
+    camera = None if a.no_camera else Camera(a.camera) if a.camera else DryRunCamera() if a.dry_run else Camera()
     model = make_model(a.llm, a.model)
     if model:
         atexit.register(model.close)
     agent = Agent(model, link, Executor(link, camera), lim)
     log = EventLog(a.log) if a.log else None
     mode = "dry-run" if a.dry_run else a.connect if getattr(link, "connected", True) else "no drone, camera only"
+    mode += ", no camera" if a.no_camera else ""
     print(f"ready ({mode}); limits: move {lim.max_move_m:g} m, "
           f"geofence {lim.geofence_m:g} m, alt {lim.min_alt_m:g}-{lim.max_alt_m:g} m")
 
-    hist = os.path.expanduser("~/.drone_exec_history")
+    hist = os.path.expanduser("~/.ducale_history")
+    old = os.path.expanduser("~/.drone_exec_history")           # the name before ducale: keep the user's history
+    if not os.path.exists(hist) and os.path.exists(old):
+        shutil.copyfile(old, hist)
     try:
         readline.read_history_file(hist)
     except OSError:

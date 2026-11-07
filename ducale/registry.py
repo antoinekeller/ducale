@@ -55,6 +55,11 @@ class Tool:
         return self.category in ("flight", "telemetry")
 
     @property
+    def needs_camera(self):
+        """Camera calls need the camera API."""
+        return self.category == "camera"
+
+    @property
     def needs_gps(self):
         """The gate wants a 3D GPS fix before it lets a flight call through."""
         return self.category == "flight"

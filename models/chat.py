@@ -63,7 +63,7 @@ def main():
         run(" ".join(a.prompt))
         return
     tty = sys.stdin.isatty()
-    hist = os.path.expanduser("~/.drone_chat_history")
+    hist = os.path.expanduser("~/.ducale_model_history")
     try:
         readline.read_history_file(hist)
     except OSError:

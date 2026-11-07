@@ -4,7 +4,7 @@
 #   scripts/deploy.sh -d [target...]   show what differs from the Jetson (no changes)
 #   scripts/deploy.sh    [target...]   install changed files, restart their services
 #
-# Targets: video mavlink vlm ai chat console vision image network   (default: all but "network")
+# Targets: video mavlink vlm ai ducale console vision image network   (default: all but "network")
 # Env:     JETSON_HOST  ssh destination (default nano@192.168.55.1, the USB link)
 #
 # Only files that differ are touched. Each replaced file is first copied to
@@ -21,7 +21,7 @@ DIFF_ONLY=0
 
 if [[ "${1:-}" == "-d" || "${1:-}" == "--diff" ]]; then DIFF_ONLY=1; shift; fi
 TARGETS=("$@")
-[[ ${#TARGETS[@]} -eq 0 ]] && TARGETS=(video mavlink vlm ai chat console vision image)
+[[ ${#TARGETS[@]} -eq 0 ]] && TARGETS=(video mavlink vlm ai ducale console vision image)
 
 want() { local t; for t in "${TARGETS[@]}"; do [[ "$t" == "$1" ]] && return 0; done; return 1; }
 

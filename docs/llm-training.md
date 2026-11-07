@@ -108,7 +108,7 @@ sentence shapes).
 - **A single held-out phrasing swings by up to ten points between training runs.** v8 read "Progresse de 9 m" right
   and v9 reads it as 9 m up; "change d'altitude pour N" went the other way. The safety gate (`ducale`) bounds the
   damage of a wrong value but not of a plausible wrong direction. More templates per call is what helped (v7 to v8);
-  retraining on the phrasings you really type is the next lever (`~/.drone_exec_history` on the machine you use).
+  retraining on the phrasings you really type is the next lever (`~/.ducale_history` on the machine you use).
 - **`arm` (0 of 18) and `rtl` (3 of 10)** are lexical gaps in the phrase lists ("get ready to fly", bare "rtl"), not
   hard cases. `takeoff` loses to the one phrasing "lift off, go up to N m".
 - **French nouns outside the 116 pairs are guessed** (a deer became a fox, a gate a door). English nouns are copied

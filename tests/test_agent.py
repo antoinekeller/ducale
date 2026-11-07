@@ -79,6 +79,15 @@ class Events(unittest.TestCase):
         list(agent(link=link).handle("far"))
         self.assertEqual(link.sent, [])                 # not one MAVLink message
 
+    def test_no_camera_refuses_the_whole_plan_before_anything_moves(self):
+        link = DryRunLink(echo=False)
+        a = Agent(Model(TABLE), link, Executor(link, None), Limits())
+        self.assertEqual([type(e).__name__ for e in a.handle("chain")], ["Prompt", "ModelOutput", "NoCamera"])
+        self.assertEqual(list(a.handle("chain"))[-1].needs, ["zoom_on"])
+        self.assertEqual(link.sent, [])                 # the takeoff in front of the zoom did not run either
+        self.assertEqual(kinds(Agent(Model(TABLE), link, Executor(link, None), Limits()), "fly"),
+                         ["Prompt", "ModelOutput", "Plan", "StepStarted", "StepFinished"])   # flight still works
+
     def test_a_failing_step_ends_the_plan(self):
         got = list(agent(camera=BrokenCamera()).handle("two"))
         self.assertEqual([type(e).__name__ for e in got], ["Prompt", "ModelOutput", "Plan", "StepStarted", "StepFailed"])
@@ -131,7 +140,7 @@ class Events(unittest.TestCase):
 class SessionLog(unittest.TestCase):
     def test_every_event_serialises_to_json_with_its_kind_and_a_timestamp(self):
         samples = [ev.Prompt("x"), ev.ModelOutput("zoom 2"), ev.Malformed("bad"), ev.NotExecuted([("clarify", "missing_zoom")]),
-                   ev.NoVehicle(["land"]), ev.Unsafe(["step 1: no"]), ev.Plan(["a", "b"]), ev.StepStarted(1, 2, "a"),
+                   ev.NoVehicle(["land"]), ev.NoCamera(["zoom"]), ev.Unsafe(["step 1: no"]), ev.Plan(["a", "b"]), ev.StepStarted(1, 2, "a"),
                    ev.StepFinished(1, 2, "ok"), ev.StepFailed(1, 2, "boom"), ev.Interrupted(), ev.Problem("p"), ev.Notice("n")]
         kinds_seen = set()
         for e in samples:

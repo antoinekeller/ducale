@@ -59,6 +59,14 @@ class NoVehicle(Event):
 
 
 @dataclass
+class NoCamera(Event):
+    """No camera is configured (--no-camera) and the plan needs it (the functions that do); nothing runs."""
+    kind: ClassVar[str] = "no_camera"
+    needs: list
+    t: float = field(default_factory=time.time)
+
+
+@dataclass
 class Unsafe(Event):
     """The safety gate rejected the plan, with the reasons; nothing runs."""
     kind: ClassVar[str] = "unsafe"

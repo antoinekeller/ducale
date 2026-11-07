@@ -8,8 +8,8 @@ checks camera-only mode and the safety gate, then runs the steps one at a time, 
 each. It knows nothing about the terminal. Slash commands (/state, /hold) are answered here as well.
 """
 from .errors import CameraError, ExecError, LinkError
-from .events import (Interrupted, Malformed, ModelOutput, NoVehicle, NotExecuted, Notice, Plan, Problem, Prompt,
-                     StepFailed, StepFinished, StepStarted, Unsafe)
+from .events import (Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, Problem,
+                     Prompt, StepFailed, StepFinished, StepStarted, Unsafe)
 from .language import parse
 from .registry import TOOLS
 from .safety import check_plan, describe
@@ -55,6 +55,11 @@ class Agent:
             needs = [c["fn"] for c in calls if TOOLS[c["fn"]].needs_vehicle]
             if needs:
                 yield NoVehicle(needs)
+                return
+        if getattr(self.ex, "camera", None) is None:   # --no-camera: refuse the whole plan before anything moves
+            needs = [c["fn"] for c in calls if TOOLS[c["fn"]].needs_camera]
+            if needs:
+                yield NoCamera(needs)
                 return
         problems = check_plan(calls, self.link.state(), self.lim)
         if problems:

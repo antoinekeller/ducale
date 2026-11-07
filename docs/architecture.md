@@ -88,7 +88,7 @@ step that fails stops the rest. "Find a person and zoom on it" is the reference 
 | phase | content | done when |
 |---|---|---|
 | 0 | this layout, Makefile, thor script, frozen test set | `make test` passes; deploy mapping unchanged (**done**) |
-| 1 | tool registry and event stream; `drone_chat` becomes the `ducale` core library | all tests still green, behaviour unchanged (**done**) |
+| 1 | tool registry and event stream; the chat client becomes the `ducale` core library | all tests still green, behaviour unchanged (**done**) |
 | 2 | sim profile: PX4 + Gazebo launch, fake camera, scripted missions | a headless takeoff, move, zoom, land mission passes in `make test-sim` |
 | 3 | ducale TUI v0, session log and replay | works on the Jetson and against the simulator |
 | 4 | camera pan and look, VLM question and detect tools, natural-language answers | the whole feature list demonstrated |
@@ -97,7 +97,7 @@ step that fails stops the rest. "Find a person and zoom on it" is the reference 
 
 ### Phase 1, what was done and how it was checked
 
-`drone_chat` became the `ducale` Python package: a tool registry (16 tools, one definition each), generic engines for the
+The chat client became the `ducale` Python package: a tool registry (16 tools, one definition each), generic engines for the
 language, the safety gate and the executor, an event stream with a plain-text renderer and a JSON-lines log, and the
 model backends. The behaviour did not change: 15 golden transcripts (including 3 end-to-end REPL runs) pass byte for
 byte, and a one-off differential run compared the old hand-written modules with the new ones on 60,000 random inputs per

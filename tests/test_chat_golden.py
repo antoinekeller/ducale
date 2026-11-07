@@ -60,7 +60,7 @@ class RejectingLink(DryRunLink):
 
 
 LINKS = {"dry": DryRunLink, "nodrone": NoLink, "rejecting": RejectingLink}
-CAMERAS = {"dry": DryRunCamera, "unreachable": UnreachableCamera, "ctrlc": CtrlCCamera}
+CAMERAS = {"dry": DryRunCamera, "unreachable": UnreachableCamera, "ctrlc": CtrlCCamera, "none": lambda: None}
 
 MODEL = {
     "zoom x2": "zoom 2", "zoom sur les fleurs": "zoomon the flowers", "zoom 10": "zoom 10", "zoom in": "ask zoom",
@@ -105,6 +105,8 @@ SCENARIOS = [
     {"name": "ctrl-c during a step", "link": "dry", "camera": "ctrlc",
      "inputs": ["take off then zoom on the tree", "zoom x2"]},
     {"name": "autopilot rejects takeoff", "link": "rejecting", "camera": "dry", "inputs": ["take off", "take off then land"]},
+    {"name": "no camera (laptop with PX4 SITL)", "link": "dry", "camera": "none",
+     "inputs": ["take off to 10", "zoom x2", "take off then zoom on the tree", "turn right 90", "land"]},
     {"name": "model endpoint down", "link": "dry", "camera": "dry", "inputs": ["boom", "zoom x2"]},
 ]
 
@@ -113,6 +115,8 @@ CLI_SCENARIOS = [
      "stdin": "/state\n/hold\n/foo\nzoom 2\n{\"calls\":[{\"fn\":\"zoom\",\"args\":{\"level\":3}}]}\n\n{\"calls\":[{\"fn\":\"query\",\"args\":{\"what\":\"battery\"}}]}\n/quit\n"},
     {"name": "repl, no drone", "args": ["--no-drone", "--llm", "none", "--camera", "http://127.0.0.1:9"],
      "stdin": "/state\n/hold\n{\"calls\":[{\"fn\":\"land\",\"args\":{}}]}\n{\"calls\":[{\"fn\":\"zoom\",\"args\":{\"level\":2}}]}\n/quit\n"},
+    {"name": "repl, no camera", "args": ["--dry-run", "--no-camera", "--llm", "none"],
+     "stdin": "{\"calls\":[{\"fn\":\"zoom\",\"args\":{\"level\":2}}]}\n{\"calls\":[{\"fn\":\"takeoff\",\"args\":{\"alt_m\":10}}]}\n/quit\n"},
     {"name": "repl, limits", "args": ["--dry-run", "--llm", "none", "--max-move", "5", "--geofence", "20", "--max-alt", "30"],
      "stdin": "{\"calls\":[{\"fn\":\"takeoff\",\"args\":{\"alt_m\":40}}]}\n{\"calls\":[{\"fn\":\"takeoff\",\"args\":{\"alt_m\":10}},{\"fn\":\"move_relative\",\"args\":{\"forward_m\":8,\"right_m\":0,\"up_m\":0}}]}\nexit\n"},
 ]

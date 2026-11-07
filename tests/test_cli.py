@@ -1,0 +1,45 @@
+"""Command-line behaviour of `python -m ducale` that is not about a single prompt: the history file and the flags."""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+
+def run(args, stdin="/quit\n", home=None):
+    with tempfile.TemporaryDirectory() as tmp:
+        home = home or tmp
+        env = dict(os.environ, HOME=home, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=ROOT)
+        for var in ("DRONE_LLM", "DRONE_MAVLINK", "DRONE_CAMERA_URL"):
+            env.pop(var, None)
+        return subprocess.run([sys.executable, "-m", "ducale"] + args, input=stdin, capture_output=True, text=True,
+                              env=env, timeout=60)
+
+
+class Cli(unittest.TestCase):
+    def test_the_history_file_is_ducale_history_and_the_old_one_is_migrated_once(self):
+        with tempfile.TemporaryDirectory() as home:
+            open(os.path.join(home, ".drone_exec_history"), "w").write("zoom 2\ntake off\n")
+            self.assertEqual(run(["--dry-run", "--llm", "none"], home=home).returncode, 0)
+            new = os.path.join(home, ".ducale_history")
+            self.assertIn("take off", open(new).read())
+            self.assertTrue(os.path.exists(os.path.join(home, ".drone_exec_history")))      # the old file is left alone
+            open(new, "w").write("only this\n")                                              # never overwritten afterwards
+            run(["--dry-run", "--llm", "none"], home=home)
+            self.assertNotIn("zoom 2", open(new).read())
+
+    def test_no_camera_cannot_be_combined_with_a_camera_or_with_no_drone(self):
+        for args in (["--no-camera", "--camera", "http://127.0.0.1:8080"], ["--no-camera", "--no-drone"]):
+            r = run(args + ["--llm", "none"])
+            self.assertEqual(r.returncode, 2, args)
+            self.assertIn("--no-camera", r.stderr)
+
+    def test_the_banner_says_when_there_is_no_camera(self):
+        self.assertIn("ready (dry-run, no camera);", run(["--dry-run", "--no-camera", "--llm", "none"]).stdout)
+        self.assertIn("ready (dry-run);", run(["--dry-run", "--llm", "none"]).stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
