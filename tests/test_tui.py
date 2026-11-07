@@ -1,0 +1,222 @@
+"""The terminal UI (ducale/tui.py), driven headlessly with Textual's test pilot: prompts typed, results shown, Esc holds,
+history, the status bar. Skipped when `textual` is not installed (the plain CLI and the agent are tested elsewhere)."""
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, ROOT)
+
+try:
+    from textual.widgets import Input, Static
+    from ducale.tui import DucaleApp, TurnView
+except ImportError:                      # pragma: no cover
+    DucaleApp = None
+
+from ducale.agent import Agent
+from ducale.camera import DryRunCamera
+from ducale.events import EventLog
+from ducale.executor import Executor
+from ducale.link import DryRunLink, NoLink
+from ducale.safety import Limits
+
+TABLE = {"zoom": "zoom 2", "flowers": "zoomon the flowers", "far": "mv 100 0 0", "take off": "takeoff 10",
+         "chain": "takeoff;zoomon the tree", "ask": "ask zoom", "up": "takeoff", "hello": "no scope"}
+
+
+class Model:
+    def translate(self, text):
+        return TABLE[text]
+
+
+class SlowLink(DryRunLink):
+    """The takeoff never completes, so the executor waits; polling is slow enough for a key press to land."""
+
+    def takeoff(self, amsl):
+        self._log("COMMAND_LONG MAV_CMD_NAV_TAKEOFF (never arrives)")
+
+    def wait_until(self, pred, timeout, period=0.2):
+        end = time.time() + 20
+        while time.time() < end:
+            if pred(self.s):
+                return True
+            time.sleep(0.05)
+        return False
+
+
+def make_app(link=None, camera="dry", history=None, log=None):
+    link = link or DryRunLink()
+    cam = DryRunCamera() if camera == "dry" else camera
+    ex = Executor(link, cam)
+    agent = Agent(Model(), link, ex, Limits())
+    return DucaleApp(agent, link, cam, ex, "dry-run", "move 50 m", log, history), link
+
+
+async def submit(app, pilot, text):
+    app.query_one(Input).value = text
+    await pilot.press("enter")
+    await settle(app, pilot)
+
+
+async def settle(app, pilot, seconds=10):
+    end = time.time() + seconds
+    while time.time() < end:
+        await pilot.pause(0.05)
+        if not app.busy:
+            return
+    raise AssertionError("the command did not finish")
+
+
+@unittest.skipIf(DucaleApp is None, "textual not installed")
+class Tui(unittest.IsolatedAsyncioTestCase):
+    async def test_a_prompt_shows_how_it_was_understood_the_plan_and_the_result(self):
+        app, link = make_app()
+        async with app.run_test(size=(110, 40)) as pilot:
+            await submit(app, pilot, "flowers")
+            text = app.transcript()
+        self.assertIn("you  flowers", text)
+        self.assertRegex(text, r"understood · \d+ ms  zoomon the flowers")
+        self.assertIn("✓ safety ok", text)
+        self.assertIn("✓ 1  zoom camera on 'the flowers'", text)
+        self.assertIn("dry run, not sent", text)
+
+    async def test_a_chain_shows_every_step_and_the_simulated_mavlink_under_its_step(self):
+        app, link = make_app()
+        async with app.run_test(size=(110, 40)) as pilot:
+            await submit(app, pilot, "chain")
+            text = app.transcript()
+        self.assertIn("✓ 1  take off (default altitude)", text)
+        self.assertIn("✓ 2  zoom camera on 'the tree'", text)
+        self.assertIn("↳ COMMAND_LONG MAV_CMD_COMPONENT_ARM_DISARM", text)      # the link's message, not printed over the screen
+
+    async def test_rejections_are_explained_and_nothing_is_sent(self):
+        app, link = make_app()
+        async with app.run_test(size=(110, 40)) as pilot:
+            await submit(app, pilot, "far")
+            await submit(app, pilot, "ask")
+            await submit(app, pilot, "hello")
+            text = app.transcript()
+        self.assertIn("the safety gate rejected the plan", text)
+        self.assertIn("not flying", text)
+        self.assertIn("nothing done: clarify (missing_zoom)", text)
+        self.assertIn("nothing done: refuse (out_of_scope)", text)
+        self.assertEqual(link.sent, [])
+
+    async def test_no_drone_and_no_camera_are_said_plainly(self):
+        app, _ = make_app(link=NoLink())
+        async with app.run_test(size=(110, 40)) as pilot:
+            await submit(app, pilot, "take off")
+            self.assertIn("no drone connected", app.transcript())
+        app2, _ = make_app(camera=None)
+        async with app2.run_test(size=(110, 40)) as pilot:
+            await submit(app2, pilot, "zoom")
+            self.assertIn("no camera", app2.transcript())
+
+    async def test_the_input_is_locked_while_a_command_runs_and_back_after(self):
+        app, link = make_app(link=SlowLink())
+        async with app.run_test(size=(110, 40)) as pilot:
+            app.query_one(Input).value = "take off"
+            await pilot.press("enter")
+            await pilot.pause(0.3)
+            self.assertTrue(app.busy and app.query_one(Input).disabled)
+            await pilot.press("escape")
+            await settle(app, pilot)
+            self.assertFalse(app.query_one(Input).disabled)
+
+    async def test_escape_stops_a_step_that_is_waiting_and_holds_the_vehicle(self):
+        app, link = make_app(link=SlowLink())
+        async with app.run_test(size=(110, 40)) as pilot:
+            app.query_one(Input).value = "take off"
+            await pilot.press("enter")
+            await pilot.pause(0.4)
+            self.assertTrue(app.busy)
+            await pilot.press("escape")
+            notes = [w for w in app.query(".note") if "hold requested" in str(getattr(w, "content", getattr(w, "renderable", "")))]
+            await settle(app, pilot)
+            text = app.transcript()
+        self.assertIn("interrupted: holding position", text)
+        self.assertIn("✗ 1  take off", text)
+        self.assertIn("sub=LOITER", link.sent[-1])
+        self.assertTrue(notes, "no 'hold requested' note was shown")
+
+    async def test_escape_when_idle_holds_too(self):
+        app, link = make_app()
+        async with app.run_test(size=(110, 40)) as pilot:
+            await pilot.press("escape")
+            await settle(app, pilot)
+            self.assertIn("holding position", app.transcript())
+        self.assertIn("sub=LOITER", link.sent[-1])
+
+    async def test_a_stale_hold_does_not_cancel_the_next_command(self):
+        app, link = make_app()
+        app.executor.stop()                                  # as if Esc had been pressed during a camera call
+        async with app.run_test(size=(110, 40)) as pilot:
+            await submit(app, pilot, "up")
+            self.assertIn("✓ 1  take off", app.transcript())
+
+    async def test_up_and_down_walk_through_the_history_and_it_is_saved(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "history")
+            with open(path, "w") as f:
+                f.write("older one\n")
+            app, _ = make_app(history=path)
+            async with app.run_test(size=(110, 40)) as pilot:
+                await submit(app, pilot, "zoom")
+                await submit(app, pilot, "hello")
+                box = app.query_one(Input)
+                await pilot.press("up")
+                self.assertEqual(box.value, "hello")
+                await pilot.press("up")
+                self.assertEqual(box.value, "zoom")
+                await pilot.press("up")
+                self.assertEqual(box.value, "older one")
+                await pilot.press("down")
+                self.assertEqual(box.value, "zoom")
+                await pilot.press("down", "down")
+                self.assertEqual(box.value, "")
+            with open(path) as f:
+                self.assertEqual(f.read().split("\n")[:3], ["older one", "zoom", "hello"])
+
+    async def test_the_status_bar_shows_telemetry_zoom_and_the_vlm(self):
+        app, link = make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause(0.5)
+            bar = str(app.query_one("#status", Static).render())
+        for want in ("battery 100%", "GPS 3D, 12 sats", "alt 0.0 m", "AUTO.READY", "zoom x3", "VLM dry-run"):
+            self.assertIn(want, bar)
+
+    async def test_the_status_bar_follows_the_vehicle_during_a_command(self):
+        app, link = make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await submit(app, pilot, "take off")
+            await pilot.pause(1.2)
+            bar = str(app.query_one("#status", Static).render())
+        self.assertIn("alt 10.0 m", bar)
+
+    async def test_the_session_log_gets_the_same_events(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "s.jsonl")
+            log = EventLog(path)
+            app, _ = make_app(log=log)
+            async with app.run_test(size=(110, 40)) as pilot:
+                await submit(app, pilot, "flowers")
+            log.close()
+            with open(path) as f:
+                kinds = [json.loads(l)["kind"] for l in f]
+        self.assertEqual(kinds, ["prompt", "model_output", "plan", "step_started", "step_finished"])
+
+    async def test_help_and_quit(self):
+        app, _ = make_app()
+        async with app.run_test(size=(110, 40)) as pilot:
+            await submit(app, pilot, "/help")
+            await pilot.pause(0.1)
+            await submit(app, pilot, "/quit")
+            await pilot.pause(0.2)
+        self.assertFalse(app.is_running)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -12,8 +12,10 @@ fakes anything.
 Both at once (a real flight, or the Pixhawk on the bench with propellers off) is the last step.
 
 ```
-python3 -m unittest discover -s tests     # offline, from the repo root
+.venv/bin/python -m unittest discover -s tests    # offline, from the repo root (includes the terminal UI tests)
 ```
+
+Interactive runs below open the terminal UI; add `--plain` for the line-by-line prompt (for example to paste the output).
 
 ## Laptop: PX4 SITL + Gazebo, MAVLink only
 
@@ -22,7 +24,7 @@ Start the simulator in its own terminal as you do today (for example `PX4_GZ_WOR
 
 ```
 export DRONE_MODEL=~/Documents/llm/runs/qwen05_v9/merged     # the merged Qwen on this laptop; once per shell
-python3 -m ducale --no-camera
+ducale --no-camera
 ```
 
 `--no-camera` refuses any plan with a camera call before anything moves, so a "zoom" cannot half-run. The model runs on
@@ -38,7 +40,7 @@ API answers `503 vlm_loading` until then). From the laptop:
 
 ```
 export DRONE_CAMERA_URL=http://192.168.55.1:8080
-python3 -m ducale --no-drone --llm local --model ~/Documents/llm/runs/qwen05_v9/merged
+ducale --no-drone --llm local --model ~/Documents/llm/runs/qwen05_v9/merged
 ```
 
 or on the Jetson itself, with the Qwen that runs there: `ssh nano-usb`, then `ducale --no-drone`. Try "zoom x2", "zoom out",

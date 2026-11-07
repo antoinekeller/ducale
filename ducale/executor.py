@@ -5,8 +5,9 @@ not. Callers must run ducale.safety.check_plan first. The Executor is what a run
 the current cruise speed, and the helpers wait() and go().
 """
 import math
+import threading
 
-from .errors import ExecError
+from .errors import ExecError, StopRequested
 from .geometry import NAN, ne_between
 from .registry import TOOLS
 
@@ -16,6 +17,15 @@ class Executor:
         self.link = link
         self.camera = camera
         self.speed = -1.0  # -1: autopilot default cruise speed
+        self.on_progress = None          # called with the vehicle state on every poll while a step waits (runs in the step's thread)
+        self._stop = threading.Event()
+
+    def stop(self):
+        """Ask the step that is waiting (from any thread) to give up; the agent then holds the vehicle."""
+        self._stop.set()
+
+    def clear_stop(self):
+        self._stop.clear()
 
     def run(self, call):
         tool = TOOLS[call["fn"]]
@@ -24,7 +34,14 @@ class Executor:
         return tool.run(self, **call["args"])
 
     def wait(self, pred, timeout, what):
-        if not self.link.wait_until(pred, timeout):
+        def check(state):
+            if self._stop.is_set():
+                raise StopRequested
+            if self.on_progress:
+                self.on_progress(state)
+            return pred(state)
+
+        if not self.link.wait_until(check, timeout):
             raise ExecError(f"{what} (timed out after {timeout:.0f}s)")
 
     def go(self, lat, lon, amsl, yaw_rad=NAN):

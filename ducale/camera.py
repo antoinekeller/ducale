@@ -82,6 +82,12 @@ class DryRunCamera(Camera):
         super().__init__("http://127.0.0.1:8080")
         self.zoom = 3.0  # the video API's default view is x3
 
+    def view(self):
+        return {"cx": 1920.0, "cy": 1080.0, "zoom": self.zoom}
+
+    def health(self):
+        return {"vlm": {"state": "dry-run"}, "ok": True}
+
     def set_zoom(self, level):
         self.last_curl = self.curl("/view", {"zoom": int(level) if float(level).is_integer() else level})
         self.zoom = float(level)

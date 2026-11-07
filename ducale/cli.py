@@ -7,12 +7,14 @@
   python3 -m ducale --camera http://192.168.55.1:8080 ...   # camera API on the Jetson, from a laptop
   python3 -m ducale --llm none ...                 # no model: type JSON like {"calls":[{"fn":"land","args":{}}]}
   python3 -m ducale --log session.jsonl            # also write every event as a JSON line
+  python3 -m ducale --plain                        # the line-by-line prompt instead of the terminal UI
 
 The model runs in-process by default (--llm local); --llm thor runs it on a remote GPU over SSH, an http URL uses the
 Jetson's endpoint. Lines starting with '{' skip the model. In the REPL: /state shows telemetry, /hold holds position,
 /quit exits. Ctrl-C during a flight command stops waiting and puts the drone in hold.
 
-This module only wires things together and prints events (render); the logic is in ducale.agent.
+On a terminal ducale opens the terminal UI (ducale/tui.py, needs `textual`); piped input, --plain, or a missing textual
+give the plain prompt below. This module wires things together and prints events (render); the logic is in ducale.agent.
 """
 import argparse
 import atexit
@@ -66,6 +68,18 @@ def render(ev):
         print(f"  {ev.text}")
 
 
+def tui_wanted(plain):
+    """The terminal UI needs a terminal and the textual package; otherwise (or with --plain) the plain prompt is used."""
+    if plain or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return False
+    try:
+        import textual  # noqa: F401
+    except ImportError:
+        print("  (the textual package is not installed: using the plain prompt; `pip install textual` for the terminal UI)")
+        return False
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser()
     g = ap.add_mutually_exclusive_group()
@@ -83,6 +97,8 @@ def main():
                          "only the curl commands are printed unless you pass a URL, e.g. http://192.168.55.1:8080)")
     ap.add_argument("--no-camera", action="store_true",
                     help="flight and telemetry only (e.g. PX4 SITL on a laptop, no VLM): a plan with a camera call is refused")
+    ap.add_argument("--plain", action="store_true", help="the line-by-line prompt instead of the terminal UI "
+                                                         "(also used automatically when input is not a terminal)")
     ap.add_argument("--log", default=None, help="append every event of the session to this file, one JSON object per line")
     ap.add_argument("--max-move", type=float, default=Limits.max_move_m)
     ap.add_argument("--geofence", type=float, default=Limits.geofence_m)
@@ -112,13 +128,17 @@ def main():
     log = EventLog(a.log) if a.log else None
     mode = "dry-run" if a.dry_run else a.connect if getattr(link, "connected", True) else "no drone, camera only"
     mode += ", no camera" if a.no_camera else ""
-    print(f"ready ({mode}); limits: move {lim.max_move_m:g} m, "
-          f"geofence {lim.geofence_m:g} m, alt {lim.min_alt_m:g}-{lim.max_alt_m:g} m")
-
     hist = os.path.expanduser("~/.ducale_history")
     old = os.path.expanduser("~/.drone_exec_history")           # the name before ducale: keep the user's history
     if not os.path.exists(hist) and os.path.exists(old):
         shutil.copyfile(old, hist)
+    if tui_wanted(a.plain):
+        from .tui import run_tui
+        run_tui(agent, link, camera, agent.ex, mode, f"move {lim.max_move_m:g} m · geofence {lim.geofence_m:g} m · "
+                f"alt {lim.min_alt_m:g}-{lim.max_alt_m:g} m", log, hist)
+        return
+    print(f"ready ({mode}); limits: move {lim.max_move_m:g} m, "
+          f"geofence {lim.geofence_m:g} m, alt {lim.min_alt_m:g}-{lim.max_alt_m:g} m")
     try:
         readline.read_history_file(hist)
     except OSError:

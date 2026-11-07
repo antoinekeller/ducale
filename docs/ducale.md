@@ -26,7 +26,8 @@ agent.py yields an event for every step; cli.py renders them, --log writes them,
 
 ```
 ssh nano-usb
-ducale                           # ~/drone-ai/bin/ducale, linked into ~/.local/bin
+ducale                           # the terminal UI; ~/drone-ai/bin/ducale, linked into ~/.local/bin
+ducale --plain                   # the line-by-line prompt instead (also used when input is piped)
 ducale --no-drone                # camera commands only, no flight controller needed
 ducale --dry-run                 # simulated vehicle and camera: prints the MAVLink and curl it would send
 ducale --no-camera              # flight and telemetry only (PX4 SITL on a laptop, no VLM): a camera call is refused
@@ -60,6 +61,40 @@ From a laptop: `DRONE_CAMERA_URL=http://192.168.55.1:8080` for the camera, and f
 `--llm http://127.0.0.1:18091` through `ssh -L 18091:127.0.0.1:8091 nano-usb`, or `--llm local` (needs a GPU and
 `--model`, or `DRONE_MODEL`, pointing at the merged model), or `--llm none` to type JSON by hand. `docs/testing.md` has
 the two test setups (PX4 SITL without camera, the Jetson's camera and VLM without MAVLink).
+
+## The terminal UI
+
+`ducale` on a terminal opens a full-screen UI (`ducale/tui.py`, built with the `textual` package). From the top:
+
+```
+ ducale  ·  udpin:0.0.0.0:14540, no camera  ·  move 50 m · geofence 150 m · alt 2-120 m
+ you  take off then go forward 10 m
+ ◇ understood · 523 ms  takeoff;mv 10 0 0
+ ◇ plan  ✓ safety ok
+     ✓ 1  take off (default altitude)   at 2.5 m
+     ▸ 2  move forward 10 m, right 0 m, up 0 m
+ ❯ tell the drone what to do
+ battery 78% 15.8 V │ GPS 3D, 14 sats │ alt 2.5 m │ hdg 90° │ ARMED AUTO.TAKEOFF │ no camera
+```
+
+- Every prompt is a turn: how it was understood (the model's command and its latency), the plan with each step's status
+  (`○` waiting, `▸` running, `✓` done, `✗` failed) and its result, or the safety gate's reasons for rejecting it.
+- The status bar shows the battery, GPS fix, altitude, heading, flight mode and arming, and with a camera the zoom and
+  the VLM state. It updates while a step is running (every poll of the executor), and once a second when idle.
+- **Esc or Ctrl-C holds the vehicle**: the running step stops waiting and the vehicle is put in hold, also when nothing
+  is running. Ctrl-D or `/quit` leaves. Up and down walk through the history (`~/.ducale_history`). `/state`, `/hold`
+  and `/help` work as in the plain prompt.
+- The input is locked while a command runs; Esc is the one key that works then. A camera call (an HTTP request, up to
+  tens of seconds for `zoomon`) cannot be interrupted midway; the stop applies to the next step that waits.
+- The simulated link (`--dry-run`) does not print over the screen: its MAVLink messages appear under the step that sent
+  them (`↳`).
+- The agent runs in a worker thread, so the screen stays alive while the vehicle moves; the link is never read from two
+  threads at once.
+
+It needs the `textual` package: `requirements-dev.txt` on the laptop, `pip install --user textual` on the Jetson (Python
+3.10). Without it, or when input is not a terminal, or with `--plain`, you get the plain prompt, and a missing package is
+said once with the install hint. The plain prompt prints exactly what the UI shows, from the same events
+(`tests/test_chat_golden.py` pins it); `--log FILE` works in both.
 
 ## Real vehicle: read this first
 

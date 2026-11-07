@@ -57,7 +57,7 @@ is deployed from there. `scripts/manifest.sh` is the single list of repo file to
 
 ## ducale, the interface
 
-A **TUI** (a full-screen terminal application, like Claude Code): a conversation stream, a prompt with history,
+A **TUI** (a full-screen terminal application, like Claude Code; built, see `docs/ducale.md`): a conversation stream, a prompt with history,
 and a live status bar (battery, GPS fix, altitude, mode, zoom, VLM state). It runs over `ssh nano-usb` on the drone and
 on the laptop against the simulator. Each turn shows how the prompt became a call:
 
@@ -90,7 +90,7 @@ step that fails stops the rest. "Find a person and zoom on it" is the reference 
 | 0 | this layout, thor script, frozen test set | the tests pass; deploy mapping unchanged (**done**) |
 | 1 | tool registry and event stream; the chat client becomes the `ducale` core library | all tests still green, behaviour unchanged (**done**) |
 | 2 | two test modes, run by hand: PX4 SITL on the laptop without camera (`--no-camera`), the Jetson's camera and VLM without MAVLink (`--no-drone`) | `docs/testing.md` (**done**; not yet exercised against the real simulator or Jetson) |
-| 3 | ducale TUI v0, session log and replay | works on the Jetson and against the simulator |
+| 3 | the terminal UI: `ducale` opens it, a conversation of turns, a live status bar, Esc to hold | `tests/test_tui.py` and a run on a real terminal (**v0 built**; not yet used on a real vehicle or the Jetson) |
 | 4 | camera pan and look, VLM question and detect tools, natural-language answers | the whole feature list demonstrated |
 | 5 | retrain on logged phrasings, fix the `arm` and `rtl` gaps, deploy gate on the frozen set | a measured gain on `test_v1` |
 | later | real-Pixhawk bench test with props off (check mavlink-router, key PX4 parameters), endpoint authentication, web view | |

@@ -13,8 +13,20 @@ only then is it sent to the vehicle (MAVLink) or the camera. The VLM (moondream2
 camera view and finds what to zoom on. Everything is meant to run on the drone.
 
 Status: the command pipeline, the model server and the camera/VLM integration work on the Jetson. The MAVLink side has
-only run against the PX4 simulator, never the real Pixhawk. The entry point is `ducale` (a plain terminal prompt
-that prints each step); the full-screen terminal UI is planned. See `docs/architecture.md` for the plan.
+only run against the PX4 simulator, never the real Pixhawk. Type `ducale` and the terminal UI opens (`ducale --plain` for
+the line-by-line prompt). See `docs/architecture.md` for the plan.
+
+## Run it
+
+```
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt    # once, on the laptop
+ln -s "$PWD/ducale/bin/ducale" ~/.local/bin/ducale                          # once: then just type `ducale`
+ducale --no-camera          # laptop with PX4 SITL + Gazebo (you start it): flight and telemetry, no VLM
+ducale --no-drone           # drone/Jetson connected: camera and VLM, no MAVLink
+ducale --dry-run            # nothing connected: simulated vehicle and camera
+```
+
+On the Jetson the launcher is installed by `scripts/deploy.sh ducale` (`docs/ducale.md`). `docs/testing.md` has the modes.
 
 ## Layout
 

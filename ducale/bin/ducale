@@ -8,6 +8,8 @@ here="$(dirname "$(readlink -f "$0")")"
 for d in "$here" "$here/.." "$here/../.."; do     # the folder that holds the ducale package: ~/drone-ai, or the repo root
   [ -f "$d/ducale/__init__.py" ] && { cd "$d" && break; }
 done
+py="${DUCALE_PYTHON:-/usr/bin/python3}"                                   # the repo's own environment, when there is one
+[ -z "$DUCALE_PYTHON" ] && [ -x "$PWD/.venv/bin/python3" ] && py="$PWD/.venv/bin/python3"
 export DRONE_LLM="${DRONE_LLM:-http://127.0.0.1:8091}"
 export DRONE_MAVLINK="${DRONE_MAVLINK:-tcp:127.0.0.1:5760}"
-exec /usr/bin/python3 -m ducale "$@"
+exec "$py" -m ducale "$@"
