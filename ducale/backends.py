@@ -76,8 +76,8 @@ def model_label(spec, path, model=None):
         run = getattr(model, "run", None) or ""
     else:
         run = Path(path).parent.name if Path(path).name == "merged" else Path(path).name
-    m = re.search(r"v\d+\w*$", run)
-    label = "Qwen2.5-0.5B LoRA" + (f" {m.group(0)}" if m else f" {run}" if run else "")
+    m = re.search(r"(?:^|[_-])(v\d+\w*)$", run)         # only a version is shown, never a stray folder name
+    label = "Qwen2.5-0.5B LoRA" + (f" {m.group(1)}" if m else "")
     return label + (f" on {spec}" if spec not in ("local",) and not spec.startswith("http") else "")
 
 

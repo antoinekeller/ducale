@@ -67,6 +67,10 @@ class Cli(unittest.TestCase):
         self.assertEqual(model_label("thor", "runs/qwen05_v10/merged"), "Qwen2.5-0.5B LoRA v10 on thor")
         self.assertEqual(model_label("http://127.0.0.1:8091", "x", Served()), "Qwen2.5-0.5B LoRA v9")
         self.assertNotIn("http", model_label("http://127.0.0.1:8091", "x", object()))
+
+        class Old:
+            run = "models"                                           # the Jetson's older server reported its parent folder
+        self.assertEqual(model_label("http://127.0.0.1:8091", "x", Old()), "Qwen2.5-0.5B LoRA")
         self.assertEqual(model_label("none", "x"), "no model (JSON only)")
 
     def test_the_banner_says_when_there_is_no_camera(self):
