@@ -25,6 +25,26 @@ class Dataset(unittest.TestCase):
             self.assertEqual(validate_calls(r["label"]), [], r["prompt"])
             self.assertEqual(decode(encode(r["label"]["calls"])), r["label"], r["prompt"])
 
+    def test_looking_left_or_right_is_a_turn_never_a_question_about_a_distance(self):
+        import random
+        rng = random.Random(3)
+        seen = set()
+        for lang in ("en", "fr"):
+            for pool in ("train", "test"):
+                for _ in range(60):
+                    text, calls = g.gen_look(rng, lang, pool)
+                    self.assertEqual([c["fn"] for c in calls], ["rotate"], text)
+                    self.assertEqual(calls[0]["args"]["mode"], "relative")
+                    seen.add((lang, pool, text))
+        self.assertTrue(any(t.startswith("look ") for l, _, t in seen if l == "en"))
+        self.assertTrue(any(t.startswith("regarde") for l, _, t in seen if l == "fr"))
+        rng = random.Random(1)
+        for _ in range(400):
+            text, calls = g.gen_look(rng, "en", "train")
+            if text in ("look left", "look to the left", "glance left"):
+                self.assertEqual(calls[0]["args"]["yaw_deg"], -90, text)
+        self.assertTrue(any("look" in r["prompt"] for r in self.train), "no look sentence in train")
+
     def test_same_seed_same_data(self):
         a = g.make_split(random.Random(7), 50, "train")
         b = g.make_split(random.Random(7), 50, "train")

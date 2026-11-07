@@ -178,6 +178,22 @@ T_ROT_FIXED = {  # (text list, yaw, mode)
            ("tourne-toi complètement", 180), ("fais un quart de tour à droite", 90),
            ("quart de tour à gauche", -90)],
 }
+# "look left" is a turn of the drone (the camera is fixed to it): a quarter turn when no angle is given, unlike "turn left"
+# which asks for one. Looking up or down is not supported (no gimbal tool), so those sentences are not here.
+T_LOOK = {
+    "en": ["look {side}", "look to the {side}", "glance {side}", "look over to the {side}", "look {side} please",
+           "take a look {side}", "look towards the {side}", "now look {side}"],
+    "fr": ["regarde à {side}", "regarde vers la {side}", "jette un oeil à {side}", "regarde sur ta {side}",
+           "tourne la tête à {side}", "regarde à {side} s'il te plaît", "regarde du côté {side_de}", "maintenant regarde à {side}"],
+}
+T_LOOK_ANGLE = {
+    "en": ["look {side} {g}", "look {g} to the {side}", "look {side} by {g}", "look {g} {side}"],
+    "fr": ["regarde à {side} de {g}", "regarde de {g} à {side}", "regarde {g} vers la {side}", "regarde à {side}, {g}"],
+}
+T_LOOK_BEHIND = {
+    "en": ["look behind you", "look behind", "look back", "look over your shoulder"],
+    "fr": ["regarde derrière toi", "regarde derrière", "regarde en arrière", "jette un oeil derrière toi"],
+}
 T_GPS = {
     "en": ["go to GPS {lat}, {lon}", "fly to coordinates {lat} {lon}", "navigate to lat {lat} lon {lon}",
            "head to {lat}, {lon}", "goto {lat},{lon}", "fly to position {lat}/{lon}"],
@@ -625,6 +641,21 @@ def gen_rotate(rng, lang, pool):
     return text, [call("rotate", yaw_deg=yaw, mode="relative")]
 
 
+def gen_look(rng, lang, pool):
+    r = rng.random()
+    if r < 0.15:
+        return pick(rng, T_LOOK_BEHIND[lang], pool), [call("rotate", yaw_deg=180, mode="relative")]
+    sign = rng.choice([1, -1])
+    side = SIDES[lang][sign]
+    if r < 0.6:
+        text = pick(rng, T_LOOK[lang], pool).format(side=side, side_de="droit" if sign == 1 else "gauche")
+        return text, [call("rotate", yaw_deg=sign * 90, mode="relative")]
+    v = rng.choice([15, 20, 30, 45, 45, 60, 90, 120, 135, 180])
+    g = f"{v}°" if rng.random() < 0.4 else f"{v} degrees" if lang == "en" else f"{v} degrés"
+    text = pick(rng, T_LOOK_ANGLE[lang], pool).format(side=side, g=g)
+    return text, [call("rotate", yaw_deg=sign * v, mode="relative")]
+
+
 def gen_gps(rng, lang, pool):
     lat, lon = round(rng.uniform(-60, 60), 5), round(rng.uniform(-179, 179), 5)
     text = pick(rng, T_GPS[lang], pool).format(lat=lat, lon=lon)
@@ -658,10 +689,10 @@ def gen_refuse(rng, lang, pool):
 QUERY_KEYS = list(T_QUERY)
 # weights: actions dominate, but clarify/refuse/query are well represented
 SINGLE = [(gen_move, 12), (gen_move_verb, 12), (gen_move2, 5), (gen_takeoff, 6), (gen_alt, 6), (gen_speed, 5),
-          (gen_rotate, 8), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
+          (gen_rotate, 8), (gen_look, 3), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
           (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12)]
 CHAINABLE = [(gen_move, 3), (gen_move_verb, 3), (gen_takeoff, 2), (gen_alt, 2), (gen_speed, 1), (gen_rotate, 3),
-             (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2)]
+             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2)]
 JOIN = {"en": [" then ", " and then ", ", then ", " and ", ". Then ", ", after that "],
         "fr": [" puis ", " et ensuite ", ", puis ", " et ", ". Ensuite ", ", après "]}
 

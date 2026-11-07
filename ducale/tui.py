@@ -14,6 +14,7 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import VerticalScroll
+from textual.css.query import NoMatches
 from textual.widgets import Input, Static
 
 from . import connect
@@ -325,7 +326,7 @@ class DucaleApp(App):
 
     def action_cycle_mode(self):
         self.agent.manual = not self.agent.manual
-        self.query_one("#mode", Static).update(self._mode_text())
+        self._update("#mode", self._mode_text())
 
     def _ask(self):
         """Worker thread: called by the agent when a plan needs the user's OK; blocks until it is given or refused."""
@@ -435,7 +436,7 @@ class DucaleApp(App):
                 self._note(f"camera connected: {got['camera'].url}")
         finally:
             self.io_lock.release()
-        self.query_one("#top", Static).update(self._top_text())
+        self._update("#top", self._top_text())
         self._merge_status({})
         self._poll()
 
@@ -474,9 +475,16 @@ class DucaleApp(App):
                 info["vlm"], info["zoom"] = "camera unreachable", None
         self.call_from_thread(self._merge_status, info)
 
+    def _update(self, widget_id, content):
+        """Update a header/status line; a background worker may report just as the screen is going away: ignore that."""
+        try:
+            self.query_one(widget_id, Static).update(content)
+        except NoMatches:
+            pass
+
     def _merge_status(self, info):
         self.info.update(info)
-        self.query_one("#status", Static).update(self._status_text())
+        self._update("#status", self._status_text())
 
     def _status_text(self):
         parts, st = [], self.info.get("state")

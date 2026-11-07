@@ -5,11 +5,12 @@ checked in the code; otherwise it is a guess and says so.
 
 ## Bugs
 
-- **"look left" is understood as `ask distance`** (clarify, missing_distance), so nothing happens. It should be a turn
-  (`rotate`) or a camera pan, not a question about a distance. Guess: the training data has no "look <direction>" sentences
-  (the only "look" phrases in `models/generate_dataset.py` are "look closely at {t}"), so the model falls back to the nearest
-  "go <direction>" pattern, which needs a distance. To decide first: does "look left" mean turn the drone or move the camera
-  view? Then add the sentences (EN and FR) to the dataset, retrain on thor, and add them to the frozen eval set.
+- **"look left" is understood as `ask distance`** (clarify, missing_distance), so nothing happens. Done in the dataset
+  generator (`gen_look`: "look left/right", "look 30 degrees to the left", "look behind you", and the French ones become a
+  `rotate`; a plain "look left" is a quarter turn, unlike "turn left", which still asks for an angle). **Still to do: retrain
+  on thor (`scripts/thor.sh sync`, then `train qwen05_v10`, `eval`, `pull`) and deploy the new model to the Jetson**; thor was
+  unreachable ("No route to host") when this was written, so v9 still has the bug. After the retrain, check the exact-match
+  score did not drop and that "look left" gives `rot -90`. Not covered: "look up/down" (there is no gimbal tool).
 
 ## Improvements
 
