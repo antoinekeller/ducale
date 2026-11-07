@@ -10,8 +10,7 @@
   python3 -m ducale --plain                        # the line-by-line prompt instead of the terminal UI
 
 The model runs in-process by default (--llm local); --llm thor runs it on a remote GPU over SSH, an http URL uses the
-Jetson's endpoint. Lines starting with '{' skip the model. In the REPL: /state shows telemetry, /hold holds position,
-/quit exits. Ctrl-C during a flight command stops waiting and puts the drone in hold.
+Jetson's endpoint. Lines starting with '{' skip the model. In the REPL: /quit exits. Ctrl-C during a flight command stops waiting and puts the drone in hold.
 
 On a terminal ducale opens the terminal UI (ducale/tui.py, needs `textual`); piped input, --plain, or a missing textual
 give the plain prompt below. This module wires things together and prints events (render); the logic is in ducale.agent.

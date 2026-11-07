@@ -21,7 +21,7 @@ from . import events as ev
 from .link import NoLink
 
 HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom sur les fleurs\", \"what is my battery?\"\n"
-        "Esc or Ctrl-C: hold now      up/down: history      /state: telemetry      /hold: hold      /quit or Ctrl-D on an empty line: leave")
+        "Esc or Ctrl-C: hold now      up/down: history      /quit or Ctrl-D on an empty line: leave")
 LOST_AFTER = 5.0          # seconds of silence from the autopilot before the drone is given up
 GPS_FIX = {0: "no fix", 1: "no fix", 2: "2D", 3: "3D", 4: "3D DGPS", 5: "RTK float", 6: "RTK fixed"}
 ICON = {"pending": ("○", "dim"), "running": ("▸", "bold yellow"), "done": ("✓", "green"), "failed": ("✗", "bold red")}
@@ -265,12 +265,6 @@ class DucaleApp(App):
         if self.busy:
             self.executor.stop()                 # the waiting step raises StopRequested; the agent holds the vehicle
             self._append(Static("hold requested…", classes="note"))
-        else:
-            view = TurnView("/hold")
-            self._append(view)
-            self.busy = True
-            self.query_one("#prompt", Input).disabled = True
-            self.run_worker(functools.partial(self._work, "/hold", view), thread=True)
 
     # -- leave
     def action_leave(self):

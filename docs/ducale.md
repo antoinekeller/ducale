@@ -59,7 +59,7 @@ awaited for 2 s (`--connect-timeout`). Whatever is missing is shown in the heade
 so the simulator or the Jetson can be started after ducale; a drone silent for 5 s is given up and flight commands are refused
 until it is back. Nothing is ever sent to what is found except the connection setup. The flags only override this.
 
-In the prompt: `/state` (telemetry), `/hold` (hold position), `/quit`. **Ctrl-C** during a flight step stops waiting and
+In the prompt: `/quit` leaves. For telemetry ask ("what is the battery"), to hold say "hold". **Ctrl-C** during a flight step stops waiting and
 puts the vehicle in hold. Up/down arrows recall earlier commands (`~/.ducale_history`).
 
 From a laptop: `DRONE_CAMERA_URL=http://192.168.55.1:8080` for the camera, and for the model either
@@ -108,8 +108,8 @@ said once with the install hint. The plain prompt prints exactly what the UI sho
   never been connected to the real Pixhawk. The real controller may stream different messages than SITL's
   onboard port, and `ducale.link.MavLink` waits for `GLOBAL_POSITION_INT`, `GPS_RAW_INT`, `SYS_STATUS`,
   `EXTENDED_SYS_STATE` and `HOME_POSITION` when it connects.
-- First time: `--no-drone` to check the camera and model, then connect with **propellers off**, look at `/state`
-  (position, GPS fix, mode, battery) and only then send anything.
+- First time: `--no-drone` to check the camera and model, then connect with **propellers off**, ask for
+  the state (position, GPS fix, mode, battery) and only then send anything.
 - **There is no confirmation step, by design.** "take off" takes off as soon as the plan passes the gate. The gate
   is software only: it does not see trees or buildings, and it does not replace the autopilot's failsafes or a pilot
   with the transmitter in hand.

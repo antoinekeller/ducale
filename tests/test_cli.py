@@ -43,7 +43,7 @@ class Cli(unittest.TestCase):
         except ImportError:
             self.skipTest("pymavlink is not installed")
         t = time.time()
-        r = run(["--no-camera", "--connect", "udpin:0.0.0.0:14599", "--connect-timeout", "1", "--llm", "none"], stdin="/state\n/quit\n")
+        r = run(["--no-camera", "--connect", "udpin:0.0.0.0:14599", "--connect-timeout", "1", "--llm", "none"], stdin='{"calls":[{"fn":"land","args":{}}]}\n/quit\n')
         self.assertLess(time.time() - t, 8)
         self.assertEqual(r.returncode, 0)
         self.assertIn("drone: none", r.stdout)

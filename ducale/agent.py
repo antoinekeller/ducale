@@ -5,7 +5,7 @@
 
 It asks the model for a command list (or takes JSON typed by hand), validates it, stops on a question or a refusal,
 checks camera-only mode and the safety gate, then runs the steps one at a time, yielding an event before and after
-each. It knows nothing about the terminal. Slash commands (/state, /hold) are answered here as well.
+each. It knows nothing about the terminal. The only slash command (/quit) is handled by the front ends; any other is answered here.
 """
 from .errors import CameraError, ExecError, LinkError
 from .events import (Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, Problem,
@@ -14,7 +14,7 @@ from .language import parse
 from .registry import TOOLS
 from .safety import check_plan, describe
 
-COMMANDS = "commands: /state /hold /quit"
+COMMANDS = "commands: /quit"
 
 
 class Agent:
@@ -33,13 +33,7 @@ class Agent:
             yield Problem(str(e))
 
     def _slash(self, line):
-        if line == "/state":
-            yield Notice(str(self.link.state()) if getattr(self.link, "connected", True) else "no drone connected")
-        elif line == "/hold":
-            self.link.hold()
-            yield Notice("holding position")
-        else:
-            yield Notice(COMMANDS)
+        yield Notice(COMMANDS)
 
     def _prompt(self, line):
         if self.model is None and not line.startswith("{"):

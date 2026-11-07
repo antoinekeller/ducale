@@ -143,13 +143,13 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         self.assertIn("sub=LOITER", link.sent[-1])
         self.assertTrue(notes, "no 'hold requested' note was shown")
 
-    async def test_escape_when_idle_holds_too(self):
+    async def test_escape_when_idle_does_nothing(self):
         app, link = make_app()
         async with app.run_test(size=(110, 40)) as pilot:
             await pilot.press("escape")
-            await settle(app, pilot)
-            self.assertIn("holding position", app.transcript())
-        self.assertIn("sub=LOITER", link.sent[-1])
+            await pilot.pause(0.2)
+            self.assertFalse(app.busy)
+        self.assertEqual(link.sent, [])
 
     async def test_a_stale_hold_does_not_cancel_the_next_command(self):
         app, link = make_app()

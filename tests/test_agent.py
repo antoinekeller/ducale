@@ -123,10 +123,7 @@ class Events(unittest.TestCase):
     def test_slash_commands_are_answered_by_the_agent(self):
         a = agent()
         self.assertEqual(kinds(a, "/state"), ["Prompt", "Notice"])
-        self.assertTrue(list(a.handle("/state"))[-1].text.startswith("State("))
-        self.assertEqual(list(a.handle("/hold"))[-1].text, "holding position")
-        self.assertEqual(list(a.handle("/nope"))[-1].text, "commands: /state /hold /quit")
-        self.assertEqual(list(agent(link=NoLink()).handle("/state"))[-1].text, "no drone connected")
+        self.assertEqual(list(a.handle("/nope"))[-1].text, "commands: /quit")
         self.assertEqual(list(agent(model=None).handle("zoom 2"))[-1].text, "--llm none: enter JSON")
 
     def test_hand_typed_json_skips_the_model(self):
