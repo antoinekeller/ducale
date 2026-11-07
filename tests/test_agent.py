@@ -154,16 +154,16 @@ class SessionLog(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "s.jsonl")
             log, a = ev.EventLog(path), agent()
-            for line in ("chain", "far"):
+            for line in ("far", "chain"):
                 for e in a.handle(line):
                     log.write(e)
             log.close()
             rows = [json.loads(l) for l in open(path, encoding="utf-8")]
         self.assertEqual([r["kind"] for r in rows],
-                         ["prompt", "model_output", "plan", "step_started", "step_finished", "step_started", "step_finished",
-                          "prompt", "model_output", "unsafe"])
-        self.assertEqual(rows[0]["text"], "chain")
-        self.assertIn("exceeds the 50 m limit", rows[-1]["problems"][0])
+                         ["prompt", "model_output", "unsafe",
+                          "prompt", "model_output", "plan", "step_started", "step_finished", "step_started", "step_finished"])
+        self.assertEqual(rows[0]["text"], "far")
+        self.assertIn("not flying", rows[2]["problems"][0])
 
 
 if __name__ == "__main__":

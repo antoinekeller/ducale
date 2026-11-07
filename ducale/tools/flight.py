@@ -41,8 +41,6 @@ def _takeoff_check(sim, a, lim):
     if sim.airborne:
         return "already flying"
     alt = sim.takeoff_alt if a["alt_m"] is None else a["alt_m"]
-    if not lim.min_alt_m <= alt <= lim.max_alt_m:
-        return f"takeoff altitude {alt:g} m outside {lim.min_alt_m:g}-{lim.max_alt_m:g} m"
     sim.armed = sim.airborne = True
     sim.z = alt
 
@@ -90,8 +88,6 @@ def _hover_run(ex):
 # -- motion (all via DO_REPOSITION, then wait for arrival)
 def _move_check(sim, a, lim):
     f, r, u = a["forward_m"], a["right_m"], a["up_m"]
-    if math.hypot(f, r) > lim.max_move_m or abs(u) > lim.max_move_m:
-        return f"move of {max(math.hypot(f, r), abs(u)):g} m exceeds the {lim.max_move_m:g} m limit"
     dn, de = body_to_ne(f, r, sim.heading)
     return sim.go(sim.n + dn, sim.e + de, sim.z + u, lim)
 

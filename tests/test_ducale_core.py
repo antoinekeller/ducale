@@ -86,9 +86,6 @@ class DroneChat(unittest.TestCase):
         assert check_plan([c("takeoff", alt_m=None)], link.state(), Limits()) == []
         Executor(link).run(c("takeoff", alt_m=None))
         assert link.s.airborne and abs(link.s.rel_alt - 3.0) < 1e-6
-        low = DryRunLink(echo=False)
-        low.s.takeoff_alt = 0.5                       # below our minimum altitude: rejected, not flown
-        assert check_plan([c("takeoff", alt_m=None)], low.state(), Limits())
 
     def test_goto_gps_alt_keep(self):
         link = flying(rel_alt=12)
@@ -108,22 +105,16 @@ class DroneChat(unittest.TestCase):
         ground, air = DryRunLink(echo=False).state(), flying().state()
         bad = [
             (ground, [c("move_relative", forward_m=5, right_m=0, up_m=0)]),           # not flying
-            (air, [c("move_relative", forward_m=100, right_m=0, up_m=0)]),            # over per-move limit
-            (air, [c("move_relative", forward_m=0, right_m=0, up_m=-9)]),             # below min altitude
-            (air, [c("set_altitude", alt_m=500)]),                                    # above max altitude
             (air, [c("takeoff", alt_m=10)]),                                          # already flying
             (air, [c("disarm")]),                                                     # never in flight
             (air, [c("set_speed", mps=50)]),
-            (ground, [c("takeoff", alt_m=500)]),
             (air, [c("query", what="gps")] * 6),                                      # too many steps
         ]
         for st, calls in bad:
             assert check_plan(calls, st, lim), calls
-        # chain judged on predicted state: each step is fine alone but the sum leaves the altitude band
-        hop = c("move_relative", forward_m=50, right_m=0, up_m=0)
-        up = c("move_relative", forward_m=0, right_m=0, up_m=40)
-        assert check_plan([up, up, up, up], air, lim)
-        assert not check_plan([hop, hop, hop, hop], air, lim)       # horizontal distance from home is not limited
+        # no distance or altitude limit: a long move is fine
+        hop = c("move_relative", forward_m=500, right_m=0, up_m=0)
+        assert not check_plan([hop, hop], air, lim)
         # no GPS fix blocks motion but not queries
         nofix = flying().state()
         nofix.gps_fix = 0

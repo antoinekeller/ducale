@@ -104,14 +104,12 @@ def main():
     ap.add_argument("--plain", action="store_true", help="the line-by-line prompt instead of the terminal UI "
                                                          "(also used automatically when input is not a terminal)")
     ap.add_argument("--log", default=None, help="append every event of the session to this file, one JSON object per line")
-    ap.add_argument("--max-move", type=float, default=Limits.max_move_m)
-    ap.add_argument("--max-alt", type=float, default=Limits.max_alt_m)
     a = ap.parse_args()
     if a.no_camera and a.camera:
         ap.error("--no-camera and --camera cannot be used together")
     if a.no_camera and a.no_drone:
         ap.error("--no-camera and --no-drone together leave nothing to control")
-    lim = Limits(max_move_m=a.max_move, max_alt_m=a.max_alt)
+    lim = Limits()
 
     # What to look for. Explicit flags are used as given; otherwise ducale looks, quickly and in parallel, and the UI keeps
     # looking for whatever is still missing (so the simulator or the Jetson can be started after ducale).

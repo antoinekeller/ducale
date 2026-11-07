@@ -117,7 +117,7 @@ CLI_SCENARIOS = [
      "stdin": "/state\n/hold\n{\"calls\":[{\"fn\":\"land\",\"args\":{}}]}\n{\"calls\":[{\"fn\":\"zoom\",\"args\":{\"level\":2}}]}\n/quit\n"},
     {"name": "repl, no camera", "args": ["--dry-run", "--no-camera", "--llm", "none"],
      "stdin": "{\"calls\":[{\"fn\":\"zoom\",\"args\":{\"level\":2}}]}\n{\"calls\":[{\"fn\":\"takeoff\",\"args\":{\"alt_m\":10}}]}\n/quit\n"},
-    {"name": "repl, limits", "args": ["--dry-run", "--llm", "none", "--max-move", "5", "--max-alt", "30"],
+    {"name": "repl, limits", "args": ["--dry-run", "--llm", "none"],
      "stdin": "{\"calls\":[{\"fn\":\"takeoff\",\"args\":{\"alt_m\":40}}]}\n{\"calls\":[{\"fn\":\"takeoff\",\"args\":{\"alt_m\":10}},{\"fn\":\"move_relative\",\"args\":{\"forward_m\":8,\"right_m\":0,\"up_m\":0}}]}\nexit\n"},
 ]
 

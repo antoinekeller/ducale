@@ -161,15 +161,13 @@ the limits and the predicted state; an unknown function is refused, not ignored.
 | rule | default | flag |
 |---|---|---|
 | steps per plan | 5 | |
-| one move, per axis group | 50 m | `--max-move` |
-| altitude for in-flight commands | 2 to 120 m | `--max-alt` |
 | speed | 0.5 to 12 m/s | |
 | zoom | x1 to x6 (the camera API's range) | |
 | zoom target | 1 to 100 characters: lowercase letters, digits, space, `'` and `-` (so no accents: it must be English) | |
 | flight commands | need a 3D GPS fix and the right state (no move while landed, no takeoff while flying, no disarm in flight) | |
 | camera commands | no GPS and no vehicle needed | |
 
-Not covered: obstacles, terrain, no-fly zones, wind, battery margin.
+Not covered: distance from home, altitude, size of a move, obstacles, terrain, no-fly zones, wind, battery margin.
 
 ## Executor (`ducale/executor.py`, `run()` of each tool)
 
