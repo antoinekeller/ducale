@@ -268,7 +268,7 @@ class DucaleApp(App):
                  Text(connect.describe_connections(self.link, self.camera, self.dry_run), style="dim"), Text("")]
         out = Text()
         for i, (mark, line) in enumerate(zip(logo, lines)):
-            out.append(mark, style="yellow" if i == 0 else "cyan")      # rotors yellow, the rest cyan
+            out.append(mark, style="cyan")
             out.append("  ")
             out.append_text(line)
             if i < len(logo) - 1:
