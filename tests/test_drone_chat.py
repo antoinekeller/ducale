@@ -1,12 +1,12 @@
 """The drone chat pipeline offline: command language, safety gate and executor on a simulated vehicle and camera
-(services/drone-chat, llm/schema.py). No Jetson, no PX4 and no model needed."""
+(ducale/). No Jetson, no PX4 and no model needed."""
 import math
 import os
 import sys
 import unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-sys.path[:0] = [os.path.join(ROOT, "services", "drone-chat"), os.path.join(ROOT, "llm")]
+sys.path[:0] = [os.path.join(ROOT, "ducale")]
 
 from drone_camera import CameraError, DryRunCamera
 from drone_exec import ExecError, Executor

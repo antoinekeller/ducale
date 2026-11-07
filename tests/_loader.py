@@ -1,4 +1,4 @@
-"""Load services/video-streaming/video-rtsp.py without a camera or the RTSP bindings.
+"""Load platform/jetson/services/video-streaming/video-rtsp.py without a camera or the RTSP bindings.
 Returns None if PyGObject/GStreamer are not installed (tests then skip)."""
 import importlib.util
 import os
@@ -22,7 +22,7 @@ def load_video_rtsp():
             RTSPMediaFactory=object, RTSPSuspendMode=None, RTSPServer=object)
         os.environ["VIEW_API_PORT"] = "0"
         spec = importlib.util.spec_from_file_location(
-            "video_rtsp", os.path.join(_HERE, "..", "services", "video-streaming", "video-rtsp.py"))
+            "video_rtsp", os.path.join(_HERE, "..", "platform", "jetson", "services", "video-streaming", "video-rtsp.py"))
         _module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(_module)
     except Exception as e:              # pragma: no cover

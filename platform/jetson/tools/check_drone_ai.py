@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Smoke test of the running model server, from the Jetson (stdlib only): the Qwen endpoint, then the VLM health.
 
-  python3 tools/check_drone_ai.py [--llm http://127.0.0.1:8091] [--api http://127.0.0.1:8080]
+  python3 platform/jetson/tools/check_drone_ai.py [--llm http://127.0.0.1:8091] [--api http://127.0.0.1:8080]
 
 Exit code 0 when every expected command came back and the VLM reports ready. The expected outputs are what the
 current model (runs/qwen05_v9) answers; after a retrain a changed answer shows up here as a MISMATCH to look at,

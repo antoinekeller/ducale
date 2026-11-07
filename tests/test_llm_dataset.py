@@ -1,11 +1,11 @@
-"""The dataset generator for the drone-command model (llm/generate_dataset.py): labels are valid by construction,
+"""The dataset generator for the drone-command model (models/generate_dataset.py): labels are valid by construction,
 the splits do not leak, and the held-out nouns stay out of train."""
 import os
 import random
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "llm"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "models"))
 
 import generate_dataset as g
 from schema import decode, encode, validate_calls
@@ -33,7 +33,7 @@ class Dataset(unittest.TestCase):
 
     def test_zoom_targets_are_english_and_pass_the_safety_pattern(self):
         import re
-        pattern = re.compile(r"^[a-z0-9][a-z0-9 '\-]*$")          # same rule as services/drone-chat/drone_safety.py
+        pattern = re.compile(r"^[a-z0-9][a-z0-9 '\-]*$")          # same rule as ducale/drone_safety.py
         targets = [c["args"]["target"] for r in self.train + self.test for c in r["label"]["calls"] if c["fn"] == "zoom_on"]
         self.assertGreater(len(targets), 20)
         for t in targets:

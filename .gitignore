@@ -6,13 +6,13 @@ env/
 .venv/
 .env
 # real hostapd config holds the Wi-Fi passphrase; only the .example is tracked
-network/hostapd.conf
+platform/jetson/network/hostapd.conf
 *.pcap
 *.ts
 # stray test output
 *.jpg
 *.png
 
-# trained models and generated datasets (big, reproducible with llm/)
-llm/data/
-llm/runs/
+# trained models and generated datasets (big, reproducible with models/)
+models/data/
+models/runs/

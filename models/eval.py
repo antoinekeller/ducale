@@ -7,11 +7,15 @@ Usage: python eval.py --model runs/qwen05/merged [--data data/test.jsonl] [--lim
 """
 import argparse
 import json
+import os
+import sys
 from collections import defaultdict
 from pathlib import Path
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ducale"))  # the command schema; on the GPU box it sits beside this file
 
 from schema import decode, validate_calls
 

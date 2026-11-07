@@ -1,4 +1,4 @@
-"""Tests for the View animation in services/video-streaming/video-rtsp.py.
+"""Tests for the View animation in platform/jetson/services/video-streaming/video-rtsp.py.
 
 Needs PyGObject + GStreamer to import the module (skipped otherwise); no camera.
 """

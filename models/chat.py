@@ -15,6 +15,8 @@ import time
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, TextStreamer
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ducale"))  # the command schema; on the GPU box it sits beside this file
+
 from generate_dataset import SYSTEM
 from schema import decode, validate_calls
 

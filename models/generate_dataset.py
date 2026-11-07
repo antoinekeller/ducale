@@ -11,8 +11,12 @@ Usage: python generate_dataset.py [--out data] [--train 20000] [--val 1000] [--t
 """
 import argparse
 import json
+import os
 import random
+import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ducale"))  # the command schema; on the GPU box it sits beside this file
 
 from schema import encode, validate_calls
 

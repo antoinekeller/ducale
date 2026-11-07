@@ -1,5 +1,5 @@
 """Jetson memory probe. Run ON the Jetson with the model service stopped (sudo systemctl stop vlm-server):
-  /home/nano/vlm/env/bin/python3 -u tools/mem_probe.py   (copy the file over first; ~40 s, allocates < 2 GB)
+  /home/nano/vlm/env/bin/python3 -u platform/jetson/tools/mem_probe.py   (copy the file over first; ~40 s, allocates < 2 GB)
 Answers:
   1. what a CUDA context + first kernels cost in system RAM
   2. does freed GPU memory return to the OS (fragmentation vs driver behaviour)
@@ -56,7 +56,7 @@ del big; gc.collect(); torch.cuda.empty_cache(); say("freed the 512 MB block + e
 
 # ---- 3. Qwen2.5-0.5B (the drone-command model)
 from transformers import AutoModelForCausalLM, AutoTokenizer
-SYSTEM = "Drone command parser."          # same as llm/generate_dataset.py
+SYSTEM = "Drone command parser."          # same as models/generate_dataset.py
 PATH = "/home/nano/drone-ai/models/qwen05_v9"
 tok = AutoTokenizer.from_pretrained(PATH)
 PROMPTS = ["Go forward by 10m", "zoom sur les fleurs", "take off then zoom on the tree"]

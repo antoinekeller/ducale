@@ -11,7 +11,7 @@
 | Piece | Where |
 |-------|-------|
 | Access point | `hotspot.service` runs `hostapd /etc/hostapd/hostapd.conf` on `wlan1`, address 10.42.0.1/24, MTU 1450 |
-| DHCP/DNS | `hotspot-dhcp.service`, dnsmasq with `network/dnsmasq-hotspot.conf` |
+| DHCP/DNS | `hotspot-dhcp.service`, dnsmasq with `platform/jetson/network/dnsmasq-hotspot.conf` |
 | NAT + fast-fail | `hotspot-net-fix.service` -> `hotspot-net-fix.sh` |
 | USB network | NVIDIA's `nv-l4t-usb-device-mode.service` (nothing custom) |
 
@@ -41,6 +41,6 @@ returns to the kernel drivers if the backports misbehave. Reboot afterwards.
    `v4l-utils` (check the gstreamer RTSP/x264 plugins with `gst-inspect-1.0`).
    Python (pip): `pymavlink`. `mavlink-router` is built from source (`mavlink-routerd`
    in `/usr/bin`). The VLM needs its own virtualenv at `/home/nano/vlm/env` (not in git).
-3. Create `/etc/hostapd/hostapd.conf` from `network/hostapd.conf.example` (set the passphrase).
+3. Create `/etc/hostapd/hostapd.conf` from `platform/jetson/network/hostapd.conf.example` (set the passphrase).
 4. `scripts/deploy.sh video mavlink vlm image network`, then enable the units.
 5. Restart `hotspot hotspot-dhcp hotspot-net-fix` over the USB link.

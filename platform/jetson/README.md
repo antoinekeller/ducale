@@ -1,11 +1,12 @@
-# drone-jetson
+# Jetson platform
 
 Everything that runs on the drone's Jetson Orin Nano (JetPack 6 / L4T R36.4.4,
 kernel 5.15.148-tegra): the camera RTSP server with the virtual-zoom API, the
 MAVLink router, the model server (moondream2 VLM and the drone-command LLM), and the Wi-Fi hotspot setup.
 
-The Jetson is a deployment target, not the source of truth: edit here, then
-`scripts/deploy.sh`.
+The Jetson is a deployment target, not the source of truth: edit in this repo, then deploy from the
+repo root with `scripts/deploy.sh`. The deploy tooling lives in
+`scripts/` at the root because it also ships files from `ducale/`.
 
 ## Layout
 
@@ -15,26 +16,19 @@ services/
   mavlink-router/    main.conf (Pixhawk on /dev/ttyTHS1 -> TCP :5760 + UDP broadcast), debug.conf
   drone-ai/          the model server that runs as vlm-server.service: moondream2 (int8) and the Qwen
                      drone-command model in one process, the int8 loader; 127.0.0.1:8091/llm
-  drone-chat/        `drone_chat`: natural language to flight and camera commands (Qwen endpoint,
-                     safety gate, MAVLink to the Pixhawk via mavlink-router, camera API); no service
   vlm/               original fp16 server (vlm-server.py, no longer started), vlm_api.py (used by
                      drone-ai), and the `vlm` console (a plain HTTP client of the API, also runnable
                      from a laptop)
   vision-api/        VLM over HTTP (query/detect/points/encode) and "zoom on the shoes"; 127.0.0.1:8090
   image-server/      python http.server on :8000 serving /tmp (VLM images)
-llm/                 the drone-command model: command schema (also deployed), dataset generator, LoRA
-                     training, evaluation; runs on a GPU box, not on the Jetson
 network/             hotspot (hostapd/dnsmasq units), NAT + fast-fail route script
-scripts/             deploy.sh, manifest.sh, wifi-revert.sh
 tools/               memory probe and smoke test of the model server (run on the Jetson, not deployed)
-tests/               unit + flow tests for the vision API (no Jetson needed)
-docs/                zoom-api.md, vision-api.md, drone-ai.md, drone-chat.md, llm-training.md, network.md
 ```
 
 ## Deploy
 
 ```
-scripts/deploy.sh -d            # what differs between repo and Jetson (no changes)
+scripts/deploy.sh -d            # (from the repo root) what differs between repo and Jetson (no changes)
 scripts/deploy.sh               # install changed files for video mavlink vlm ai chat console vision image
 scripts/deploy.sh ai            # the model server (restarts vlm-server, ~90 s to reload)
 scripts/deploy.sh chat          # drone_chat and its modules (no restart)

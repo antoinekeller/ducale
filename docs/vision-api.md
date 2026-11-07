@@ -1,7 +1,7 @@
 # Vision API: the VLM and "zoom on the shoes"
 
 Everything is on **one port, 8080**, together with the zoom API: the video service forwards
-`/zoom_on`, `/find` and `/vlm/*` to the vision service (`services/vision-api`), which only
+`/zoom_on`, `/find` and `/vlm/*` to the vision service (`platform/jetson/services/vision-api`), which only
 listens on 127.0.0.1:8090. Access rule as for the zoom API: localhost, hotspot
 (10.42.0.0/24) and USB (192.168.55.0/24) only, no authentication. If the vision service or
 the model is down, the zoom API keeps working and these calls answer 502/503.
@@ -131,7 +131,7 @@ the first-pass box instead of failing half-way: the response has `"refine": {"st
 
 `vlm` (on the Jetson, `/usr/local/bin/vlm`) is a client of this API, nothing more. It needs
 only python3, so you can also run it from your laptop: `VLM_API=http://192.168.55.1:8080 vlm`
-(copy `services/vlm/vlm`). It works whenever the API does, and fails with the same clear
+(copy `platform/jetson/services/vlm/vlm`). It works whenever the API does, and fails with the same clear
 messages while the VLM loads.
 
 ```

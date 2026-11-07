@@ -1,14 +1,14 @@
 # Drone AI server: moondream2 (int8) and the Qwen command model in one process
 
-`services/drone-ai/drone_ai_server.py` replaces the original fp16 `vlm-server.py` as the process behind
+`platform/jetson/services/drone-ai/drone_ai_server.py` replaces the original fp16 `vlm-server.py` as the process behind
 `vlm-server.service`. It loads two models into **one** process and one CUDA context:
 
 - **moondream2**, with the text and vision linear layers in int8 (the vision API and `/zoom_on` use it);
-- **Qwen2.5-0.5B-Instruct**, fine-tuned (`llm/`) to turn "zoom sur les fleurs" or "go forward 10 m" into a compact
+- **Qwen2.5-0.5B-Instruct**, fine-tuned (`models/`) to turn "zoom sur les fleurs" or "go forward 10 m" into a compact
   command, in bf16 (not quantised).
 
 It is a drop-in for the old server: same unix socket `/tmp/vlm.sock`, same msgpack protocol (the `VlmApi`
-commands from `services/vlm/vlm_api.py`, imported from `/home/nano/vlm`), same status file
+commands from `platform/jetson/services/vlm/vlm_api.py`, imported from `/home/nano/vlm`), same status file
 `/tmp/vlm-status.json`. `vision-api`, `video-rtsp` and the `vlm` console did not change. What it adds:
 
 ```
@@ -27,7 +27,7 @@ process's RSS: `vlm-server` showed 1.2 GB RSS while about 5 GB of system memory 
 `/proc/meminfo`'s `AnonPages`. That is the GPU side. With the fp16 VLM running, `MemAvailable` was about 600 MB,
 which is not enough for a second model.
 
-Measured on the Jetson with `tools/mem_probe.py` (gauge: `MemTotal - MemFree - Buffers - Cached - SReclaimable`,
+Measured on the Jetson with `platform/jetson/tools/mem_probe.py` (gauge: `MemTotal - MemFree - Buffers - Cached - SReclaimable`,
 i.e. without the page cache, which `MemAvailable` counts as free):
 
 | | system memory in use |
@@ -128,7 +128,7 @@ instance on its own socket, with a thread that exits the process before the syst
 
 On the Jetson, from the laptop, with the service installed:
 
-- Qwen endpoint: 290 to 860 ms per command (median 474 ms over the 10 cases in `tools/check_drone_ai.py`).
+- Qwen endpoint: 290 to 860 ms per command (median 474 ms over the 10 cases in `platform/jetson/tools/check_drone_ai.py`).
   On a laptop RTX 500 Ada the same model takes about 80 ms; the Jetson runs it eager, no CUDA graphs.
 - `/zoom_on "the door"`: found 1, 10.1 s in total (each of the two passes: encode 2.3 s, detect 1.9 s).
 - While a `/zoom_on` runs, an LLM request waits for the lock between the VLM calls: median 850 ms, worst 4.3 s.

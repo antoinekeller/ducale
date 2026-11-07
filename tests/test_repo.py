@@ -30,7 +30,7 @@ class Repo(unittest.TestCase):
     def test_every_unit_and_service_file_is_deployed(self):
         entries, _ = manifest()
         deployed = {e[1] for e in entries}
-        for folder in ("services", "network"):
+        for folder in ("platform/jetson/services", "platform/jetson/network", "ducale"):
             for dirpath, _, files in os.walk(os.path.join(ROOT, folder)):
                 for f in files:
                     rel = os.path.relpath(os.path.join(dirpath, f), ROOT)
@@ -52,18 +52,18 @@ class Repo(unittest.TestCase):
                 self.assertIn(svc, units, f"{target} restarts {svc} but no such unit is deployed")
 
     def test_keepalive_is_bound_to_the_video_service(self):
-        with open(os.path.join(ROOT, "services/video-streaming/video-keepalive.service")) as f:
+        with open(os.path.join(ROOT, "platform/jetson/services/video-streaming/video-keepalive.service")) as f:
             unit = f.read()
         self.assertIn("BindsTo=video-streaming.service", unit)
         self.assertIn("After=video-streaming.service", unit)
         self.assertIn("Restart=always", unit)
         self.assertIn("rtsp://127.0.0.1:8554/video", unit)
-        with open(os.path.join(ROOT, "services/video-streaming/video-streaming.service")) as f:
+        with open(os.path.join(ROOT, "platform/jetson/services/video-streaming/video-streaming.service")) as f:
             self.assertNotIn("ExecStartPost", f.read())       # the one-shot prime is gone
 
     def test_scripts_are_valid_bash(self):
         for s in ("scripts/deploy.sh", "scripts/manifest.sh", "scripts/wifi-revert.sh",
-                  "network/hotspot-net-fix.sh"):
+                  "platform/jetson/network/hotspot-net-fix.sh"):
             r = subprocess.run(["bash", "-n", s], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, f"{s}: {r.stderr}")
 

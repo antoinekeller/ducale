@@ -1,4 +1,4 @@
-"""Tests for services/vlm/vlm_api.py with a fake model (needs Pillow, no GPU)."""
+"""Tests for platform/jetson/services/vlm/vlm_api.py with a fake model (needs Pillow, no GPU)."""
 import importlib.util
 import os
 import tempfile
@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 try:
     from PIL import Image
     spec = importlib.util.spec_from_file_location(
-        "vlm_api", os.path.join(HERE, "..", "services", "vlm", "vlm_api.py"))
+        "vlm_api", os.path.join(HERE, "..", "platform", "jetson", "services", "vlm", "vlm_api.py"))
     vlm_api = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(vlm_api)
 except ImportError:                                  # pragma: no cover

@@ -1,9 +1,9 @@
-"""Int8Linear (services/drone-ai/int8_loader.py): quantisation error and forward pass. Needs torch, skipped without it."""
+"""Int8Linear (platform/jetson/services/drone-ai/int8_loader.py): quantisation error and forward pass. Needs torch, skipped without it."""
 import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "services", "drone-ai"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "platform", "jetson", "services", "drone-ai"))
 
 try:
     import torch

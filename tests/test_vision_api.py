@@ -1,4 +1,4 @@
-"""Tests for services/vision-api/vision-api.py (stdlib only, no Jetson needed).
+"""Tests for platform/jetson/services/vision-api/vision-api.py (stdlib only, no Jetson needed).
 
     python3 -m unittest discover -s tests -v
 """
@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location(
-    "vision_api", os.path.join(HERE, "..", "services", "vision-api", "vision-api.py"))
+    "vision_api", os.path.join(HERE, "..", "platform", "jetson", "services", "vision-api", "vision-api.py"))
 va = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(va)
 REAL_REQUIRE_VLM = va.require_vlm

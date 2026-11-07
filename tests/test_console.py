@@ -1,4 +1,4 @@
-"""Tests for the `vlm` console (services/vlm/vlm), a client of the HTTP API."""
+"""Tests for the `vlm` console (platform/jetson/services/vlm/vlm), a client of the HTTP API."""
 import contextlib
 import importlib.machinery
 import importlib.util
@@ -10,7 +10,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-_path = os.path.join(HERE, "..", "services", "vlm", "vlm")
+_path = os.path.join(HERE, "..", "platform", "jetson", "services", "vlm", "vlm")
 _loader = importlib.machinery.SourceFileLoader("vlm_console", _path)
 _spec = importlib.util.spec_from_loader("vlm_console", _loader)
 console = importlib.util.module_from_spec(_spec)

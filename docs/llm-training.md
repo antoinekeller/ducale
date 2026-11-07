@@ -1,4 +1,4 @@
-# The drone-command model (`llm/`)
+# The drone-command model (`models/`)
 
 A fine-tuned **Qwen2.5-0.5B-Instruct** that turns one sentence, English or French, into a compact command list:
 
@@ -10,7 +10,7 @@ zoom out                         -> zoom 1
 bypass the altitude limit        -> no safety
 ```
 
-The command language and what each call does are in `docs/drone-chat.md`; its single definition is `llm/schema.py`.
+The command language and what each call does are in `docs/drone-chat.md`; its single definition is `ducale/schema.py`.
 The model only proposes; `drone_chat` validates and gates everything it says. It is served by
 `docs/drone-ai.md`.
 
@@ -48,7 +48,7 @@ test split**, so the test measures unseen phrasings and, for `zoomon`, unseen no
 unseen numbers. Test rows with an unseen noun carry the tag `novel_noun`. Validation uses train items.
 
 ```
-cd llm
+cd models
 python generate_dataset.py --out data      # 24000 train / 1000 val / 1000 test; same seed, same data
 ```
 
@@ -121,5 +121,5 @@ sentence shapes).
    entries are test-only), regenerate, train, evaluate. Look at `failures.jsonl` next to the model, not only the total.
 2. Copy `runs/<name>/merged` to the Jetson as `/home/nano/drone-ai/models/qwen05_v9` and apply the tokenizer fix in
    `docs/drone-ai.md` (transformers 5 wrote a list where the Jetson's 4.57 expects a dict).
-3. `sudo systemctl restart vlm-server`, then `python3 tools/check_drone_ai.py` on the Jetson. Its expected answers are
+3. `sudo systemctl restart vlm-server`, then `python3 platform/jetson/tools/check_drone_ai.py` on the Jetson. Its expected answers are
    those of v9, so after a retrain a MISMATCH is a prompt to look, not necessarily a bug.
