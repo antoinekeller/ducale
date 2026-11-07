@@ -80,7 +80,7 @@ the two test setups (PX4 SITL without camera, the Jetson's camera and VLM withou
 ## Commands
 
 The model writes one line, calls separated by `;`. Every call is one `Tool` in `ducale/tools/`; this table is generated
-from them (`make docs`) and a test fails if it is stale. Numbers in the compact text have up to 5 decimals, which for a
+from them (`python3 scripts/gen_docs.py`) and a test fails if it is stale. Numbers in the compact text have up to 5 decimals, which for a
 GPS coordinate is about 1 m.
 
 <!-- tools:begin -->
@@ -165,7 +165,7 @@ The log is for replaying a session in a test and for collecting the phrasings yo
 1. Write one `Tool(...)` in the right file of `ducale/tools/` and `register` it: its arguments, how the model writes it
    (a builder from `ducale/compact.py`), its `check()` for the safety gate, its plan text, its `run()`, one or two
    examples and a note.
-2. `make docs` regenerates the table above. `tests/test_registry.py` already checks every tool it finds: complete
+2. `python3 scripts/gen_docs.py` regenerates the table above. `tests/test_registry.py` already checks every tool it finds: complete
    definition, `run()` arguments matching the declared ones, unique verbs, examples that decode, validate and encode
    back unchanged, in-flight tools refused on the ground.
 3. The model does not know the new tool until it is trained on it: add templates to `models/generate_dataset.py` and

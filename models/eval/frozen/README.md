@@ -12,5 +12,5 @@ the test set was regenerated with every data change, which made versions hard to
   the set easier: after you add or reorganise templates, read a score on `test_v1` as an upper bound, and put new
   held-out phrasings in a `test_v2.jsonl` next to it instead of editing this file.
 
-Score a model on it with `make thor-eval NAME=<run>`, or `python eval.py --model runs/<run>/merged --data
+Score a model on it with `scripts/thor.sh eval <run>`, or `python eval.py --model runs/<run>/merged --data
 eval/frozen/test_v1.jsonl` on the training box.

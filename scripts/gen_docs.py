@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the parts of the docs that come from the code (run from the repo root: `make docs`).
+"""Regenerate the parts of the docs that come from the code (run from the repo root).
 
   python3 scripts/gen_docs.py           rewrite them
   python3 scripts/gen_docs.py --check   exit 1 if a file is out of date (tests/test_registry.py does the same check)

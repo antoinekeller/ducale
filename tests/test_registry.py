@@ -113,7 +113,7 @@ class Registry(unittest.TestCase):
     def test_the_docs_table_is_up_to_date(self):
         text = open(os.path.join(ROOT, "docs", "ducale.md"), encoding="utf-8").read()
         block = re.search(r"<!-- tools:begin -->\n(.*?)\n<!-- tools:end -->", text, re.S).group(1)
-        self.assertEqual(block, markdown_table(), "docs/ducale.md is out of date: run `make docs`")
+        self.assertEqual(block, markdown_table(), "docs/ducale.md is out of date: run `python3 scripts/gen_docs.py`")
 
     def test_the_docs_table_lists_every_tool(self):
         table = markdown_table()

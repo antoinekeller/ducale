@@ -30,18 +30,16 @@ docs/              architecture, ducale, testing, drone-ai, llm-training, zoom-a
 ## Common tasks
 
 ```
-make test                   # offline tests (a few skip without torch)
-make test-sim                # scripted mission on the PX4 SITL + Gazebo you started (opt-in, flies the sim drone)
-make test-jetson URL=...    # camera + VLM tests on the connected Jetson (opt-in, restores the view)
-make docs                   # regenerate the command table in docs/ducale.md from the tool registry
-make deploy-diff            # what differs between this repo and the Jetson (changes nothing)
-make deploy                 # install the differences, restart affected services (one sudo prompt)
-make thor-sync              # copy the training code and frozen test set to thor   (ARGS=-n: dry run)
-make thor-train NAME=...    # generate data and train on thor
-make thor-eval  NAME=...    # score a model on the frozen test set
+python3 -m unittest discover -s tests     # offline tests (a few skip without torch)
+python3 scripts/gen_docs.py               # regenerate the command table in docs/ducale.md from the tool registry
+scripts/deploy.sh -d                      # what differs between this repo and the Jetson (changes nothing)
+scripts/deploy.sh                         # install the differences, restart affected services (one sudo prompt)
+scripts/thor.sh sync [-n]                 # copy the training code and frozen test set to thor (-n: dry run)
+scripts/thor.sh train NAME                # generate data and train on thor
+scripts/thor.sh eval NAME                 # score a model on the frozen test set
 ```
 
-`make help` lists them. The laptop environment is `requirements-dev.txt`.
+The laptop environment is `requirements-dev.txt`.
 
 ## Where to read next
 

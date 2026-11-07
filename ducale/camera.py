@@ -60,14 +60,6 @@ class Camera:
         """The VLM/vision status ({"vlm": {"state": ...}, "ok": bool, ...}); the camera API answers it even when the model is down."""
         return self._request("/vlm/health")
 
-    def set_view(self, cx, cy, zoom):
-        """Put the view at an absolute position (source pixels) and zoom, and wait for the animation."""
-        body = {"cx": cx, "cy": cy, "zoom": zoom}
-        self.last_curl = self.curl("/view", body)
-        self._request("/view", body)
-        self._settle()
-        return self.view()
-
     def set_zoom(self, level):
         body = {"zoom": int(level) if float(level).is_integer() else level}
         self.last_curl = self.curl("/view", body)

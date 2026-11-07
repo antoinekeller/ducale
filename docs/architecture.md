@@ -48,7 +48,7 @@ is deployed from there. `scripts/manifest.sh` is the single list of repo file to
    Still by hand: the training data (`models/generate_dataset.py`), until it is generated from the registry too.
 2. **Test modes instead of branches**: the same code runs against PX4 SITL on the laptop (`--no-camera`, no VLM), against
    the connected Jetson's camera and VLM (`--no-drone`, no MAVLink), or against both (flight, or the Pixhawk on the bench).
-   Only URLs and the vehicle connection change; `docs/testing.md` has the commands and the opt-in tests.
+   Only URLs and the vehicle connection change; `docs/testing.md` has the commands.
 3. **Models are versioned artifacts with a gate**: a model is deployed only after it is scored on the frozen test set
    (`models/eval/frozen/`). Trained models are not in git; `scripts/thor.sh` moves them.
 4. **Every session can be logged** (`ducale --log FILE`: one JSON line per event). A logged session can be replayed in a
@@ -87,9 +87,9 @@ step that fails stops the rest. "Find a person and zoom on it" is the reference 
 
 | phase | content | done when |
 |---|---|---|
-| 0 | this layout, Makefile, thor script, frozen test set | `make test` passes; deploy mapping unchanged (**done**) |
+| 0 | this layout, thor script, frozen test set | the tests pass; deploy mapping unchanged (**done**) |
 | 1 | tool registry and event stream; the chat client becomes the `ducale` core library | all tests still green, behaviour unchanged (**done**) |
-| 2 | two test modes: PX4 SITL on the laptop without camera, the Jetson's camera and VLM without MAVLink; a scripted mission and a camera test, both opt-in | `make test-sim` passes on your SITL, `make test-jetson` on the connected Jetson (**built**, not yet run against either) |
+| 2 | two test modes, run by hand: PX4 SITL on the laptop without camera (`--no-camera`), the Jetson's camera and VLM without MAVLink (`--no-drone`) | `docs/testing.md` (**done**; not yet exercised against the real simulator or Jetson) |
 | 3 | ducale TUI v0, session log and replay | works on the Jetson and against the simulator |
 | 4 | camera pan and look, VLM question and detect tools, natural-language answers | the whole feature list demonstrated |
 | 5 | retrain on logged phrasings, fix the `arm` and `rtl` gaps, deploy gate on the frozen set | a measured gain on `test_v1` |
@@ -114,4 +114,6 @@ chat` once the drone is on.
 - No larger planner model.
 - The real-vehicle bench test waits until the drone is on; the MAVLink code has only run against SITL.
 - Latency is not a priority for now.
-- Testing: the user starts PX4 and Gazebo; no fake camera API. Two modes, laptop SITL without VLM and the Jetson's camera and VLM without MAVLink.
+- Testing: the user starts PX4 and Gazebo and runs `ducale` by hand; no fake camera API, no scripted flight tests, no Makefile.
+  Two modes: laptop SITL without VLM, and the Jetson's camera and VLM without MAVLink.
+- The goal: type `ducale` and get the terminal UI.
