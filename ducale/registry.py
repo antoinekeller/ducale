@@ -82,9 +82,9 @@ def names(category):
 
 
 def markdown_table():
-    """The command table of docs/drone-chat.md, generated so it cannot drift from the tools."""
+    """The command table of docs/ducale.md, generated so it cannot drift from the tools."""
     rows = ["| compact | call | effect |", "|---|---|---|"]
     for t in TOOLS.values():
-        effect = t.summary + (f". {t.notes}" if t.notes else "")
+        effect = t.summary + (f"; {t.notes}" if t.notes else "")
         rows.append(f"| `{t.compact.usage}` | `{t.name}` | {effect} |")
     return "\n".join(rows)

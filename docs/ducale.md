@@ -1,0 +1,185 @@
+# ducale: talk to the drone and its camera
+
+`ducale` (formerly `drone_chat`) takes a sentence in English or French and runs it:
+
+```
+> zoom sur les fleurs
+  model: zoomon the flowers
+  plan: zoom camera on 'the flowers'
+  [1/1] zoom camera on 'the flowers' ... found 2 'flowers', zoomed (zoom x4.075)
+      $ curl -X POST http://127.0.0.1:8080/zoom_on -d '{"target":"the flowers","pick":"all"}'
+```
+
+The pipeline: **Qwen** (`docs/drone-ai.md`) turns the sentence into a compact command list; the list is decoded and
+checked against a schema; a **safety gate** replays it on a predicted vehicle state and rejects the whole plan if
+any step breaks a limit; the **executor** then sends MAVLink to the autopilot and HTTP to the camera API, waiting
+for each step to really finish. The model never talks to the vehicle: everything it says goes through the gate.
+
+```
+sentence -> model -> command list -> validate -> safety gate -> executor -> MAVLink / camera API
+              (backends.py)  (language.py)       (safety.py)   (executor.py)
+                                  \_____ every call is defined once, in the tool registry (ducale/tools/) _____/
+agent.py yields an event for every step; cli.py renders them, --log writes them, the terminal UI will draw them
+```
+
+## Run it on the Jetson
+
+```
+ssh nano-usb
+ducale                           # ~/drone-ai/bin/ducale, linked into ~/.local/bin
+ducale --no-drone                # camera commands only, no flight controller needed
+ducale --dry-run                 # simulated vehicle and camera: prints the MAVLink and curl it would send
+ducale --log session.jsonl       # also write every event as one JSON line (see "Events and the session log")
+```
+
+Use the launcher, not `python3 -m ducale` directly. It sets what is right on the Jetson:
+
+| | launcher sets | plain `python3 -m ducale` would use |
+|---|---|---|
+| LLM (`DRONE_LLM`) | `http://127.0.0.1:8091` (the model server) | `local`: loads a second Qwen into the board's memory |
+| vehicle (`DRONE_MAVLINK`) | `tcp:127.0.0.1:5760`, mavlink-router, **the real Pixhawk** | `udpin:0.0.0.0:14540`, PX4 SITL |
+| camera (`DRONE_CAMERA_URL`) | not set: `http://127.0.0.1:8080` | same |
+
+Install it with `scripts/deploy.sh chat` (the package goes to `~/drone-ai/ducale/`, the launcher to `~/drone-ai/bin/ducale`
+and, under its old name, `~/drone-ai/drone_chat`), then once on the Jetson
+`ln -s ~/drone-ai/bin/ducale ~/.local/bin/ducale`. An existing `~/.local/bin/drone_chat` link keeps working. The first
+deploy of this layout leaves the old flat files in `~/drone-ai/` (`drone_chat.py`, `drone_exec.py`, `drone_link.py`,
+`drone_safety.py`, `drone_camera.py`, `schema.py`); nothing uses them and you can delete them.
+If no PX4 heartbeat arrives within 20 s it carries on in camera-only mode instead of failing.
+
+In the prompt: `/state` (telemetry), `/hold` (hold position), `/quit`. **Ctrl-C** during a flight step stops waiting and
+puts the vehicle in hold. Up/down arrows recall earlier commands (`~/.drone_exec_history`).
+
+From a laptop: `DRONE_CAMERA_URL=http://192.168.55.1:8080` for the camera, and for the model either
+`--llm http://127.0.0.1:18091` through `ssh -L 18091:127.0.0.1:8091 nano-usb`, or `--llm local` (needs a GPU and
+`--model` pointing at the merged model), or `--llm none` to type JSON by hand.
+
+## Real vehicle: read this first
+
+- **The MAVLink side was only ever run against PX4 SITL** (Gazebo, Baylands) and the offline simulator. It has
+  never been connected to the real Pixhawk. The real controller may stream different messages than SITL's
+  onboard port, and `ducale.link.MavLink` waits for `GLOBAL_POSITION_INT`, `GPS_RAW_INT`, `SYS_STATUS`,
+  `EXTENDED_SYS_STATE` and `HOME_POSITION` when it connects.
+- First time: `--no-drone` to check the camera and model, then connect with **propellers off**, look at `/state`
+  (position, GPS fix, mode, battery) and only then send anything.
+- **There is no confirmation step, by design.** "take off" takes off as soon as the plan passes the gate. The gate
+  is software only: it does not see trees or buildings, and it does not replace the autopilot's failsafes or a pilot
+  with the transmitter in hand.
+- The link sends a GCS heartbeat (system id 255, like QGroundControl) because PX4 refuses to arm without one.
+  Running it beside QGC on the same system id has not been tried.
+- Do not start it against a simulator and a real link at once; and before connecting to SITL check that nothing
+  else already listens on UDP 14540 (an early test attached to another running sim drone this way).
+
+## Commands
+
+The model writes one line, calls separated by `;`. Every call is one `Tool` in `ducale/tools/`; this table is generated
+from them (`make docs`) and a test fails if it is stale. Numbers in the compact text have up to 5 decimals, which for a
+GPS coordinate is about 1 m.
+
+<!-- tools:begin -->
+| compact | call | effect |
+|---|---|---|
+| `arm` | `arm` | arm the motors |
+| `disarm` | `disarm` | disarm the motors; refused in flight |
+| `takeoff [A]` | `takeoff` | take off; no number: PX4's own `MIS_TAKEOFF_ALT`, read at connect (2.5 m by default) |
+| `land` | `land` | land here |
+| `rtl` | `rtl` | return to launch |
+| `hover` | `hover` | hold position |
+| `mv F R U` | `move_relative` | move relative to the vehicle, metres; forward, right and up in the body frame, e.g. `mv 10 0 0` |
+| `goto LAT LON ALT` | `goto_gps` | go to a GPS position; `-` as the altitude keeps the current one |
+| `alt A` | `set_altitude` | go to altitude A, metres above home |
+| `rot DEG / face DEG` | `rotate` | turn, relative or to an absolute heading; `rot`: positive is clockwise; `face`: 0 = north, 90 = east |
+| `speed S` | `set_speed` | set the speed, m/s |
+| `zoom N` | `zoom` | camera zoom level; 1 = the whole sensor; "zoom out" is `zoom 1`; the range is the camera API's, x1 to x6 |
+| `zoomon TARGET` | `zoom_on` | find TARGET with the VLM and zoom on it; TARGET is an **English** noun phrase, always `the ...`; French prompts are translated by the model. Nothing found: the camera view is not moved |
+| `q WHAT` | `query` | ask the autopilot; WHAT is one of `gps`, `altitude`, `battery`, `speed`, `heading`, `flight_mode`, `home_distance`, `armed`; answered from telemetry |
+| `ask WHAT` | `clarify` | the model needs more: nothing is executed; WHAT is one of `distance`, `angle`, `altitude`, `speed`, `target`, `zoom`, `ambiguous` |
+| `no scope / no safety` | `refuse` | refusal: out of scope, or asks to override a safety limit; nothing is executed |
+<!-- tools:end -->
+
+A `ask` or `no` anywhere in a list cancels the whole list: nothing runs.
+
+Examples the model was checked on: `Go forward by 10m`, `avance de 5 metres`, `décolle`, `turn right 90 degrees`,
+`zoom x2`, `zoom out`, `zoom sur les fleurs`, `take off then go forward 10m`, `hello 100m` (`no scope`),
+`zoom in` (`ask zoom`, no level given).
+
+## Safety gate (`ducale/safety.py`, rules in `ducale/tools/`)
+
+All-or-nothing: the plan is replayed step by step on a predicted state (position, altitude, heading, armed, flying),
+so "take off to 10 m then go forward 100 m" is judged on where each step would actually start. One violation
+rejects everything and says which step. Each tool brings its own rule (its `check()`), the gate supplies the loop,
+the limits and the predicted state; an unknown function is refused, not ignored.
+
+| rule | default | flag |
+|---|---|---|
+| steps per plan | 5 | |
+| one move, per axis group | 50 m | `--max-move` |
+| distance from home | 150 m | `--geofence` |
+| altitude for in-flight commands | 2 to 120 m | `--max-alt` |
+| speed | 0.5 to 12 m/s | |
+| zoom | x1 to x6 (the camera API's range) | |
+| zoom target | 1 to 100 characters: lowercase letters, digits, space, `'` and `-` (so no accents: it must be English) | |
+| flight commands | need a 3D GPS fix and the right state (no move while landed, no takeoff while flying, no disarm in flight) | |
+| camera commands | no GPS and no vehicle needed | |
+
+Not covered: obstacles, terrain, no-fly zones, wind, battery margin.
+
+## Executor (`ducale/executor.py`, `run()` of each tool)
+
+Motion is a MAVLink `DO_REPOSITION` (lat/lon as int x 1e7, altitude AMSL, so every user altitude is converted from
+"above home" with `home_amsl = alt_amsl - rel_alt`), then the executor waits until the vehicle is there and settled
+(horizontal < 0.8 m, vertical < 0.5 m, ground speed and vertical speed < 0.4 m/s) or times out and stops the plan.
+Rotation waits for a heading within 5 degrees. Takeoff arms first when needed and waits for the altitude minus 0.5 m.
+`land` and `hover` use PX4 modes; speed is `DO_CHANGE_SPEED`. A failed step stops the plan; later steps are skipped.
+
+The camera steps call `ducale/camera.py`: `POST /view {"zoom": 2}` (then wait for the 2 s animation) and
+`POST /zoom_on {"target": "the shoes", "pick": "all"}`. The curl line is printed under each step. `pick` is always
+`all`; the API also takes `largest`, `first` or an index.
+
+## Events and the session log
+
+`Agent.handle(line)` (`ducale/agent.py`) is a generator: it yields an event before and after every step, so a front end
+shows progress as it happens. The events (`ducale/events.py`) are plain data: `Prompt`, `ModelOutput`, `Malformed`,
+`NotExecuted`, `NoVehicle`, `Unsafe`, `Plan`, `StepStarted`, `StepFinished`, `StepFailed`, `Interrupted`, `Problem`
+and `Notice`. `ducale/cli.py` renders them as text; `--log FILE` appends them as JSON lines:
+
+```
+{"kind": "prompt", "text": "zoom sur les fleurs", "t": 1762512345.1}
+{"kind": "model_output", "raw": "zoomon the flowers", "t": 1762512345.7}
+{"kind": "plan", "steps": ["zoom camera on 'the flowers'"], "t": 1762512345.7}
+{"kind": "step_started", "index": 1, "total": 1, "text": "zoom camera on 'the flowers'", "t": 1762512345.7}
+{"kind": "step_finished", "index": 1, "total": 1, "result": "found 2 'flowers', zoomed (zoom x4.075)\n      $ curl ...", "t": 1762512352.4}
+```
+
+The log is for replaying a session in a test and for collecting the phrasings you really type.
+
+## Adding a tool
+
+1. Write one `Tool(...)` in the right file of `ducale/tools/` and `register` it: its arguments, how the model writes it
+   (a builder from `ducale/compact.py`), its `check()` for the safety gate, its plan text, its `run()`, one or two
+   examples and a note.
+2. `make docs` regenerates the table above. `tests/test_registry.py` already checks every tool it finds: complete
+   definition, `run()` arguments matching the declared ones, unique verbs, examples that decode, validate and encode
+   back unchanged, in-flight tools refused on the ground.
+3. The model does not know the new tool until it is trained on it: add templates to `models/generate_dataset.py` and
+   retrain (`docs/llm-training.md`). The registry does not yet generate the training data.
+
+## Tests
+
+```
+python3 -m unittest tests.test_ducale_core tests.test_registry tests.test_agent tests.test_chat_golden   # no hardware
+```
+
+`test_ducale_core` runs the language, the gate and the executor against `DryRunLink` and `DryRunCamera` (a simulated
+vehicle that teleports to each target); `test_registry` checks every tool; `test_agent` checks the event stream and the
+log; `test_chat_golden` pins what the user sees, line by line, for 15 scenarios (regenerate on purpose with
+`UPDATE_GOLDEN=1`). To try the real MAVLink code, run PX4 SITL with Gazebo (`PX4_GZ_WORLD=baylands make px4_sitl
+gz_x500` in PX4-Autopilot) and `ducale --connect udpin:0.0.0.0:14540`.
+
+## Limits
+
+- The model is small. On held-out phrasings the whole command is right about 87% of the time (`docs/llm-training.md`);
+  the gate stops dangerous values, not a wrong but plausible one such as a different direction.
+- French nouns the model has not been trained on can be mistranslated for `zoomon` (it was seen turning "cerf", a deer, into a
+  fox). The plan line shows the English target as it runs; there is no confirmation to catch it first.
+- Flight commands were not rehearsed with the real vehicle; see above.

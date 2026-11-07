@@ -13,8 +13,8 @@ only then is it sent to the vehicle (MAVLink) or the camera. The VLM (moondream2
 camera view and finds what to zoom on. Everything is meant to run on the drone.
 
 Status: the command pipeline, the model server and the camera/VLM integration work on the Jetson. The MAVLink side has
-only run against the PX4 simulator, never the real Pixhawk. The terminal UI (`ducale`) is planned; today the entry
-point is `drone_chat`. See `docs/architecture.md` for the plan.
+only run against the PX4 simulator, never the real Pixhawk. The entry point is `ducale` (a plain terminal prompt
+that prints each step); the full-screen terminal UI is planned. See `docs/architecture.md` for the plan.
 
 ## Layout
 
@@ -25,13 +25,14 @@ platform/jetson/   what is deployed on the Jetson: camera/RTSP, VLM + LLM server
 sim/               PX4 SITL + Gazebo (planned)
 scripts/           deploy.sh + manifest.sh (laptop to Jetson), thor.sh (laptop to the training box)
 tests/             offline tests, no hardware needed
-docs/              architecture, drone-chat, drone-ai, llm-training, zoom-api, vision-api, network
+docs/              architecture, ducale, drone-ai, llm-training, zoom-api, vision-api, network
 ```
 
 ## Common tasks
 
 ```
-make test                   # offline tests (135; a few skip without torch)
+make test                   # offline tests (a few skip without torch)
+make docs                   # regenerate the command table in docs/ducale.md from the tool registry
 make deploy-diff            # what differs between this repo and the Jetson (changes nothing)
 make deploy                 # install the differences, restart affected services (one sudo prompt)
 make thor-sync              # copy the training code and frozen test set to thor   (ARGS=-n: dry run)
@@ -46,7 +47,7 @@ make thor-eval  NAME=...    # score a model on the frozen test set
 | | |
 |---|---|
 | `docs/architecture.md` | machines, layout, rules, the plan and the decisions taken |
-| `docs/drone-chat.md` | the commands, the safety gate, running it on the Jetson, cautions for the real vehicle |
+| `docs/ducale.md` | the commands, the safety gate, running it on the Jetson, cautions for the real vehicle |
 | `docs/drone-ai.md` | the combined model server, int8 moondream2, memory on the Jetson |
 | `docs/llm-training.md` | data, training, results, the frozen test set |
 | `platform/jetson/README.md` | deploying to the Jetson, video streaming, vision API, network, secrets |

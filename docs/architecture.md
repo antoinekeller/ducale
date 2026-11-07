@@ -4,7 +4,7 @@
 
 **ducale** is a prompt menu for the drone: you type a sentence, English or French, and it asks the autopilot or the
 camera. Qwen turns the sentence into a command, a deterministic safety gate checks it, and an executor runs it
-(`docs/drone-chat.md`). The VLM (moondream2, int8) answers questions about the camera view and finds things to zoom on
+(`docs/ducale.md`). The VLM (moondream2, int8) answers questions about the camera view and finds things to zoom on
 (`docs/drone-ai.md`). Everything runs on the drone's Jetson in the end.
 
 ## Machines
@@ -28,7 +28,8 @@ laptop  (develop, simulate, git)    thor  (train)              Jetson  (deployme
 ## Repository layout
 
 ```
-ducale/        the product: command language, safety gate, executor, MAVLink and camera clients, chat CLI
+ducale/        the product: tool registry, command language, safety gate, executor, agent and events, MAVLink and
+               camera clients, CLI
 models/        the drone-command model: dataset generator, LoRA training, evaluation, frozen test set (runs on thor)
 platform/jetson/   everything deployed on the Jetson: services, network, tools; its own README
 sim/           PX4 SITL + Gazebo, fake camera (planned)
@@ -42,15 +43,16 @@ is deployed from there. `scripts/manifest.sh` is the single list of repo file to
 
 ## Rules that keep development easy
 
-1. **One definition of the tools** (phase 1): name, arguments, units, ranges, risk and executor in a single
-   registry from which the schema, validator, safety rules, dataset labels, help text and docs are generated. Today
-   `schema.py`, `generate_dataset.py`, `drone_safety.py`, `drone_exec.py` and the docs are kept in step by hand.
+1. **One definition of the tools** (`ducale/tools/`): a call's arguments, how the model writes it, its safety rule, its
+   plan text and its handler live in one `Tool`. The validator, the compact format, the safety gate, the executor and the
+   command table of `docs/ducale.md` are engines over the registry, and `tests/test_registry.py` checks every tool.
+   Still by hand: the training data (`models/generate_dataset.py`), until it is generated from the registry too.
 2. **Profiles instead of branches**: the same code runs in `sim`, `sim+jetson`, `bench` and `flight`; only URLs and
    the vehicle connection change.
 3. **Models are versioned artifacts with a gate**: a model is deployed only after it is scored on the frozen test set
    (`models/eval/frozen/`). Trained models are not in git; `scripts/thor.sh` moves them.
-4. **Every session is logged** (prompt, model output, safety verdict, result), can be replayed in tests, and feeds the
-   next training run with phrasings you really type.
+4. **Every session can be logged** (`ducale --log FILE`: one JSON line per event). A logged session can be replayed in a
+   test (phase 3), and the phrasings you really type feed the next training run.
 5. **Safety stays deterministic and outside the model.**
 
 ## ducale, the interface
@@ -67,7 +69,8 @@ on the laptop against the simulator. Each turn shows how the prompt became a cal
  battery 78% │ GPS 3D, 14 sats │ alt 12 m │ HOLD │ zoom x4.1 │ VLM ready
 ```
 
-Hold stays on Esc and Ctrl-C at all times. Confirmations are a per-tool policy; the default is none.
+The agent already yields every step as an event (`ducale/events.py`) and the plain CLI only renders them; the TUI is a
+second renderer of the same stream. Hold stays on Esc and Ctrl-C at all times. Confirmations are a per-tool policy; the default is none.
 
 Tools: telemetry (battery, GPS, altitude, speed, heading, mode, home distance, armed), flight (takeoff, land, goto,
 move, rotate, rtl, hover, speed), camera zoom, and the VLM. To add: camera pan and look, VLM question and detect.
@@ -77,7 +80,7 @@ step that fails stops the rest. "Find a person and zoom on it" is the reference 
 
 - one `zoomon the person` call: the vision service looks for the person on the full-field snapshot and, if there is
   none, answers 404 and **the view is not moved**; if there is one, it zooms on it;
-- `drone_chat` stops a plan at the first failing step, so a separate `find` step in front of the zoom would give the
+- `ducale` stops a plan at the first failing step, so a separate `find` step in front of the zoom would give the
   same behaviour, plus the answer shown.
 
 ## Roadmap
@@ -85,12 +88,23 @@ step that fails stops the rest. "Find a person and zoom on it" is the reference 
 | phase | content | done when |
 |---|---|---|
 | 0 | this layout, Makefile, thor script, frozen test set | `make test` passes; deploy mapping unchanged (**done**) |
-| 1 | tool registry and event stream; `drone_chat` becomes the `ducale` core library | all tests still green, behaviour unchanged |
+| 1 | tool registry and event stream; `drone_chat` becomes the `ducale` core library | all tests still green, behaviour unchanged (**done**) |
 | 2 | sim profile: PX4 + Gazebo launch, fake camera, scripted missions | a headless takeoff, move, zoom, land mission passes in `make test-sim` |
 | 3 | ducale TUI v0, session log and replay | works on the Jetson and against the simulator |
 | 4 | camera pan and look, VLM question and detect tools, natural-language answers | the whole feature list demonstrated |
 | 5 | retrain on logged phrasings, fix the `arm` and `rtl` gaps, deploy gate on the frozen set | a measured gain on `test_v1` |
 | later | real-Pixhawk bench test with props off (check mavlink-router, key PX4 parameters), endpoint authentication, web view | |
+
+### Phase 1, what was done and how it was checked
+
+`drone_chat` became the `ducale` Python package: a tool registry (16 tools, one definition each), generic engines for the
+language, the safety gate and the executor, an event stream with a plain-text renderer and a JSON-lines log, and the
+model backends. The behaviour did not change: 15 golden transcripts (including 3 end-to-end REPL runs) pass byte for
+byte, and a one-off differential run compared the old hand-written modules with the new ones on 60,000 random inputs per
+section (validator, encoder and decoder with their error messages, safety gate with random states and limits, plan
+text, executor results and vehicle state) with no mismatch. The only intended difference: `ask` and `no` calls no longer
+demand a GPS fix; they never reach the gate. Not yet run on the Jetson: the new package layout needs `scripts/deploy.sh
+chat` once the drone is on.
 
 ## Decisions so far
 

@@ -17,7 +17,7 @@ GET  http://127.0.0.1:8091/llm/health                           ->  {"ok": true,
 ```
 
 The endpoint is bound to 127.0.0.1 (`--llm-host` to change it); it only translates text, nothing it returns is
-executed by the server. `drone_chat` (`docs/drone-chat.md`) is its client. A lock serialises GPU use, so an LLM
+executed by the server. `ducale` (`docs/ducale.md`) is its client. A lock serialises GPU use, so an LLM
 request waits while a VLM request is running and the other way round.
 
 ## Why one process, and why int8
@@ -141,7 +141,7 @@ On the Jetson, from the laptop, with the service installed:
 - The old socket commands (`encode`, `query`, `detect`, `points`) are re-implemented for compatibility, together with
   OpenCV overlay drawing. `docs/vision-api.md` says nothing uses them; they could be removed.
 - One GPU lock, no queue priorities: a typed command can wait several seconds behind a zoom.
-- Only the Qwen answer is returned; validating and executing it is `drone_chat`'s job, not the server's.
+- Only the Qwen answer is returned; validating and executing it is `ducale`'s job, not the server's.
 - A first memory test that loaded the full fp16 model next to the desktop made the board unresponsive and it
   rebooted. Do not load a second copy of a model on this board without a memory watchdog (`--watchdog-mb`) and a
   log you can read after an SSH drop.

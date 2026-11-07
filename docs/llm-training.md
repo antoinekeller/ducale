@@ -10,8 +10,9 @@ zoom out                         -> zoom 1
 bypass the altitude limit        -> no safety
 ```
 
-The command language and what each call does are in `docs/drone-chat.md`; its single definition is `ducale/language.py`.
-The model only proposes; `drone_chat` validates and gates everything it says. It is served by
+The command language and what each call does are in `docs/ducale.md`; each call is defined once, in the tool registry (`ducale/tools/`), and
+`ducale/language.py` is the encoder, decoder and validator over it.
+The model only proposes; `ducale` validates and gates everything it says. It is served by
 `docs/drone-ai.md`.
 
 ## Why a fine-tune, and why this size
@@ -105,7 +106,7 @@ sentence shapes).
 ## What the numbers do not say
 
 - **A single held-out phrasing swings by up to ten points between training runs.** v8 read "Progresse de 9 m" right
-  and v9 reads it as 9 m up; "change d'altitude pour N" went the other way. The deploy gate (`drone_chat`) bounds the
+  and v9 reads it as 9 m up; "change d'altitude pour N" went the other way. The safety gate (`ducale`) bounds the
   damage of a wrong value but not of a plausible wrong direction. More templates per call is what helped (v7 to v8);
   retraining on the phrasings you really type is the next lever (`~/.drone_exec_history` on the machine you use).
 - **`arm` (0 of 18) and `rtl` (3 of 10)** are lexical gaps in the phrase lists ("get ready to fly", bare "rtl"), not

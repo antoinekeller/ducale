@@ -1,13 +1,16 @@
 # Common tasks, run from the repo root.
 PY ?= python3
 
-.PHONY: help test deploy-diff deploy thor-sync thor-train thor-eval thor-pull
+.PHONY: help test docs deploy-diff deploy thor-sync thor-train thor-eval thor-pull
 
 help:
 	@grep -E '^[a-z-]+:.*##' Makefile | sed 's/:.*## /\t/'
 
 test: ## offline tests: no hardware, no GPU (some skip without torch)
 	$(PY) -m unittest discover -s tests
+
+docs: ## regenerate the parts of the docs that come from the code (the command table)
+	$(PY) scripts/gen_docs.py
 
 deploy-diff: ## what differs between this repo and the Jetson (changes nothing)
 	scripts/deploy.sh -d

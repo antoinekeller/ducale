@@ -3,6 +3,7 @@ tool cannot be added half-way. The checks are generic: they hold for every regis
 import inspect
 import os
 import random
+import re
 import sys
 import unittest
 
@@ -108,6 +109,11 @@ class Registry(unittest.TestCase):
         self.assertEqual(parse("fly 3"), (None, "model output is malformed (unknown verb 'fly')"))
         self.assertEqual(parse('{"calls": ['), (None, parse('{"calls": [')[1]))
         self.assertTrue(parse('{"calls":[{"fn":"zoom","args":{"level":"x"}}]}')[1].startswith("model output fails the schema"))
+
+    def test_the_docs_table_is_up_to_date(self):
+        text = open(os.path.join(ROOT, "docs", "ducale.md"), encoding="utf-8").read()
+        block = re.search(r"<!-- tools:begin -->\n(.*?)\n<!-- tools:end -->", text, re.S).group(1)
+        self.assertEqual(block, markdown_table(), "docs/ducale.md is out of date: run `make docs`")
 
     def test_the_docs_table_lists_every_tool(self):
         table = markdown_table()

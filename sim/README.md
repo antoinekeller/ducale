@@ -8,7 +8,7 @@ known from the work so far:
   `ducale --connect`.
 - **Before connecting, make sure nothing else listens on UDP 14540.** An early test attached to a different
   running sim drone this way and sent it commands.
-- The simulated vehicle has no camera API and no VLM, so `drone_chat --no-drone` or `--dry-run` cover the camera
+- The simulated vehicle has no camera API and no VLM, so `ducale --no-drone` or `--dry-run` cover the camera
   side today.
 
 Planned content:

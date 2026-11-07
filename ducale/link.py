@@ -239,7 +239,7 @@ class MavLink:
 # ----------------------------------------------------------------------- dry-run link
 class NoLink:
     """Stand-in when no vehicle is connected: camera commands still work, anything that needs the drone is
-    refused up front by drone_chat. Every vehicle method raises, so nothing can silently 'succeed'."""
+    refused up front by the agent. Every vehicle method raises, so nothing can silently 'succeed'."""
     connected = False
 
     def state(self):
