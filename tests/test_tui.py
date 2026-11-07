@@ -364,7 +364,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             gate.set()
             await pilot.pause(0.6)
             self.assertFalse(app.loading)
-            self.assertIn("model ready", " | ".join(str(w.render()) for w in app.query(".note")))
+            self.assertIn("loaded in", " | ".join(str(w.render()) for w in app.query(".note")))
             await submit(app, pilot, "take off")
             self.assertTrue(link.s.airborne)
 
@@ -378,7 +378,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
                 await pilot.pause(0.1)
                 if not app.loading:
                     break
-            self.assertIn("did not load: no GPU memory", " | ".join(str(w.render()) for w in app.query(".note")))
+            self.assertIn("did not load  no GPU memory", " | ".join(str(w.render()) for w in app.query(".note")))
             self.assertTrue(app.is_running)
 
     async def test_help_and_quit(self):

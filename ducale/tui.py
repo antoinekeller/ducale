@@ -215,8 +215,14 @@ class DucaleApp(App):
             self.set_interval(self.retry.get("every", 3.0), self._reconnect)
             self.set_timer(self.retry.get("first", 3.0), self._reconnect)       # the first look right away, not after one period
         if self.load_model is not None:
+            self._load_began = time.monotonic()
+            self._model_line = self._event("wait", self._model_name(), "loading…")
             self.run_worker(self._load, thread=True, group="model")
         self._poll()
+
+    def _model_name(self):
+        model = self.who[0]
+        return model(self.agent.model) if callable(model) else (model or "model")
 
     def _load(self):
         """Worker thread: the model loads after the window is up (Qwen takes a few seconds, torch is slow to import)."""
@@ -238,7 +244,14 @@ class DucaleApp(App):
         if getattr(model, "close", None):
             import atexit
             atexit.register(model.close)
-        self._note(f"✗ the model did not load: {error}. Type JSON by hand, or restart." if error else "model ready")
+        name = self._model_name()
+        took = f"{time.monotonic() - self._load_began:.1f} s"
+        if error:
+            self._model_line.update(self._status_line("fail", "model did not load", f"{error}  ·  type JSON by hand, or restart"))
+        else:
+            self._model_line.update(self._status_line("ok", f"{name}", f"loaded in {took}"))
+        if self.log_file:
+            self.log_file.write(ev.Notice(f"model did not load: {error}" if error else f"model loaded: {name} in {took}"))
         self._update("#top", self._top_text())
         self._merge_status({})
 
@@ -459,16 +472,16 @@ class DucaleApp(App):
                 self.agent.attach(NoLink(), self.camera)
                 old.close()
                 self.info["state"] = None
-                self._note(f"the drone went quiet (no message for {LOST_AFTER:g} s): flight commands are refused until it is back")
+                self._event("warn", "drone went quiet", f"no message for {LOST_AFTER:g} s  ·  flight commands are refused until it is back")
             if "link" in got:
                 old = self.link
                 self.agent.attach(got["link"], self.camera)
                 old.close()
                 self.info["state"] = None
-                self._note(f"drone connected: PX4 on {got['link'].conn}")
+                self._event("ok", "drone connected", f"PX4  ·  {got['link'].conn}")
             if "camera" in got:
                 self.agent.attach(self.link, got["camera"])
-                self._note(f"camera connected: {got['camera'].url}")
+                self._event("ok", "camera connected", got["camera"].url)
         finally:
             self.io_lock.release()
         self._update("#top", self._top_text())
@@ -479,6 +492,21 @@ class DucaleApp(App):
         self._append(Static(text, classes="note"))
         if self.log_file:
             self.log_file.write(ev.Notice(text))
+
+    # A "● label  detail" line: a coloured dot, a bold label, a dim detail (green = ok, yellow = in progress or lost, red = failed).
+    DOT = {"ok": ("●", "green"), "wait": ("◌", "yellow"), "warn": ("▲", "yellow"), "fail": ("✗", "bold red")}
+
+    def _status_line(self, state, label, detail=""):
+        dot, colour = self.DOT[state]
+        return Text.assemble((f"{dot} ", colour), (label, "bold"), (f"  {detail}" if detail else "", "dim"))
+
+    def _event(self, state, label, detail=""):
+        """Add a status line to the transcript and the session log; returns the widget so that it can be updated in place."""
+        widget = Static(self._status_line(state, label, detail), classes="note")
+        self._append(widget)
+        if self.log_file:
+            self.log_file.write(ev.Notice(f"{label} {detail}".strip()))
+        return widget
 
     # -- status bar
     def _progress(self, state):
