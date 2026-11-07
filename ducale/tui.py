@@ -25,7 +25,10 @@ HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom sur
         "Esc or Ctrl-C: hold now      up/down: history      /quit or Ctrl-D on an empty line: leave")
 LOST_AFTER = 5.0          # seconds of silence from the autopilot before the drone is given up
 GPS_FIX = {0: "no fix", 1: "no fix", 2: "2D", 3: "3D", 4: "3D DGPS", 5: "RTK float", 6: "RTK fixed"}
-LOGO = ("▐▛███▛▌", "▜█████▛", "  ▘▘ ▝▝")
+LOGO = ("▀▓▀      ▀█▀ ",              # a drone seen from the front, 13 wide: rotors, body, eyes, feet
+        " ▀▀██████▀▀  ",
+        "   █▌██▌█    ",
+        "   ▀▀▀▀▀▀    ")
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 ICON = {"pending": ("○", "dim"), "running": ("▸", "bold yellow"), "done": ("✓", "green"), "failed": ("✗", "bold red")}
 
@@ -157,7 +160,7 @@ class TurnView(Static):
 class DucaleApp(App):
     CSS = """
     Screen { layout: vertical; }
-    #top { height: 4; padding: 1 1 0 1; }
+    #top { height: 5; padding: 1 1 0 1; }
     #log { height: 1fr; padding: 0 1; }
     TurnView { margin-bottom: 1; }
     #hint { margin-bottom: 1; color: $text-muted; }
@@ -262,13 +265,13 @@ class DucaleApp(App):
         logo = LOGO
         lines = [Text.assemble(("ducale", "bold"), f"  ·  {user}" if user else ""),
                  Text(model, style="dim") if model else Text(""),
-                 Text(connect.describe_connections(self.link, self.camera, self.dry_run), style="dim")]
+                 Text(connect.describe_connections(self.link, self.camera, self.dry_run), style="dim"), Text("")]
         out = Text()
         for i, (mark, line) in enumerate(zip(logo, lines)):
-            out.append(mark, style="bold cyan")
+            out.append(mark, style="yellow" if i == 0 else "cyan")      # rotors yellow, the rest cyan
             out.append("  ")
             out.append_text(line)
-            if i < 2:
+            if i < len(logo) - 1:
                 out.append("\n")
         return out
 
