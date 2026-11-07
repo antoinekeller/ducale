@@ -340,6 +340,47 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("Run this plan?", app.transcript())
             self.assertIn("zoom", app.transcript())
 
+    async def test_the_window_opens_before_the_model_is_loaded(self):
+        import threading
+        gate = threading.Event()
+
+        def slow_load():
+            gate.wait(10)
+            return Model()
+        link = DryRunLink()
+        agent = Agent(None, link, Executor(link, DryRunCamera()), Limits())
+        app = DucaleApp(agent, None, None, dry_run=True, who=(lambda m: "Qwen" if m is None else "Qwen ready", "me"), load_model=slow_load)
+        async with app.run_test(size=(110, 40)) as pilot:
+            await pilot.pause(0.3)
+            self.assertTrue(app.loading)
+            self.assertIn("loading model", str(app.query_one("#status", Static).render()))
+            self.assertIn("(loading", str(app.query_one("#top", Static).render()))
+            app.query_one(Input).value = "take off"
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            self.assertIn("still loading", " | ".join(str(w.render()) for w in app.query(".note")))
+            self.assertFalse(app.busy)
+            self.assertEqual(link.sent, [])
+            gate.set()
+            await pilot.pause(0.6)
+            self.assertFalse(app.loading)
+            self.assertIn("model ready", " | ".join(str(w.render()) for w in app.query(".note")))
+            await submit(app, pilot, "take off")
+            self.assertTrue(link.s.airborne)
+
+    async def test_a_model_that_fails_to_load_says_so_and_keeps_the_window(self):
+        def boom():
+            raise RuntimeError("no GPU memory")
+        link = DryRunLink()
+        app = DucaleApp(Agent(None, link, Executor(link, None), Limits()), None, None, dry_run=True, load_model=boom)
+        async with app.run_test(size=(110, 40)) as pilot:
+            for _ in range(100):                                 # importing transformers takes a moment the first time
+                await pilot.pause(0.1)
+                if not app.loading:
+                    break
+            self.assertIn("did not load: no GPU memory", " | ".join(str(w.render()) for w in app.query(".note")))
+            self.assertTrue(app.is_running)
+
     async def test_help_and_quit(self):
         app, _ = make_app()
         async with app.run_test(size=(110, 40)) as pilot:

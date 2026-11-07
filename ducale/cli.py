@@ -130,12 +130,15 @@ def main():
         except Exception as e:
             failed[name] = e
 
+    use_tui = tui_wanted(a.plain)
     jobs = []
-    if look_for_drone:
+    # With the terminal UI nothing is waited for here: the window opens at once, and the model is loaded and the drone and
+    # camera are looked for inside it (the plain prompt has no window to show that in, so it waits).
+    if not use_tui and look_for_drone:
         jobs.append(("drone", lambda: find_drone(drone_candidates, a.connect_timeout)))
-    if look_for_camera:
+    if not use_tui and look_for_camera:
         jobs.append(("camera", lambda: find_camera(DEFAULT_CAMERAS, min(a.connect_timeout, 1.5))))
-    if a.llm != "none":
+    if not use_tui and a.llm != "none":
         if a.llm == "local":
             print(f"  loading the model from {a.model} ...", flush=True)
         jobs.append(("model", lambda: make_model(a.llm, a.model)))
@@ -163,11 +166,12 @@ def main():
     old = os.path.expanduser("~/.drone_exec_history")           # the name before ducale: keep the user's history
     if not os.path.exists(hist) and os.path.exists(old):
         shutil.copyfile(old, hist)
-    if tui_wanted(a.plain):
+    if use_tui:
         from .tui import run_tui
         retry = {"drone": drone_candidates if look_for_drone else None, "camera": DEFAULT_CAMERAS if look_for_camera else None,
-                 "seconds": a.connect_timeout, "every": 3.0}
-        run_tui(agent, log, hist, a.dry_run, retry, (model_label(a.llm, a.model, model), whoami()))
+                 "seconds": a.connect_timeout, "every": 3.0, "first": 0.05}
+        load = None if a.llm == "none" else (lambda: make_model(a.llm, a.model))
+        run_tui(agent, log, hist, a.dry_run, retry, (lambda m: model_label(a.llm, a.model, m), whoami()), load)
         return
     print(f"ready ({describe_connections(agent.link, agent.ex.camera, a.dry_run)})")
     try:

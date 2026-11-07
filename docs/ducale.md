@@ -53,6 +53,8 @@ once, on the Jetson:
 rm -f ~/.local/bin/drone_chat ~/drone-ai/drone_chat ~/drone-ai/{drone_chat,drone_exec,drone_link,drone_safety,drone_camera,schema}.py
 ```
 
+In the terminal UI the window opens at once (about 0.3 s): the model loads in the background (a few seconds for the local Qwen: importing torch, then the weights), and a prompt typed before it is ready is told to wait. The plain prompt waits for everything before it starts.
+
 A bare `ducale` looks for the PX4 (`--connect`, else `$DRONE_MAVLINK`, else UDP 14540) and for the camera API (`--camera`, else
 `$DRONE_CAMERA_URL`, else localhost, the Jetson over USB and its hotspot), in parallel while the model loads. A PX4 heartbeat is
 awaited for 2 s (`--connect-timeout`). Whatever is missing is shown in the header and looked for again every 3 s in the terminal UI,

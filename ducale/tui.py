@@ -172,12 +172,13 @@ class DucaleApp(App):
                 Binding("y", "answer(True)", "yes", show=False), Binding("enter", "answer(True)", "yes", show=False),
                 Binding("n", "answer(False)", "no", show=False)]
 
-    def __init__(self, agent, log=None, history_path=None, dry_run=False, retry=None, who=None):
-        """who: (model label, user name) for the header; retry: what to keep looking for while it is missing, {"drone": [addresses], "camera": [urls], "seconds": s,
+    def __init__(self, agent, log=None, history_path=None, dry_run=False, retry=None, who=None, load_model=None):
+        """load_model: () -> model, run in the background after the window is up; who: (model label or a function of the model, user name) for the header; retry: what to keep looking for while it is missing, {"drone": [addresses], "camera": [urls], "seconds": s,
         "every": s}; a missing key or None means "do not look"."""
         super().__init__()
         self.agent, self.executor, self.log_file = agent, agent.ex, log
         self.who = who or ("", "")
+        self.load_model, self.loading = load_model, load_model is not None
         self.history_path, self.dry_run, self.retry = history_path, dry_run, retry or {}
         self.busy, self.info, self.io_lock, self._last_progress, self._polls = False, {}, threading.Lock(), 0.0, 0
         self._reconnecting, self._pending, self._said = False, {}, set()
@@ -214,10 +215,39 @@ class DucaleApp(App):
         self.set_interval(1.0, self._poll)
         if self.retry.get("drone") or self.retry.get("camera"):
             self.set_interval(self.retry.get("every", 3.0), self._reconnect)
+            self.set_timer(self.retry.get("first", 3.0), self._reconnect)       # the first look right away, not after one period
+        if self.load_model is not None:
+            self.run_worker(self._load, thread=True, group="model")
         self._poll()
+
+    def _load(self):
+        """Worker thread: the model loads after the window is up (Qwen takes a few seconds, torch is slow to import)."""
+        model, error = None, None
+        try:
+            try:
+                from transformers.utils import logging as hf_logging
+                hf_logging.disable_progress_bar()          # a progress bar would be drawn over the window
+            except ImportError:
+                pass
+            model = self.load_model()
+        except Exception as e:
+            error = str(e)
+        self.call_from_thread(self._loaded, model, error)
+
+    def _loaded(self, model, error):
+        self.loading = False
+        self.agent.model = model
+        if getattr(model, "close", None):
+            import atexit
+            atexit.register(model.close)
+        self._note(f"✗ the model did not load: {error}. Type JSON by hand, or restart." if error else "model ready")
+        self._update("#top", self._top_text())
+        self._merge_status({})
 
     def _top_text(self):
         model, user = self.who
+        if callable(model):
+            model = model(self.agent.model) + (" (loading…)" if self.loading else "")
         logo = LOGO
         lines = [Text.assemble(("ducale", "bold"), f"  ·  {user}" if user else ""),
                  Text(model, style="dim") if model else Text(""),
@@ -273,6 +303,9 @@ class DucaleApp(App):
             return
         if line in ("/quit", "quit", "exit"):
             self.exit()
+            return
+        if self.loading and not line.startswith("{"):
+            self._append(Static("the model is still loading: try again in a moment (or type JSON)", classes="note"))
             return
         self._remember(line)
         if line == "/help":
@@ -502,6 +535,8 @@ class DucaleApp(App):
             parts += [f"battery {st.battery_pct}%{volts}" if st.battery_pct >= 0 else "battery ?",
                       f"GPS {GPS_FIX.get(st.gps_fix, st.gps_fix)}, {st.sats} sats", f"alt {st.rel_alt:.1f} m",
                       f"hdg {st.heading:.0f}°", ("ARMED " if st.armed else "") + st.mode]
+        if self.loading:
+            parts.append("loading model…")
         if self.camera is None:
             parts.append("no camera (looking)" if self.retry.get("camera") else "no camera")
         else:
@@ -510,5 +545,5 @@ class DucaleApp(App):
         return " │ ".join(parts)
 
 
-def run_tui(agent, log=None, history_path=None, dry_run=False, retry=None, who=None):
-    DucaleApp(agent, log, history_path, dry_run, retry, who).run()
+def run_tui(agent, log=None, history_path=None, dry_run=False, retry=None, who=None, load_model=None):
+    DucaleApp(agent, log, history_path, dry_run, retry, who, load_model).run()
