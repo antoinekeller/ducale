@@ -66,7 +66,7 @@ class State:
 class MavLink:
     """pymavlink connection to PX4. PX4 SITL sends to the onboard API on UDP 14540."""
 
-    def __init__(self, conn="udpin:0.0.0.0:14540", timeout=20):
+    def __init__(self, conn="udpin:0.0.0.0:14540", timeout=3):
         from pymavlink import mavutil
         self.m = mavutil.mavlink_connection(conn, source_system=255, source_component=190)
         self.msgs, self.acks = {}, {}
@@ -74,6 +74,7 @@ class MavLink:
         self.params = {}
         self.takeoff_alt = 2.5
         self._home_req = 0.0
+        self.conn, self.last_rx, self._closed = conn, time.time(), False
         deadline = time.time() + timeout
         hb = None
         while time.time() < deadline and hb is None:
@@ -101,10 +102,21 @@ class MavLink:
             self.takeoff_alt = float(alt)
 
     def _heartbeat(self):
-        while True:
+        while not self._closed:
             with self._lock:
                 self.m.mav.heartbeat_send(6, 8, 0, 0, 4)  # MAV_TYPE_GCS, MAV_AUTOPILOT_INVALID
             time.sleep(1.0)
+
+    def age(self):
+        """Seconds since the autopilot last sent anything: how long it has been silent."""
+        return time.time() - self.last_rx
+
+    def close(self):
+        self._closed = True
+        try:
+            self.m.close()
+        except Exception:
+            pass
 
     # -- message plumbing
     def _recv(self, timeout):
@@ -113,6 +125,7 @@ class MavLink:
             return msg
         t = msg.get_type()
         self.msgs[t] = msg
+        self.last_rx = time.time()
         if t == "COMMAND_ACK":
             self.acks[msg.command] = msg.result
         elif t == "STATUSTEXT":
@@ -241,9 +254,13 @@ class NoLink:
     """Stand-in when no vehicle is connected: camera commands still work, anything that needs the drone is
     refused up front by the agent. Every vehicle method raises, so nothing can silently 'succeed'."""
     connected = False
+    conn = None
 
     def state(self):
         return State()
+
+    def close(self):
+        pass
 
     def hold(self):
         pass  # Ctrl-C handler: nothing to hold
@@ -259,6 +276,14 @@ class NoLink:
 
 class DryRunLink:
     """Prints the MAVLink messages that would be sent and teleports a fake vehicle. No hardware needed."""
+
+    conn = "dry-run"
+
+    def age(self):
+        return 0.0
+
+    def close(self):
+        pass
 
     def __init__(self, state=None, echo=True):
         lat, lon = 47.397742, 8.545594

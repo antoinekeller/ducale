@@ -36,6 +36,19 @@ class Cli(unittest.TestCase):
             self.assertEqual(r.returncode, 2, args)
             self.assertIn("--no-camera", r.stderr)
 
+    def test_bare_ducale_with_no_simulator_starts_quickly_and_says_what_is_missing(self):
+        import time
+        try:
+            import pymavlink  # noqa: F401
+        except ImportError:
+            self.skipTest("pymavlink is not installed")
+        t = time.time()
+        r = run(["--no-camera", "--connect", "udpin:0.0.0.0:14599", "--connect-timeout", "1", "--llm", "none"], stdin="/state\n/quit\n")
+        self.assertLess(time.time() - t, 8)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("drone: none", r.stdout)
+        self.assertIn("no drone connected", r.stdout)
+
     def test_the_banner_says_when_there_is_no_camera(self):
         self.assertIn("ready (dry-run, no camera);", run(["--dry-run", "--no-camera", "--llm", "none"]).stdout)
         self.assertIn("ready (dry-run);", run(["--dry-run", "--llm", "none"]).stdout)

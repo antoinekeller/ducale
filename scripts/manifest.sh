@@ -39,6 +39,7 @@ MANIFEST=(
   "ducale|ducale/agent.py|/home/nano/drone-ai/ducale/agent.py|664|nano"
   "ducale|ducale/events.py|/home/nano/drone-ai/ducale/events.py|664|nano"
   "ducale|ducale/backends.py|/home/nano/drone-ai/ducale/backends.py|664|nano"
+  "ducale|ducale/connect.py|/home/nano/drone-ai/ducale/connect.py|664|nano"
   "ducale|ducale/tui.py|/home/nano/drone-ai/ducale/tui.py|664|nano"
   "ducale|ducale/registry.py|/home/nano/drone-ai/ducale/registry.py|664|nano"
   "ducale|ducale/compact.py|/home/nano/drone-ai/ducale/compact.py|664|nano"

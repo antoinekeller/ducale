@@ -26,11 +26,11 @@ agent.py yields an event for every step; cli.py renders them, --log writes them,
 
 ```
 ssh nano-usb
-ducale                           # the terminal UI; ~/drone-ai/bin/ducale, linked into ~/.local/bin
+ducale                           # finds the drone and camera by itself; the terminal UI; ~/drone-ai/bin/ducale, linked into ~/.local/bin
 ducale --plain                   # the line-by-line prompt instead (also used when input is piped)
-ducale --no-drone                # camera commands only, no flight controller needed
+ducale --no-drone                # do not look for a drone (camera commands only)
 ducale --dry-run                 # simulated vehicle and camera: prints the MAVLink and curl it would send
-ducale --no-camera              # flight and telemetry only (PX4 SITL on a laptop, no VLM): a camera call is refused
+ducale --no-camera               # do not look for a camera: a plan with a camera call is refused
 ducale --log session.jsonl       # also write every event as one JSON line (see "Events and the session log")
 ```
 
@@ -53,7 +53,11 @@ once, on the Jetson:
 rm -f ~/.local/bin/drone_chat ~/drone-ai/drone_chat ~/drone-ai/{drone_chat,drone_exec,drone_link,drone_safety,drone_camera,schema}.py
 ```
 
-If no PX4 heartbeat arrives within 20 s it carries on in camera-only mode instead of failing.
+A bare `ducale` looks for the PX4 (`--connect`, else `$DRONE_MAVLINK`, else UDP 14540) and for the camera API (`--camera`, else
+`$DRONE_CAMERA_URL`, else localhost, the Jetson over USB and its hotspot), in parallel while the model loads. A PX4 heartbeat is
+awaited for 2 s (`--connect-timeout`). Whatever is missing is shown in the header and looked for again every 3 s in the terminal UI,
+so the simulator or the Jetson can be started after ducale; a drone silent for 5 s is given up and flight commands are refused
+until it is back. Nothing is ever sent to what is found except the connection setup. The flags only override this.
 
 In the prompt: `/state` (telemetry), `/hold` (hold position), `/quit`. **Ctrl-C** during a flight step stops waiting and
 puts the vehicle in hold. Up/down arrows recall earlier commands (`~/.ducale_history`).

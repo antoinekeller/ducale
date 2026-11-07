@@ -23,10 +23,12 @@ Start the simulator in its own terminal as you do today (for example `PX4_GZ_WOR
 `PX4-Autopilot`), wait until it has a GPS fix, then:
 
 ```
-ducale --no-camera
+ducale
 ```
 
-`--no-camera` refuses any plan with a camera call before anything moves, so a "zoom" cannot half-run. The model runs on
+It listens for a PX4 heartbeat on UDP 14540 for about 2 s, finds no camera API, and says so in the header; start the
+simulator before or after, ducale notices within a few seconds. With no camera, a plan with a camera call is refused before
+anything moves, so a "zoom" cannot half-run (`--no-camera` just stops it looking for one). The model runs on
 the laptop GPU (`--llm local`, the default: 50 to 300 ms a command) from `models/runs/qwen05_v9/merged`, or from `$DRONE_MODEL`;
 `--llm none` types JSON by hand instead.
 
@@ -39,11 +41,10 @@ Connect the Jetson (USB gives `192.168.55.1`), power it, and wait for the VLM to
 API answers `503 vlm_loading` until then). From the laptop:
 
 ```
-export DRONE_CAMERA_URL=http://192.168.55.1:8080
-ducale --no-drone
+ducale
 ```
 
-or on the Jetson itself, with the Qwen that runs there: `ssh nano-usb`, then `ducale --no-drone`. Try "zoom x2", "zoom out",
+or on the Jetson itself, with the Qwen that runs there: `ssh nano-usb`, then `ducale`. With no drone connected only the camera commands run (`--no-drone` skips looking for one). Try "zoom x2", "zoom out",
 "zoom sur les fleurs", "find a person and zoom on it" (`zoomon the person`): when nothing is found the camera view is not
 moved, and the step ends with `FAILED: HTTP 404 ... no 'person' found`.
 

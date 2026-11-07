@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run ducale: `ducale` (a symlink to this file in ~/.local/bin on the laptop; ~/drone-ai/bin/ducale on the Jetson).
-# Extra flags are passed through, e.g. --no-drone, --dry-run, --no-camera, --plain.
+# It needs no flags: it finds the drone and camera itself. Flags are passed through to override, e.g. --dry-run, --plain.
 # On the Jetson it defaults to:
 #   LLM    -> http://127.0.0.1:8091   (Qwen inside the combined vlm-server service)
 #   camera -> http://127.0.0.1:8080   (video-rtsp, the default of ducale)

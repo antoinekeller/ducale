@@ -45,6 +45,18 @@ class Camera:
                 if "127.0.0.1" in self.base or "localhost" in self.base else ""
             raise CameraError(f"camera API unreachable at {self.base} ({getattr(e, 'reason', e)}){hint}") from None
 
+    @property
+    def url(self):
+        return self.base
+
+    def reachable(self, timeout=1.0):
+        """True if the camera API answers at all (an error reply still means it is there)."""
+        try:
+            self._request("/view", None, timeout)
+            return True
+        except CameraError as e:
+            return not str(e).startswith("camera API unreachable")
+
     def view(self):
         return self._request("/view")
 

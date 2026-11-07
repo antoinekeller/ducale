@@ -22,15 +22,16 @@ import os
 import readline
 import shutil
 import sys
+import threading
 
 from .agent import Agent
 from .backends import default_model_path, make_model
 from .camera import Camera, DryRunCamera
+from .connect import DEFAULT_CAMERAS, DEFAULT_MAVLINK, describe_connections, find_camera, find_drone
 from .events import (EventLog, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan,
                      Problem, Prompt, StepFailed, StepFinished, StepStarted, Unsafe)
-from .errors import LinkError
 from .executor import Executor
-from .link import DryRunLink, MavLink, NoLink
+from .link import DryRunLink, NoLink
 from .safety import Limits
 
 
@@ -81,23 +82,25 @@ def tui_wanted(plain):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="Type ducale: it finds the drone and the camera by itself (the options below only "
+                                             "override that).")
     g = ap.add_mutually_exclusive_group()
-    g.add_argument("--connect", default=os.environ.get("DRONE_MAVLINK", "udpin:0.0.0.0:14540"),
-                   help="pymavlink connection string (default $DRONE_MAVLINK, else PX4 SITL udpin:0.0.0.0:14540; "
-                        "on the Jetson the launcher sets tcp:127.0.0.1:5760 = mavlink-router -> the real Pixhawk)")
-    g.add_argument("--dry-run", action="store_true", help="simulate; print MAVLink instead of sending")
-    g.add_argument("--no-drone", action="store_true", help="camera commands only; do not wait for a PX4 heartbeat")
+    g.add_argument("--connect", default=None,
+                   help="pymavlink address of the PX4 (default: look for one on $DRONE_MAVLINK, else on UDP 14540 = PX4 SITL; "
+                        "the Jetson's launcher sets tcp:127.0.0.1:5760 = mavlink-router -> the real Pixhawk)")
+    g.add_argument("--dry-run", action="store_true", help="simulate the drone and the camera; print MAVLink instead of sending")
+    g.add_argument("--no-drone", action="store_true", help="do not look for a drone (camera commands only)")
     ap.add_argument("--llm", default=os.environ.get("DRONE_LLM", "local"), help="'local' (this machine), an ssh host such as thor, an http URL of drone_ai_server.py on the Jetson "
                                                        "(http://127.0.0.1:8091), or 'none'")
     ap.add_argument("--model", default=default_model_path(),
                     help="merged Qwen folder for --llm local (default $DRONE_MODEL, else models/runs/qwen05_v9/merged in the repo); "
                          "on the ssh host for an ssh --llm")
     ap.add_argument("--camera", default=os.environ.get("DRONE_CAMERA_URL"),
-                    help="camera API URL (default $DRONE_CAMERA_URL, else http://127.0.0.1:8080 = the Jetson itself; with --dry-run "
-                         "only the curl commands are printed unless you pass a URL, e.g. http://192.168.55.1:8080)")
-    ap.add_argument("--no-camera", action="store_true",
-                    help="flight and telemetry only (e.g. PX4 SITL on a laptop, no VLM): a plan with a camera call is refused")
+                    help="camera API URL, used as given (default $DRONE_CAMERA_URL, else look for it on this machine, over USB "
+                         "(192.168.55.1) and over the Jetson's hotspot)")
+    ap.add_argument("--connect-timeout", type=float, default=2.0, metavar="SEC",
+                    help="how long to listen for a PX4 heartbeat (default 2; a running PX4 sends one a second)")
+    ap.add_argument("--no-camera", action="store_true", help="do not look for a camera: a plan with a camera call is refused")
     ap.add_argument("--plain", action="store_true", help="the line-by-line prompt instead of the terminal UI "
                                                          "(also used automatically when input is not a terminal)")
     ap.add_argument("--log", default=None, help="append every event of the session to this file, one JSON object per line")
@@ -111,39 +114,62 @@ def main():
         ap.error("--no-camera and --no-drone together leave nothing to control")
     lim = Limits(max_move_m=a.max_move, geofence_m=a.geofence, max_alt_m=a.max_alt)
 
-    if a.dry_run:
-        link = DryRunLink()
-    elif a.no_drone:
-        link = NoLink()
-    else:
+    # What to look for. Explicit flags are used as given; otherwise ducale looks, quickly and in parallel, and the UI keeps
+    # looking for whatever is still missing (so the simulator or the Jetson can be started after ducale).
+    drone_candidates = [a.connect] if a.connect else [os.environ["DRONE_MAVLINK"]] if os.environ.get("DRONE_MAVLINK") else DEFAULT_MAVLINK
+    look_for_drone = not (a.dry_run or a.no_drone)
+    look_for_camera = not (a.dry_run or a.no_camera or a.camera)
+    link = DryRunLink() if a.dry_run else NoLink()
+    camera = None if a.no_camera else Camera(a.camera) if a.camera else DryRunCamera() if a.dry_run else None
+
+    found, failed = {}, {}
+
+    def look_for(name, fn):
         try:
-            link = MavLink(a.connect)
-        except LinkError as e:
-            print(f"  {e}\n  continuing without a drone: camera commands only (--no-drone skips this wait)")
-            link = NoLink()
-    camera = None if a.no_camera else Camera(a.camera) if a.camera else DryRunCamera() if a.dry_run else Camera()
-    if a.llm == "local":
-        print(f"  loading the model from {a.model} ...", flush=True)
-    try:
-        model = make_model(a.llm, a.model)
-    except (RuntimeError, OSError) as e:
-        sys.exit(f"  {e}")
+            found[name] = fn()
+        except Exception as e:
+            failed[name] = e
+
+    jobs = []
+    if look_for_drone:
+        jobs.append(("drone", lambda: find_drone(drone_candidates, a.connect_timeout)))
+    if look_for_camera:
+        jobs.append(("camera", lambda: find_camera(DEFAULT_CAMERAS, min(a.connect_timeout, 1.5))))
+    if a.llm != "none":
+        if a.llm == "local":
+            print(f"  loading the model from {a.model} ...", flush=True)
+        jobs.append(("model", lambda: make_model(a.llm, a.model)))
+    threads = [threading.Thread(target=look_for, args=job, daemon=True) for job in jobs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if "model" in failed:
+        sys.exit(f"  {failed['model']}")
+    model = found.get("model")
+    if "drone" in found and found["drone"][0] is not None:
+        link = found["drone"][0]
+    elif "drone" in found:
+        for conn, why in found["drone"][1].items():
+            if "no PX4 heartbeat" not in why:       # the usual "nothing there" is just the banner; the rest is worth saying
+                print(f"  {conn}: {why}")
+    camera = found.get("camera") or camera
     if model:
         atexit.register(model.close)
     agent = Agent(model, link, Executor(link, camera), lim)
     log = EventLog(a.log) if a.log else None
-    mode = "dry-run" if a.dry_run else a.connect if getattr(link, "connected", True) else "no drone, camera only"
-    mode += ", no camera" if a.no_camera else ""
     hist = os.path.expanduser("~/.ducale_history")
     old = os.path.expanduser("~/.drone_exec_history")           # the name before ducale: keep the user's history
     if not os.path.exists(hist) and os.path.exists(old):
         shutil.copyfile(old, hist)
     if tui_wanted(a.plain):
         from .tui import run_tui
-        run_tui(agent, link, camera, agent.ex, mode, f"move {lim.max_move_m:g} m · geofence {lim.geofence_m:g} m · "
-                f"alt {lim.min_alt_m:g}-{lim.max_alt_m:g} m", log, hist)
+        retry = {"drone": drone_candidates if look_for_drone else None, "camera": DEFAULT_CAMERAS if look_for_camera else None,
+                 "seconds": a.connect_timeout, "every": 3.0}
+        run_tui(agent, f"move {lim.max_move_m:g} m · geofence {lim.geofence_m:g} m · alt {lim.min_alt_m:g}-{lim.max_alt_m:g} m",
+                log, hist, a.dry_run, retry)
         return
-    print(f"ready ({mode}); limits: move {lim.max_move_m:g} m, "
+    print(f"ready ({describe_connections(agent.link, agent.ex.camera, a.dry_run)}); limits: move {lim.max_move_m:g} m, "
           f"geofence {lim.geofence_m:g} m, alt {lim.min_alt_m:g}-{lim.max_alt_m:g} m")
     try:
         readline.read_history_file(hist)

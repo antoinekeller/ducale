@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
@@ -52,7 +53,7 @@ def make_app(link=None, camera="dry", history=None, log=None):
     cam = DryRunCamera() if camera == "dry" else camera
     ex = Executor(link, cam)
     agent = Agent(Model(), link, ex, Limits())
-    return DucaleApp(agent, link, cam, ex, "dry-run", "move 50 m", log, history), link
+    return DucaleApp(agent, "move 50 m", log, history, dry_run=True), link
 
 
 async def submit(app, pilot, text):
@@ -241,6 +242,49 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             await pilot.press("ctrl+d")
             await pilot.pause(0.3)
         self.assertFalse(app.is_running)
+
+    def _notes(self, app):
+        return " | ".join(str(w.render()) for w in app.query(".note"))
+
+    def _reconnecting_app(self, link, camera=None):
+        ex = Executor(link, camera)
+        agent = Agent(Model(), link, ex, Limits())
+        retry = {"drone": ["x"], "camera": ["http://x"], "seconds": 0.1, "every": 0.2}
+        return DucaleApp(agent, "move 50 m", None, None, retry=retry), agent
+
+    async def test_a_drone_started_after_ducale_is_found(self):
+        app, agent = self._reconnecting_app(NoLink())
+        fake = DryRunLink()
+        fake.conn = "udpin:test"
+        with mock.patch("ducale.connect.find_drone", return_value=(fake, {})), \
+                mock.patch("ducale.connect.find_camera", return_value=None):
+            async with app.run_test(size=(110, 40)) as pilot:
+                await pilot.pause(1.0)
+                self.assertIs(agent.link, fake)
+                self.assertIn("drone connected", self._notes(app))
+                self.assertIn("udpin:test", str(app.query_one("#top", Static).render()))
+
+    async def test_a_camera_started_after_ducale_is_found(self):
+        app, agent = self._reconnecting_app(DryRunLink())
+        class Found(DryRunCamera):
+            url = "http://found:1"
+        cam = Found()
+        with mock.patch("ducale.connect.find_camera", return_value=cam), mock.patch("ducale.connect.find_drone", return_value=(None, {})):
+            async with app.run_test(size=(110, 40)) as pilot:
+                await pilot.pause(1.0)
+                self.assertIs(agent.ex.camera, cam)
+                self.assertIn("camera connected", self._notes(app))
+
+    async def test_a_drone_that_goes_quiet_is_given_up(self):
+        link = DryRunLink()
+        link.age = lambda: 99
+        app, agent = self._reconnecting_app(link)
+        app.dry_run = False
+        with mock.patch("ducale.connect.find_drone", return_value=(None, {})), mock.patch("ducale.connect.find_camera", return_value=None):
+            async with app.run_test(size=(110, 40)) as pilot:
+                await pilot.pause(1.0)
+                self.assertIsInstance(agent.link, NoLink)
+                self.assertIn("went quiet", self._notes(app))
 
     async def test_help_and_quit(self):
         app, _ = make_app()

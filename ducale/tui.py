@@ -16,10 +16,13 @@ from textual.binding import Binding
 from textual.containers import VerticalScroll
 from textual.widgets import Input, Static
 
+from . import connect
 from . import events as ev
+from .link import NoLink
 
 HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom sur les fleurs\", \"what is my battery?\"\n"
         "Esc or Ctrl-C: hold now      up/down: history      /state: telemetry      /hold: hold      /quit or Ctrl-D on an empty line: leave")
+LOST_AFTER = 5.0          # seconds of silence from the autopilot before the drone is given up
 GPS_FIX = {0: "no fix", 1: "no fix", 2: "2D", 3: "3D", 4: "3D DGPS", 5: "RTK float", 6: "RTK fixed"}
 ICON = {"pending": ("○", "dim"), "running": ("▸", "bold yellow"), "done": ("✓", "green"), "failed": ("✗", "bold red")}
 
@@ -127,21 +130,35 @@ class DucaleApp(App):
     BINDINGS = [Binding("escape", "hold", "hold", priority=True), Binding("ctrl+c", "hold", "hold", priority=True, show=False),
                 Binding("ctrl+d", "leave", "leave", priority=True)]
 
-    def __init__(self, agent, link, camera, executor, mode, limits, log=None, history_path=None):
+    def __init__(self, agent, limits, log=None, history_path=None, dry_run=False, retry=None):
+        """retry: what to keep looking for while it is missing, {"drone": [addresses], "camera": [urls], "seconds": s,
+        "every": s}; a missing key or None means "do not look"."""
         super().__init__()
-        self.agent, self.link, self.camera, self.executor, self.log_file = agent, link, camera, executor, log
-        self.mode, self.limits, self.history_path = mode, limits, history_path
-        self.connected = getattr(link, "connected", True)
+        self.agent, self.executor, self.log_file = agent, agent.ex, log
+        self.limits, self.history_path, self.dry_run, self.retry = limits, history_path, dry_run, retry or {}
         self.busy, self.info, self.io_lock, self._last_progress, self._polls = False, {}, threading.Lock(), 0.0, 0
+        self._reconnecting, self._pending, self._said = False, {}, set()
         self.history = self._load_history()
         self.hist_pos = len(self.history)
-        if hasattr(link, "echo"):
-            link.echo = False                    # the simulated link prints; the screen shows its messages under the step
-        executor.on_progress = self._progress
+        if hasattr(agent.link, "echo"):
+            agent.link.echo = False              # the simulated link prints; the screen shows its messages under the step
+        self.executor.on_progress = self._progress
+
+    @property
+    def link(self):
+        return self.agent.link
+
+    @property
+    def camera(self):
+        return self.executor.camera
+
+    @property
+    def connected(self):
+        return getattr(self.agent.link, "connected", True)
 
     # -- layout
     def compose(self) -> ComposeResult:
-        yield Static(Text.assemble(("ducale", "bold"), f"  ·  {self.mode}  ·  {self.limits}"), id="top")
+        yield Static(self._top_text(), id="top")
         yield VerticalScroll(Static(HELP, id="hint"), id="log")
         yield Input(placeholder="tell the drone what to do", id="prompt")
         yield Static(self._status_text(), id="status")
@@ -149,7 +166,13 @@ class DucaleApp(App):
     def on_mount(self):
         self.query_one("#prompt", Input).focus()
         self.set_interval(1.0, self._poll)
+        if self.retry.get("drone") or self.retry.get("camera"):
+            self.set_interval(self.retry.get("every", 3.0), self._reconnect)
         self._poll()
+
+    def _top_text(self):
+        return Text.assemble(("ducale", "bold"), f"  ·  {connect.describe_connections(self.link, self.camera, self.dry_run)}"
+                             f"  ·  {self.limits}")
 
     # -- the transcript, as plain text (tests, debugging)
     def transcript(self):
@@ -234,6 +257,8 @@ class DucaleApp(App):
         box = self.query_one("#prompt", Input)
         box.disabled = False
         box.focus()
+        if self._pending:
+            self._apply({})
         self._poll()
 
     # -- hold
@@ -259,6 +284,77 @@ class DucaleApp(App):
             box.action_delete_right()
         else:
             self.exit()
+
+    # -- what is connected: looked for in the background, so the simulator or the Jetson can be started after ducale
+    def _reconnect(self):
+        if self.busy or self._reconnecting:
+            return
+        drone, cam = self.retry.get("drone"), self.retry.get("camera")
+        look_drone = bool(drone) and not self.connected
+        lost = bool(drone) and self.connected and not self.dry_run and hasattr(self.link, "age") and self.link.age() > LOST_AFTER
+        look_camera = bool(cam) and self.camera is None
+        if look_drone or lost or look_camera:
+            self._reconnecting = True
+            self.run_worker(functools.partial(self._reconnect_io, look_drone, lost, look_camera), thread=True, group="reconnect")
+
+    def _reconnect_io(self, look_drone, lost, look_camera):
+        got = {}
+        try:
+            if lost:
+                got["lost"] = True
+            if look_drone:
+                link, problems = connect.find_drone(self.retry["drone"], self.retry.get("seconds", 2.0))
+                if link is not None:
+                    got["link"] = link
+                for conn, why in problems.items():
+                    if "no PX4 heartbeat" not in why and (conn, why) not in self._said:
+                        self._said.add((conn, why))
+                        got.setdefault("problems", []).append(f"{conn}: {why}")
+            if look_camera:
+                cam = connect.find_camera(self.retry["camera"], 1.5)
+                if cam is not None:
+                    got["camera"] = cam
+        finally:
+            self.call_from_thread(self._apply, got)
+
+    def _apply(self, got):
+        """UI thread. Swap in what was found, but never while a command is using the link: keep it for later."""
+        self._reconnecting = False
+        got = {**self._pending, **got}
+        if not got:
+            return
+        if not self.io_lock.acquire(blocking=False):
+            self._pending = got
+            return
+        self._pending = {}
+        try:
+            for text in got.get("problems", []):
+                self._note(text)
+            if got.get("lost") and "link" not in got:
+                old = self.link
+                self.agent.attach(NoLink(), self.camera)
+                old.close()
+                self.info["state"] = None
+                self._note(f"the drone went quiet (no message for {LOST_AFTER:g} s): flight commands are refused until it is back")
+            if "link" in got:
+                old = self.link
+                self.agent.attach(got["link"], self.camera)
+                old.close()
+                self.info["state"] = None
+                self._note(f"drone connected: PX4 on {got['link'].conn}")
+            if "camera" in got:
+                self.agent.attach(self.link, got["camera"])
+                self._note(f"camera connected: {got['camera'].url}")
+        finally:
+            self.io_lock.release()
+        self.query_one("#top", Static).update(self._top_text())
+        self._merge_status({})
+        self._poll()
+
+    def _note(self, text):
+        self._append(Static(text, classes="note"))
+        if self.log_file:
+            self.log_file.write(ev.Notice(text))
 
     # -- status bar
     def _progress(self, state):
@@ -297,7 +393,7 @@ class DucaleApp(App):
     def _status_text(self):
         parts, st = [], self.info.get("state")
         if not self.connected:
-            parts.append("no drone")
+            parts.append("no drone (looking)" if self.retry.get("drone") else "no drone")
         elif st is None:
             parts.append("telemetry …")
         else:
@@ -306,12 +402,12 @@ class DucaleApp(App):
                       f"GPS {GPS_FIX.get(st.gps_fix, st.gps_fix)}, {st.sats} sats", f"alt {st.rel_alt:.1f} m",
                       f"hdg {st.heading:.0f}°", ("ARMED " if st.armed else "") + st.mode]
         if self.camera is None:
-            parts.append("no camera")
+            parts.append("no camera (looking)" if self.retry.get("camera") else "no camera")
         else:
             zoom = self.info.get("zoom")
             parts += [f"zoom x{zoom:g}" if zoom else "zoom ?", f"VLM {self.info.get('vlm', '?')}"]
         return " │ ".join(parts)
 
 
-def run_tui(agent, link, camera, executor, mode, limits, log=None, history_path=None):
-    DucaleApp(agent, link, camera, executor, mode, limits, log, history_path).run()
+def run_tui(agent, limits, log=None, history_path=None, dry_run=False, retry=None):
+    DucaleApp(agent, limits, log, history_path, dry_run, retry).run()

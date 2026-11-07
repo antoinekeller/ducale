@@ -21,6 +21,10 @@ class Agent:
     def __init__(self, model, link, executor, limits):
         self.model, self.link, self.ex, self.lim = model, link, executor, limits
 
+    def attach(self, link, camera):
+        """Swap what the agent is connected to (a drone or a camera appeared or went away); never while a command runs."""
+        self.link, self.ex.link, self.ex.camera = link, link, camera
+
     def handle(self, line):
         yield Prompt(line)
         try:
