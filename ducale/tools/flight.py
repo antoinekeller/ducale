@@ -1,0 +1,218 @@
+"""Flight tools: the vehicle moves. Altitudes the user speaks of are metres above home.
+
+Each tool's check() runs on the safety gate's predicted state (see safety.Sim) and returns an error text or None;
+run() gets the Executor (link, camera, speed, wait(), go()) and returns the line shown as the step's result."""
+import math
+
+from ..compact import fmt, need, noargs, num, numbers, optional_number
+from ..geometry import NAN, angle_diff, body_to_ne, ne_between, offset_latlon
+from ..registry import Arg, Compact, Tool, register
+
+M = "m"
+
+
+# -- arm / disarm
+def _arm_check(sim, a, lim):
+    if sim.armed:
+        return "already armed"
+    sim.armed = True
+
+
+def _arm_run(ex):
+    ex.link.arm(True)
+    ex.wait(lambda s: s.armed, 5, "did not arm")
+    return "armed"
+
+
+def _disarm_check(sim, a, lim):
+    if sim.airborne:
+        return "refusing to disarm in flight"
+    sim.armed = False
+
+
+def _disarm_run(ex):
+    ex.link.arm(False)
+    ex.wait(lambda s: not s.armed, 5, "did not disarm")
+    return "disarmed"
+
+
+# -- takeoff / land / rtl / hover
+def _takeoff_check(sim, a, lim):
+    if sim.airborne:
+        return "already flying"
+    alt = sim.takeoff_alt if a["alt_m"] is None else a["alt_m"]
+    if not lim.min_alt_m <= alt <= lim.max_alt_m:
+        return f"takeoff altitude {alt:g} m outside {lim.min_alt_m:g}-{lim.max_alt_m:g} m"
+    sim.armed = sim.airborne = True
+    sim.z = alt
+
+
+def _takeoff_run(ex, alt_m):
+    s = ex.link.state()
+    if alt_m is None:
+        alt_m = s.takeoff_alt  # PX4 MIS_TAKEOFF_ALT
+    if not s.armed:
+        _arm_run(ex)
+    ex.link.takeoff(s.home_amsl + alt_m)
+    ex.wait(lambda s: s.rel_alt >= alt_m - 0.5 and abs(s.vz) < 0.5, 20 + alt_m, "takeoff did not reach altitude")
+    return f"at {ex.link.state().rel_alt:.1f} m"
+
+
+def _land_check(sim, a, lim):
+    if not sim.airborne:
+        return "the drone is not flying"
+    sim.airborne = sim.armed = False
+    sim.z = 0.0
+
+
+def _land_run(ex):
+    ex.link.land()
+    ex.wait(lambda s: not s.armed, 120, "landing did not complete")
+    return "landed"
+
+
+def _rtl_check(sim, a, lim):
+    sim.airborne = sim.armed = False
+    sim.n = sim.e = sim.z = 0.0
+
+
+def _rtl_run(ex):
+    ex.link.rtl()
+    ex.wait(lambda s: not s.armed, 300, "return-to-launch did not complete")
+    return "landed at home"
+
+
+def _hover_run(ex):
+    ex.link.hold()
+    return "holding position"
+
+
+# -- motion (all via DO_REPOSITION, then wait for arrival)
+def _move_check(sim, a, lim):
+    f, r, u = a["forward_m"], a["right_m"], a["up_m"]
+    if math.hypot(f, r) > lim.max_move_m or abs(u) > lim.max_move_m:
+        return f"move of {max(math.hypot(f, r), abs(u)):g} m exceeds the {lim.max_move_m:g} m limit"
+    dn, de = body_to_ne(f, r, sim.heading)
+    return sim.go(sim.n + dn, sim.e + de, sim.z + u, lim)
+
+
+def _move_run(ex, forward_m, right_m, up_m):
+    s = ex.link.state()
+    n, e = body_to_ne(forward_m, right_m, s.heading)
+    lat, lon = offset_latlon(s.lat, s.lon, n, e)
+    return ex.go(lat, lon, s.alt_amsl + up_m)
+
+
+def _goto_check(sim, a, lim):
+    if not (-90 <= a["lat"] <= 90 and -180 <= a["lon"] <= 180):
+        return "invalid coordinates"
+    n, e = ne_between(*sim.home, a["lat"], a["lon"])
+    return sim.go(n, e, sim.z if a["alt_m"] is None else a["alt_m"], lim)
+
+
+def _goto_run(ex, lat, lon, alt_m):
+    s = ex.link.state()
+    return ex.go(lat, lon, s.alt_amsl if alt_m is None else s.home_amsl + alt_m)
+
+
+def _goto_compact():
+    def decode(v, rest):
+        need(v, rest, 3)
+        return {"lat": num(rest[0]), "lon": num(rest[1]), "alt_m": None if rest[2] == "-" else num(rest[2])}
+
+    def encode(a):
+        alt = "-" if a["alt_m"] is None else fmt(a["alt_m"])
+        return f"goto {fmt(a['lat'])} {fmt(a['lon'])} {alt}"
+    return Compact(("goto",), "goto LAT LON ALT", encode, decode)
+
+
+def _alt_check(sim, a, lim):
+    return sim.go(sim.n, sim.e, a["alt_m"], lim)
+
+
+def _alt_run(ex, alt_m):
+    s = ex.link.state()
+    return ex.go(s.lat, s.lon, s.home_amsl + alt_m)
+
+
+def _rotate_check(sim, a, lim):
+    if abs(a["yaw_deg"]) > 360:
+        return "rotation larger than 360 degrees"
+    sim.heading = (sim.heading + a["yaw_deg"]) % 360 if a["mode"] == "relative" else a["yaw_deg"] % 360
+
+
+def _rotate_run(ex, yaw_deg, mode):
+    s = ex.link.state()
+    target = (s.heading + yaw_deg) % 360 if mode == "relative" else yaw_deg % 360
+    yaw_rad = math.radians(target if target <= 180 else target - 360)  # PX4 wants [-pi, pi]
+    ex.link.reposition(s.lat, s.lon, s.alt_amsl, yaw_rad, ex.speed)
+    ex.wait(lambda s: angle_diff(s.heading, target) < 5, 20, "did not reach the heading")
+    return f"heading {target:.0f} deg"
+
+
+def _rotate_compact():
+    def decode(v, rest):
+        need(v, rest, 1)
+        return {"yaw_deg": num(rest[0]), "mode": "relative" if v == "rot" else "absolute"}
+
+    def encode(a):
+        return f"{'rot' if a['mode'] == 'relative' else 'face'} {fmt(a['yaw_deg'])}"
+    return Compact(("rot", "face"), "rot DEG / face DEG", encode, decode)
+
+
+def _speed_check(sim, a, lim):
+    if not lim.min_speed_mps <= a["mps"] <= lim.max_speed_mps:
+        return f"speed {a['mps']:g} m/s outside {lim.min_speed_mps:g}-{lim.max_speed_mps:g} m/s"
+
+
+def _speed_run(ex, mps):
+    ex.speed = mps
+    ex.link.set_speed(mps)
+    return f"speed {mps:g} m/s"
+
+
+register(Tool("arm", "flight", "arm the motors", (), noargs("arm"), lambda a: "arm motors",
+              run=_arm_run, check=_arm_check, examples=(("arm the drone", "arm"),)))
+register(Tool("disarm", "flight", "disarm the motors", (), noargs("disarm"), lambda a: "disarm motors",
+              run=_disarm_run, check=_disarm_check, notes="refused in flight", examples=(("disarm", "disarm"),)))
+register(Tool("takeoff", "flight", "take off", (Arg("alt_m", (float, type(None)), M),),
+              optional_number("takeoff", "alt_m", "takeoff [A]"),
+              lambda a: "take off (default altitude)" if a["alt_m"] is None else f"take off to {a['alt_m']:g} m",
+              run=_takeoff_run, check=_takeoff_check,
+              notes="no number: PX4's own `MIS_TAKEOFF_ALT`, read at connect (2.5 m by default)",
+              examples=(("take off", "takeoff"), ("take off to 15 m", "takeoff 15"))))
+register(Tool("land", "flight", "land here", (), noargs("land"), lambda a: "land here",
+              run=_land_run, check=_land_check, examples=(("land", "land"),)))
+register(Tool("rtl", "flight", "return to launch", (), noargs("rtl"), lambda a: "return to launch",
+              run=_rtl_run, check=_rtl_check, needs_airborne=True, examples=(("come back home", "rtl"),)))
+register(Tool("hover", "flight", "hold position", (), noargs("hover"), lambda a: "hold position",
+              run=_hover_run, needs_airborne=True, examples=(("stop", "hover"),)))
+register(Tool("move_relative", "flight", "move relative to the vehicle, metres",
+              (Arg("forward_m", float, M), Arg("right_m", float, M), Arg("up_m", float, M)),
+              numbers("mv", ("forward_m", "right_m", "up_m"), "mv F R U"),
+              lambda a: f"move forward {a['forward_m']:g} m, right {a['right_m']:g} m, up {a['up_m']:g} m",
+              run=_move_run, check=_move_check, needs_airborne=True,
+              notes="forward, right and up in the body frame, e.g. `mv 10 0 0`",
+              examples=(("go forward by 10m", "mv 10 0 0"), ("recule de 3 m", "mv -3 0 0"))))
+register(Tool("goto_gps", "flight", "go to a GPS position",
+              (Arg("lat", float, "deg"), Arg("lon", float, "deg"), Arg("alt_m", (float, type(None)), M)),
+              _goto_compact(),
+              lambda a: f"go to {a['lat']:.6f}, {a['lon']:.6f} at "
+                        f"{'current altitude' if a['alt_m'] is None else format(a['alt_m'], 'g') + ' m'}",
+              run=_goto_run, check=_goto_check, needs_airborne=True,
+              notes="`-` as the altitude keeps the current one",
+              examples=(("go to 47.39774, 8.54559", "goto 47.39774 8.54559 -"),)))
+register(Tool("set_altitude", "flight", "go to altitude A, metres above home", (Arg("alt_m", float, M),),
+              numbers("alt", ("alt_m",), "alt A"), lambda a: f"go to altitude {a['alt_m']:g} m",
+              run=_alt_run, check=_alt_check, needs_airborne=True, examples=(("climb to 30 m", "alt 30"),)))
+register(Tool("rotate", "flight", "turn, relative or to an absolute heading",
+              (Arg("yaw_deg", float, "deg"), Arg("mode", ["relative", "absolute"])),
+              _rotate_compact(),
+              lambda a: (f"rotate {a['yaw_deg']:+g} degrees" if a["mode"] == "relative"
+                         else f"face heading {a['yaw_deg']:g} degrees"),
+              run=_rotate_run, check=_rotate_check, needs_airborne=True,
+              notes="`rot`: positive is clockwise; `face`: 0 = north, 90 = east",
+              examples=(("turn right 90 degrees", "rot 90"), ("face east", "face 90"))))
+register(Tool("set_speed", "flight", "set the speed, m/s", (Arg("mps", float, "m/s"),),
+              numbers("speed", ("mps",), "speed S"), lambda a: f"set speed to {a['mps']:g} m/s",
+              run=_speed_run, check=_speed_check, examples=(("fly at 5 m/s", "speed 5"),)))

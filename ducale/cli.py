@@ -22,9 +22,10 @@ import sys
 from .camera import Camera, DryRunCamera
 from .errors import CameraError, ExecError, LinkError
 from .executor import Executor
-from .language import decode, validate_calls
+from .language import parse
 from .link import DryRunLink, MavLink, NoLink
-from .safety import CAMERA_FNS, Limits, check_plan, describe
+from .registry import TOOLS
+from .safety import Limits, check_plan, describe
 
 SYSTEM = "Drone command parser."   # the system prompt the model was trained with (llm/generate_dataset.py)
 REMOTE = ("bash -lc 'source ~/miniconda3/etc/profile.d/conda.sh && conda activate drone_llm "
@@ -100,16 +101,6 @@ class LocalModel:
         pass
 
 
-def parse(raw):
-    """Return (calls, error). Accepts the model's compact format, or raw JSON typed by hand."""
-    try:
-        obj = json.loads(raw) if raw.startswith("{") else decode(raw)
-    except ValueError as e:  # JSONDecodeError is a ValueError
-        return None, f"model output is malformed ({e})"
-    errs = validate_calls(obj)
-    return (None, "model output fails the schema: " + "; ".join(errs)) if errs else (obj["calls"], None)
-
-
 def handle(line, model, link, ex, lim):
     raw = line if line.startswith("{") else model.translate(line)
     print(f"  model: {raw}")
@@ -120,7 +111,7 @@ def handle(line, model, link, ex, lim):
     if msgs:  # never mix a refusal/clarification with actions: do nothing
         return print("  not executed: " + ", ".join(f"{c['fn']} ({c['args']['reason']})" for c in msgs))
     if not getattr(link, "connected", True):  # camera-only mode
-        needs_drone = [c["fn"] for c in calls if c["fn"] not in CAMERA_FNS]
+        needs_drone = [c["fn"] for c in calls if TOOLS[c["fn"]].needs_vehicle]
         if needs_drone:
             return print(f"  REJECTED: no drone connected, only camera commands (zoom) can run; needs the drone: "
                          f"{', '.join(needs_drone)}")

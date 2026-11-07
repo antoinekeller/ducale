@@ -36,6 +36,13 @@ MANIFEST=(
   "chat|ducale/camera.py|/home/nano/drone-ai/ducale/camera.py|664|nano"
   "chat|ducale/executor.py|/home/nano/drone-ai/ducale/executor.py|664|nano"
   "chat|ducale/safety.py|/home/nano/drone-ai/ducale/safety.py|664|nano"
+  "chat|ducale/registry.py|/home/nano/drone-ai/ducale/registry.py|664|nano"
+  "chat|ducale/compact.py|/home/nano/drone-ai/ducale/compact.py|664|nano"
+  "chat|ducale/tools/__init__.py|/home/nano/drone-ai/ducale/tools/__init__.py|664|nano"
+  "chat|ducale/tools/flight.py|/home/nano/drone-ai/ducale/tools/flight.py|664|nano"
+  "chat|ducale/tools/camera.py|/home/nano/drone-ai/ducale/tools/camera.py|664|nano"
+  "chat|ducale/tools/telemetry.py|/home/nano/drone-ai/ducale/tools/telemetry.py|664|nano"
+  "chat|ducale/tools/control.py|/home/nano/drone-ai/ducale/tools/control.py|664|nano"
 
   # the `vlm` console: a plain HTTP client, so changing it never reloads the model
   "console|platform/jetson/services/vlm/vlm|/home/nano/vlm/vlm|775|nano"
