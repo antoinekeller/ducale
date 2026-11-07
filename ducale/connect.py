@@ -70,4 +70,4 @@ def describe_connections(link, camera, dry_run=False):
     if dry_run:
         return "dry-run" + ("" if camera is not None else ", no camera")
     drone = link.conn if getattr(link, "connected", True) and getattr(link, "conn", None) else "none"
-    return f"drone: {drone}, camera: {camera.url if camera is not None else 'none'}"
+    return f"drone: {drone}, camera API: {camera.url if camera is not None else 'none'}"

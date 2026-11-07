@@ -59,7 +59,7 @@ class Connect(unittest.TestCase):
 
     def test_describe(self):
         self.assertEqual(describe_connections(DryRunLink(), DryRunCamera(), True), "dry-run")
-        self.assertEqual(describe_connections(NoLink(), None), "drone: none, camera: none")
+        self.assertEqual(describe_connections(NoLink(), None), "drone: none, camera API: none")
 
 
 if __name__ == "__main__":

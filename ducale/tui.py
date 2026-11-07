@@ -481,7 +481,7 @@ class DucaleApp(App):
                 self._event("ok", "drone connected", f"PX4  ·  {got['link'].conn}")
             if "camera" in got:
                 self.agent.attach(self.link, got["camera"])
-                self._event("ok", "camera connected", got["camera"].url)
+                self._event("ok", "camera API connected", got["camera"].url)
         finally:
             self.io_lock.release()
         self._update("#top", self._top_text())

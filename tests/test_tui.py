@@ -273,7 +273,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             async with app.run_test(size=(110, 40)) as pilot:
                 await pilot.pause(1.0)
                 self.assertIs(agent.ex.camera, cam)
-                self.assertIn("camera connected", self._notes(app))
+                self.assertIn("camera API connected", self._notes(app))
 
     async def test_a_drone_that_goes_quiet_is_given_up(self):
         link = DryRunLink()
