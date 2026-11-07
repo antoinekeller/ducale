@@ -58,6 +58,17 @@ class Cli(unittest.TestCase):
         yes = run(["--dry-run", "--manual", "--llm", "none"], stdin=take + "y\n/quit\n")
         self.assertIn("MAV_CMD_NAV_TAKEOFF", yes.stdout)
 
+    def test_the_header_names_the_lora_version_and_never_a_url(self):
+        from ducale.backends import model_label
+
+        class Served:
+            run = "qwen05_v9"                                        # what the Jetson's server reports on /llm/health
+        self.assertEqual(model_label("local", "models/runs/qwen05_v9/merged"), "Qwen2.5-0.5B LoRA v9")
+        self.assertEqual(model_label("thor", "runs/qwen05_v10/merged"), "Qwen2.5-0.5B LoRA v10 on thor")
+        self.assertEqual(model_label("http://127.0.0.1:8091", "x", Served()), "Qwen2.5-0.5B LoRA v9")
+        self.assertNotIn("http", model_label("http://127.0.0.1:8091", "x", object()))
+        self.assertEqual(model_label("none", "x"), "no model (JSON only)")
+
     def test_the_banner_says_when_there_is_no_camera(self):
         self.assertIn("ready (dry-run, no camera)", run(["--dry-run", "--no-camera", "--llm", "none"]).stdout)
         self.assertIn("ready (dry-run)", run(["--dry-run", "--llm", "none"]).stdout)

@@ -167,7 +167,7 @@ def main():
         from .tui import run_tui
         retry = {"drone": drone_candidates if look_for_drone else None, "camera": DEFAULT_CAMERAS if look_for_camera else None,
                  "seconds": a.connect_timeout, "every": 3.0}
-        run_tui(agent, log, hist, a.dry_run, retry, (model_label(a.llm, a.model), whoami()))
+        run_tui(agent, log, hist, a.dry_run, retry, (model_label(a.llm, a.model, model), whoami()))
         return
     print(f"ready ({describe_connections(agent.link, agent.ex.camera, a.dry_run)})")
     try:

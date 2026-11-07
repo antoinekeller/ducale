@@ -42,6 +42,11 @@ class HttpModel:
         self._urlopen, self._Request = urllib.request.urlopen, urllib.request.Request
         self.url = url.rstrip("/") + "/llm"
         self._call("ping")  # fail early if the server is not reachable
+        self.run = None     # the fine-tune the server runs (qwen05_v9), for the header; the server may not say
+        try:
+            self.run = json.load(self._urlopen(self._Request(url.rstrip("/") + "/llm/health"), timeout=5)).get("model")
+        except Exception:
+            pass
 
     def _call(self, text):
         req = self._Request(self.url, data=json.dumps({"text": text}).encode(), method="POST")
@@ -62,14 +67,18 @@ def default_model_path():
     return os.environ.get("DRONE_MODEL") or str(Path(__file__).resolve().parent.parent / "models" / "runs" / "qwen05_v9" / "merged")
 
 
-def model_label(spec, path):
-    """What the header shows: the base model and the fine-tune, e.g. 'Qwen2.5-0.5B · qwen05_v9'."""
+def model_label(spec, path, model=None):
+    """What the header shows: the base model, that it is a LoRA fine-tune, and its version: 'Qwen2.5-0.5B LoRA v9'."""
+    import re
     if spec == "none":
         return "no model (JSON only)"
-    run = Path(path).parent.name if Path(path).name == "merged" else Path(path).name
     if spec.startswith("http"):
-        return f"Qwen2.5-0.5B · {spec}"
-    return f"Qwen2.5-0.5B · {run}" + ("" if spec == "local" else f" on {spec}")
+        run = getattr(model, "run", None) or ""
+    else:
+        run = Path(path).parent.name if Path(path).name == "merged" else Path(path).name
+    m = re.search(r"v\d+\w*$", run)
+    label = "Qwen2.5-0.5B LoRA" + (f" {m.group(0)}" if m else f" {run}" if run else "")
+    return label + (f" on {spec}" if spec not in ("local",) and not spec.startswith("http") else "")
 
 
 def whoami():
