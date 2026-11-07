@@ -55,6 +55,11 @@ class Tool:
         return self.category in ("flight", "telemetry")
 
     @property
+    def needs_confirmation(self):
+        """Manual mode asks before these: every flight action except holding position and setting the speed."""
+        return self.category == "flight" and self.name not in ("hover", "set_speed")
+
+    @property
     def needs_camera(self):
         """Camera calls need the camera API."""
         return self.category == "camera"

@@ -134,11 +134,28 @@ class Events(unittest.TestCase):
         self.assertEqual(m.calls, 0)
 
 
+class ManualMode(unittest.TestCase):
+    def test_manual_mode_asks_for_flight_actions_only_and_declines_without_an_answer(self):
+        a = agent()
+        a.manual = True
+        self.assertEqual(kinds(a, "fly"), ["Prompt", "ModelOutput", "Plan", "Confirm", "Declined"])      # no confirm callback: decline
+        self.assertEqual(a.link.sent, [])
+        self.assertEqual(kinds(a, "zoom"), ["Prompt", "ModelOutput", "Plan", "StepStarted", "StepFinished"])
+        a.confirm = lambda: True
+        self.assertEqual(kinds(a, "fly"), ["Prompt", "ModelOutput", "Plan", "Confirm", "StepStarted", "StepFinished"])
+
+    def test_auto_mode_never_asks(self):
+        a = agent()
+        a.confirm = lambda: self.fail("asked in auto mode")
+        self.assertEqual(kinds(a, "fly"), ["Prompt", "ModelOutput", "Plan", "StepStarted", "StepFinished"])
+
+
 class SessionLog(unittest.TestCase):
     def test_every_event_serialises_to_json_with_its_kind_and_a_timestamp(self):
         samples = [ev.Prompt("x"), ev.ModelOutput("zoom 2"), ev.Malformed("bad"), ev.NotExecuted([("clarify", "missing_zoom")]),
                    ev.NoVehicle(["land"]), ev.NoCamera(["zoom"]), ev.Unsafe(["step 1: no"]), ev.Plan(["a", "b"]), ev.StepStarted(1, 2, "a"),
-                   ev.StepFinished(1, 2, "ok"), ev.StepFailed(1, 2, "boom"), ev.Interrupted(), ev.Problem("p"), ev.Notice("n")]
+                   ev.StepFinished(1, 2, "ok"), ev.StepFailed(1, 2, "boom"), ev.Interrupted(), ev.Problem("p"), ev.Notice("n"),
+                   ev.Confirm(["a"]), ev.Declined()]
         kinds_seen = set()
         for e in samples:
             d = json.loads(json.dumps(e.to_dict()))

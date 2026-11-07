@@ -299,6 +299,47 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             await settle(app, pilot)
             self.assertNotIn("Esc to hold", app.transcript())
 
+    async def test_manual_mode_asks_before_a_flight_action_and_runs_it_on_yes(self):
+        app, link = make_app()
+        async with app.run_test(size=(110, 40)) as pilot:
+            await pilot.press("shift+tab")
+            self.assertTrue(app.agent.manual)
+            self.assertIn("manual mode", str(app.query_one("#mode", Static).render()))
+            app.query_one(Input).value = "take off"
+            await pilot.press("enter")
+            await pilot.pause(0.5)
+            self.assertTrue(app.busy)
+            self.assertIn("Run this plan?", app.transcript())
+            self.assertEqual(link.sent, [])                         # nothing ran yet
+            await pilot.press("y")
+            await settle(app, pilot)
+            self.assertTrue(link.s.airborne)
+            self.assertNotIn("Run this plan?", app.transcript())
+            await pilot.press("shift+tab")
+            self.assertIn("auto mode on", str(app.query_one("#mode", Static).render()))
+
+    async def test_manual_mode_declined_with_n_or_escape_runs_nothing(self):
+        for key in ("n", "escape"):
+            app, link = make_app()
+            async with app.run_test(size=(110, 40)) as pilot:
+                await pilot.press("shift+tab")
+                app.query_one(Input).value = "take off"
+                await pilot.press("enter")
+                await pilot.pause(0.5)
+                await pilot.press(key)
+                await settle(app, pilot)
+                self.assertIn("cancelled", app.transcript())
+            self.assertFalse(link.s.airborne)
+            self.assertEqual(link.sent, [])
+
+    async def test_manual_mode_does_not_ask_for_a_camera_command(self):
+        app, _ = make_app()
+        async with app.run_test(size=(110, 40)) as pilot:
+            await pilot.press("shift+tab")
+            await submit(app, pilot, "zoom")
+            self.assertNotIn("Run this plan?", app.transcript())
+            self.assertIn("zoom", app.transcript())
+
     async def test_help_and_quit(self):
         app, _ = make_app()
         async with app.run_test(size=(110, 40)) as pilot:

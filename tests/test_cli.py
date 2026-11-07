@@ -49,6 +49,15 @@ class Cli(unittest.TestCase):
         self.assertIn("drone: none", r.stdout)
         self.assertIn("no drone connected", r.stdout)
 
+    def test_manual_flag_asks_before_a_flight_action(self):
+        take = '{"calls":[{"fn":"takeoff","args":{"alt_m":10}}]}\n'
+        no = run(["--dry-run", "--manual", "--llm", "none"], stdin=take + "n\n/quit\n")
+        self.assertIn("run it? [y/N]", no.stdout)
+        self.assertIn("cancelled: nothing was run", no.stdout)
+        self.assertNotIn("MAV_CMD_NAV_TAKEOFF", no.stdout)
+        yes = run(["--dry-run", "--manual", "--llm", "none"], stdin=take + "y\n/quit\n")
+        self.assertIn("MAV_CMD_NAV_TAKEOFF", yes.stdout)
+
     def test_the_banner_says_when_there_is_no_camera(self):
         self.assertIn("ready (dry-run, no camera)", run(["--dry-run", "--no-camera", "--llm", "none"]).stdout)
         self.assertIn("ready (dry-run)", run(["--dry-run", "--llm", "none"]).stdout)

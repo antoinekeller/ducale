@@ -83,6 +83,21 @@ class Plan(Event):
 
 
 @dataclass
+class Confirm(Event):
+    """Manual mode: the plan has flight actions and waits for the user's OK before anything runs."""
+    kind: ClassVar[str] = "confirm"
+    steps: list
+    t: float = field(default_factory=time.time)
+
+
+@dataclass
+class Declined(Event):
+    """The user did not confirm the plan; nothing ran."""
+    kind: ClassVar[str] = "declined"
+    t: float = field(default_factory=time.time)
+
+
+@dataclass
 class StepStarted(Event):
     kind: ClassVar[str] = "step_started"
     index: int

@@ -59,6 +59,12 @@ awaited for 2 s (`--connect-timeout`). Whatever is missing is shown in the heade
 so the simulator or the Jetson can be started after ducale; a drone silent for 5 s is given up and flight commands are refused
 until it is back. Nothing is ever sent to what is found except the connection setup. The flags only override this.
 
+**Auto and manual mode** (like Claude Code): the line under the prompt says which one is on, **Shift+Tab** switches. In *auto*
+(the default) a plan that passes the safety gate runs at once. In *manual* every plan with a flight action (arm, disarm, takeoff,
+land, rtl, move, goto, altitude, turn; not hover or speed) stops after the plan is shown and asks `Run this plan?`: Enter or `y`
+runs it, `n` or Esc cancels and nothing is sent. Camera and telemetry commands never ask. `ducale --manual` starts in manual
+mode (on the plain prompt it asks `run it? [y/N]`).
+
 In the prompt: `/quit` leaves. For telemetry ask ("what is the battery"), to hold say "hold". **Ctrl-C** during a flight step stops waiting and
 puts the vehicle in hold. Up/down arrows recall earlier commands (`~/.ducale_history`).
 

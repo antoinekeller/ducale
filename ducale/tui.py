@@ -34,7 +34,7 @@ class TurnView(Static):
     def __init__(self, line):
         super().__init__("")
         self.line, self.t0, self.blocks, self.current, self.plan = line, None, [], None, []
-        self.live, self.phase, self.began, self.frame = False, "Understanding", time.monotonic(), 0
+        self.live, self.phase, self.began, self.frame, self.asking = False, "Understanding", time.monotonic(), 0, False
         self.update(self.build())
 
     # -- the running indicator: a spinner, what is going on, how long, and how to stop it (like Claude Code)
@@ -64,6 +64,8 @@ class TurnView(Static):
         elif isinstance(e, ev.Plan):
             self.plan = [{"text": t, "status": "pending", "result": "", "trace": []} for t in e.steps]
             self.blocks.append(("plan", self.plan))
+        elif isinstance(e, ev.Declined):
+            self.blocks.append(("note", "bold yellow", "■ cancelled: nothing was run"))
         elif isinstance(e, ev.StepStarted):
             self.current = self.plan[e.index - 1]
             self.current["status"] = "running"
@@ -138,7 +140,11 @@ class TurnView(Static):
                     t.append(f"\n    - {problem}", style="red")
             else:
                 t.append(b[2], style=b[1])
-        if self.live:
+        if self.live and self.asking:
+            t.append("\n? ", style="bold yellow")
+            t.append("Run this plan?", style="bold")
+            t.append("  Enter or y = yes · n or Esc = no", style="dim")
+        elif self.live:
             secs = time.monotonic() - self.began
             t.append(f"\n{SPIN[self.frame % len(SPIN)]} ", style="bold yellow")
             t.append(f"{self.phase}…", style="yellow")
@@ -155,9 +161,12 @@ class DucaleApp(App):
     #hint { margin-bottom: 1; color: $text-muted; }
     #prompt { margin: 0 1; }
     #status { height: 1; background: $boost; padding: 0 1; }
+    #mode { height: 1; padding: 0 1; }
     """
     BINDINGS = [Binding("escape", "hold", "hold", priority=True), Binding("ctrl+c", "hold", "hold", priority=True, show=False),
-                Binding("ctrl+d", "leave", "leave", priority=True)]
+                Binding("ctrl+d", "leave", "leave", priority=True), Binding("shift+tab", "cycle_mode", "mode", priority=True),
+                Binding("y", "answer(True)", "yes", show=False), Binding("enter", "answer(True)", "yes", show=False),
+                Binding("n", "answer(False)", "no", show=False)]
 
     def __init__(self, agent, log=None, history_path=None, dry_run=False, retry=None, who=None):
         """who: (model label, user name) for the header; retry: what to keep looking for while it is missing, {"drone": [addresses], "camera": [urls], "seconds": s,
@@ -168,6 +177,8 @@ class DucaleApp(App):
         self.history_path, self.dry_run, self.retry = history_path, dry_run, retry or {}
         self.busy, self.info, self.io_lock, self._last_progress, self._polls = False, {}, threading.Lock(), 0.0, 0
         self._reconnecting, self._pending, self._said = False, {}, set()
+        self._asking, self._answer, self._ok = False, threading.Event(), False
+        agent.confirm = self._ask
         self.history = self._load_history()
         self.hist_pos = len(self.history)
         if hasattr(agent.link, "echo"):
@@ -192,6 +203,7 @@ class DucaleApp(App):
         yield VerticalScroll(Static(HELP, id="hint"), id="log")
         yield Input(placeholder="tell the drone what to do", id="prompt")
         yield Static(self._status_text(), id="status")
+        yield Static(self._mode_text(), id="mode")
 
     def on_mount(self):
         self.query_one("#prompt", Input).focus()
@@ -305,9 +317,47 @@ class DucaleApp(App):
             self._apply({})
         self._poll()
 
+    # -- auto / manual mode (Shift+Tab); in manual mode flight actions wait for an OK
+    def _mode_text(self):
+        if self.agent.manual:
+            return Text("⏸ manual mode: asks before takeoff, land, move, turn… (shift+tab to cycle)", style="yellow")
+        return Text("⏵⏵ auto mode on (shift+tab to cycle)", style="cyan")
+
+    def action_cycle_mode(self):
+        self.agent.manual = not self.agent.manual
+        self.query_one("#mode", Static).update(self._mode_text())
+
+    def _ask(self):
+        """Worker thread: called by the agent when a plan needs the user's OK; blocks until it is given or refused."""
+        self._answer.clear()
+        self._ok = False
+        self._asking = True
+        self.call_from_thread(self._show_asking, True)
+        self._answer.wait()
+        self._asking = False
+        self.call_from_thread(self._show_asking, False)
+        return self._ok
+
+    def _show_asking(self, asking):
+        view = getattr(self, "_view", None)
+        if view is not None:
+            view.asking = asking
+            view.update(view.build())
+
+    def action_answer(self, ok):
+        if self._asking:
+            self._ok = ok
+            self._answer.set()
+
+    def on_unmount(self):
+        self._ok = False
+        self._answer.set()                       # never leave the worker waiting for a key that cannot come
+
     # -- hold
     def action_hold(self):
-        if self.busy:
+        if self._asking:
+            self.action_answer(False)
+        elif self.busy:
             self.executor.stop()                 # the waiting step raises StopRequested; the agent holds the vehicle
             self._append(Static("hold requested…", classes="note"))
 

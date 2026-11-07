@@ -8,7 +8,7 @@ checks camera-only mode and the safety gate, then runs the steps one at a time, 
 each. It knows nothing about the terminal. The only slash command (/quit) is handled by the front ends; any other is answered here.
 """
 from .errors import CameraError, ExecError, LinkError
-from .events import (Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, Problem,
+from .events import (Confirm, Declined, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, Problem,
                      Prompt, StepFailed, StepFinished, StepStarted, Unsafe)
 from .language import parse
 from .registry import TOOLS
@@ -20,6 +20,8 @@ COMMANDS = "commands: /quit"
 class Agent:
     def __init__(self, model, link, executor, limits):
         self.model, self.link, self.ex, self.lim = model, link, executor, limits
+        self.manual = False       # manual mode: ask before flight actions (takeoff, land, move, turn...); auto: never ask
+        self.confirm = None       # () -> bool, called (and may block) when a plan needs the user's OK; None = decline
 
     def attach(self, link, camera):
         """Swap what the agent is connected to (a drone or a camera appeared or went away); never while a command runs."""
@@ -63,7 +65,13 @@ class Agent:
         if problems:
             yield Unsafe(problems)
             return
-        yield Plan([describe(c) for c in calls])
+        steps = [describe(c) for c in calls]
+        yield Plan(steps)
+        if self.manual and any(TOOLS[c["fn"]].needs_confirmation for c in calls):
+            yield Confirm(steps)
+            if not (self.confirm and self.confirm()):
+                yield Declined()
+                return
         for i, c in enumerate(calls, 1):
             yield StepStarted(i, len(calls), describe(c))
             try:

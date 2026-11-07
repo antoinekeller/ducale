@@ -27,7 +27,7 @@ from .agent import Agent
 from .backends import default_model_path, make_model, model_label, whoami
 from .camera import Camera, DryRunCamera
 from .connect import DEFAULT_CAMERAS, DEFAULT_MAVLINK, describe_connections, find_camera, find_drone
-from .events import (EventLog, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan,
+from .events import (Confirm, Declined, EventLog, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan,
                      Problem, Prompt, StepFailed, StepFinished, StepStarted, Unsafe)
 from .executor import Executor
 from .link import DryRunLink, NoLink
@@ -60,6 +60,8 @@ def render(ev):
         print(ev.result)
     elif isinstance(ev, StepFailed):
         print(f"FAILED: {ev.error}\n  stopped; remaining steps skipped")
+    elif isinstance(ev, Declined):
+        print("  cancelled: nothing was run")
     elif isinstance(ev, Interrupted):
         print("interrupted, holding position")
     elif isinstance(ev, Problem):
@@ -100,6 +102,8 @@ def main():
     ap.add_argument("--connect-timeout", type=float, default=2.0, metavar="SEC",
                     help="how long to listen for a PX4 heartbeat (default 2; a running PX4 sends one a second)")
     ap.add_argument("--no-camera", action="store_true", help="do not look for a camera: a plan with a camera call is refused")
+    ap.add_argument("--manual", action="store_true", help="manual mode: ask before takeoff, land, move, turn and the other flight "
+                                                          "actions (in the terminal UI Shift+Tab switches modes)")
     ap.add_argument("--plain", action="store_true", help="the line-by-line prompt instead of the terminal UI "
                                                          "(also used automatically when input is not a terminal)")
     ap.add_argument("--log", default=None, help="append every event of the session to this file, one JSON object per line")
@@ -153,6 +157,7 @@ def main():
     if model:
         atexit.register(model.close)
     agent = Agent(model, link, Executor(link, camera), lim)
+    agent.manual = a.manual
     log = EventLog(a.log) if a.log else None
     hist = os.path.expanduser("~/.ducale_history")
     old = os.path.expanduser("~/.drone_exec_history")           # the name before ducale: keep the user's history
@@ -171,6 +176,7 @@ def main():
         pass
     atexit.register(readline.write_history_file, hist)
     tty = sys.stdin.isatty()
+    agent.confirm = lambda: input("  run it? [y/N] ").strip().lower() in ("y", "yes")
     while True:
         try:
             line = input("> " if tty else "").strip()
