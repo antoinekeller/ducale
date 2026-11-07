@@ -171,6 +171,10 @@ class DroneChat(unittest.TestCase):
             assert check_plan(calls, st, lim), calls
         assert not check_plan([c("zoom", level=6), c("zoom", level=1), c("zoom_on", target="the red car")], st, lim)
         assert not check_plan([c("zoom_on", target="l'arbre")], st, lim)
+        for target in ("the USB", "Eiffel tower", "red 2CV", "the café", "a USB-C cable"):          # any casing, digits, accents
+            assert not check_plan([c("zoom_on", target=target)], st, lim), target
+        for target in ('say "hi"', "a\\b", "line\nbreak", "-x", "_x"):
+            assert check_plan([c("zoom_on", target=target)], st, lim), target
         nofix = DryRunLink(echo=False).state()
         nofix.gps_fix = 0                                   # the camera does not need GPS
         assert not check_plan([c("zoom", level=3)], nofix, lim)

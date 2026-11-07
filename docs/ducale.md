@@ -169,7 +169,7 @@ the limits and the predicted state; an unknown function is refused, not ignored.
 | steps per plan | 5 | |
 | speed | 0.5 to 12 m/s | |
 | zoom | x1 to x6 (the camera API's range) | |
-| zoom target | 1 to 100 characters: lowercase letters, digits, space, `'` and `-` (so no accents: it must be English) | |
+| zoom target | 1 to 100 characters, starting with a letter or digit, any case or accents (`USB`, `the Eiffel tower`); not `;`, `"`, `\` or control characters | |
 | flight commands | need a 3D GPS fix and the right state (no move while landed, no takeoff while flying, no disarm in flight) | |
 | camera commands | no GPS and no vehicle needed | |
 

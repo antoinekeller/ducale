@@ -5,7 +5,9 @@ from ..compact import numbers, text
 from ..errors import CameraError, ExecError
 from ..registry import Arg, Tool, register
 
-TARGET_RE = re.compile(r"^[a-z0-9][a-z0-9 '\-]*$")  # plain English noun phrase, as the vision API wants
+# What the VLM is asked to find: anything the user can name (USB, Eiffel tower, "red 2CV", accents). Only what would break the
+# compact wire format (';' separates calls) or a JSON body (quote, backslash, control characters) is refused.
+TARGET_RE = re.compile(r'^[^\W_][^;"\\\x00-\x1f\x7f]*$')
 
 
 def _zoom_check(sim, a, lim):
@@ -27,7 +29,7 @@ def _zoom_on_check(sim, a, lim):
     if not t or len(t) > 100:
         return "zoom target must be 1-100 characters"
     if not TARGET_RE.match(t):
-        return f"zoom target {t!r} is not a plain English noun phrase"
+        return f"zoom target {t!r} must start with a letter or a digit and not contain ; \" \\ or control characters"
 
 
 def _zoom_on_run(ex, target):
