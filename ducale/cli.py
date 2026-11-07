@@ -165,11 +165,9 @@ def main():
         from .tui import run_tui
         retry = {"drone": drone_candidates if look_for_drone else None, "camera": DEFAULT_CAMERAS if look_for_camera else None,
                  "seconds": a.connect_timeout, "every": 3.0}
-        run_tui(agent, f"move {lim.max_move_m:g} m · alt {lim.min_alt_m:g}-{lim.max_alt_m:g} m",
-                log, hist, a.dry_run, retry)
+        run_tui(agent, log, hist, a.dry_run, retry)
         return
-    print(f"ready ({describe_connections(agent.link, agent.ex.camera, a.dry_run)}); limits: move {lim.max_move_m:g} m, "
-          f"alt {lim.min_alt_m:g}-{lim.max_alt_m:g} m")
+    print(f"ready ({describe_connections(agent.link, agent.ex.camera, a.dry_run)})")
     try:
         readline.read_history_file(hist)
     except OSError:

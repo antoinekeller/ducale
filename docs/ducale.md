@@ -72,7 +72,7 @@ the two test setups (PX4 SITL without camera, the Jetson's camera and VLM withou
 `ducale` on a terminal opens a full-screen UI (`ducale/tui.py`, built with the `textual` package). From the top:
 
 ```
- ducale  ·  udpin:0.0.0.0:14540, no camera  ·  move 50 m · alt 2-120 m
+ ducale  ·  udpin:0.0.0.0:14540, no camera
  you  take off then go forward 10 m
  ◇ understood · 523 ms  takeoff;mv 10 0 0
  ◇ plan  ✓ safety ok

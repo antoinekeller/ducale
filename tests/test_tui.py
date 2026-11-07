@@ -53,7 +53,7 @@ def make_app(link=None, camera="dry", history=None, log=None):
     cam = DryRunCamera() if camera == "dry" else camera
     ex = Executor(link, cam)
     agent = Agent(Model(), link, ex, Limits())
-    return DucaleApp(agent, "move 50 m", log, history, dry_run=True), link
+    return DucaleApp(agent, log, history, dry_run=True), link
 
 
 async def submit(app, pilot, text):
@@ -250,7 +250,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         ex = Executor(link, camera)
         agent = Agent(Model(), link, ex, Limits())
         retry = {"drone": ["x"], "camera": ["http://x"], "seconds": 0.1, "every": 0.2}
-        return DucaleApp(agent, "move 50 m", None, None, retry=retry), agent
+        return DucaleApp(agent, None, None, retry=retry), agent
 
     async def test_a_drone_started_after_ducale_is_found(self):
         app, agent = self._reconnecting_app(NoLink())

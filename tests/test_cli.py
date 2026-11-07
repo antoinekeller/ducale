@@ -50,8 +50,8 @@ class Cli(unittest.TestCase):
         self.assertIn("no drone connected", r.stdout)
 
     def test_the_banner_says_when_there_is_no_camera(self):
-        self.assertIn("ready (dry-run, no camera);", run(["--dry-run", "--no-camera", "--llm", "none"]).stdout)
-        self.assertIn("ready (dry-run);", run(["--dry-run", "--llm", "none"]).stdout)
+        self.assertIn("ready (dry-run, no camera)", run(["--dry-run", "--no-camera", "--llm", "none"]).stdout)
+        self.assertIn("ready (dry-run)", run(["--dry-run", "--llm", "none"]).stdout)
 
 
 if __name__ == "__main__":

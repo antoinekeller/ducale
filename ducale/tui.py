@@ -130,12 +130,12 @@ class DucaleApp(App):
     BINDINGS = [Binding("escape", "hold", "hold", priority=True), Binding("ctrl+c", "hold", "hold", priority=True, show=False),
                 Binding("ctrl+d", "leave", "leave", priority=True)]
 
-    def __init__(self, agent, limits, log=None, history_path=None, dry_run=False, retry=None):
+    def __init__(self, agent, log=None, history_path=None, dry_run=False, retry=None):
         """retry: what to keep looking for while it is missing, {"drone": [addresses], "camera": [urls], "seconds": s,
         "every": s}; a missing key or None means "do not look"."""
         super().__init__()
         self.agent, self.executor, self.log_file = agent, agent.ex, log
-        self.limits, self.history_path, self.dry_run, self.retry = limits, history_path, dry_run, retry or {}
+        self.history_path, self.dry_run, self.retry = history_path, dry_run, retry or {}
         self.busy, self.info, self.io_lock, self._last_progress, self._polls = False, {}, threading.Lock(), 0.0, 0
         self._reconnecting, self._pending, self._said = False, {}, set()
         self.history = self._load_history()
@@ -171,8 +171,7 @@ class DucaleApp(App):
         self._poll()
 
     def _top_text(self):
-        return Text.assemble(("ducale", "bold"), f"  ·  {connect.describe_connections(self.link, self.camera, self.dry_run)}"
-                             f"  ·  {self.limits}")
+        return Text.assemble(("ducale", "bold"), f"  ·  {connect.describe_connections(self.link, self.camera, self.dry_run)}")
 
     # -- the transcript, as plain text (tests, debugging)
     def transcript(self):
@@ -409,5 +408,5 @@ class DucaleApp(App):
         return " │ ".join(parts)
 
 
-def run_tui(agent, limits, log=None, history_path=None, dry_run=False, retry=None):
-    DucaleApp(agent, limits, log, history_path, dry_run, retry).run()
+def run_tui(agent, log=None, history_path=None, dry_run=False, retry=None):
+    DucaleApp(agent, log, history_path, dry_run, retry).run()
