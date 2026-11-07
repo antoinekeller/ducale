@@ -24,6 +24,7 @@ HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom sur
         "Esc or Ctrl-C: hold now      up/down: history      /quit or Ctrl-D on an empty line: leave")
 LOST_AFTER = 5.0          # seconds of silence from the autopilot before the drone is given up
 GPS_FIX = {0: "no fix", 1: "no fix", 2: "2D", 3: "3D", 4: "3D DGPS", 5: "RTK float", 6: "RTK fixed"}
+SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 ICON = {"pending": ("○", "dim"), "running": ("▸", "bold yellow"), "done": ("✓", "green"), "failed": ("✗", "bold red")}
 
 
@@ -33,13 +34,32 @@ class TurnView(Static):
     def __init__(self, line):
         super().__init__("")
         self.line, self.t0, self.blocks, self.current, self.plan = line, None, [], None, []
+        self.live, self.phase, self.began, self.frame = False, "Understanding", time.monotonic(), 0
         self.update(self.build())
+
+    # -- the running indicator: a spinner, what is going on, how long, and how to stop it (like Claude Code)
+    def start(self):
+        self.live, self.began = True, time.monotonic()
+        self.update(self.build())
+
+    def finish(self):
+        self.live = False
+        self.update(self.build())
+
+    def on_mount(self):
+        self.set_interval(0.1, self._spin)
+
+    def _spin(self):
+        if self.live:
+            self.frame += 1
+            self.update(self.build())
 
     # -- event -> state
     def apply(self, e):
         if isinstance(e, ev.Prompt):
             self.t0 = e.t
         elif isinstance(e, ev.ModelOutput):
+            self.phase = "Checking the plan"
             self.blocks.append(("understood", e.raw, None if self.t0 is None else (e.t - self.t0) * 1000))
         elif isinstance(e, ev.Plan):
             self.plan = [{"text": t, "status": "pending", "result": "", "trace": []} for t in e.steps]
@@ -47,12 +67,14 @@ class TurnView(Static):
         elif isinstance(e, ev.StepStarted):
             self.current = self.plan[e.index - 1]
             self.current["status"] = "running"
+            self.phase = e.text
         elif isinstance(e, ev.StepFinished):
             self.plan[e.index - 1].update(status="done", result=e.result)
         elif isinstance(e, ev.StepFailed):
             self.plan[e.index - 1].update(status="failed", result=e.error)
             self.blocks.append(("note", "bold red", "stopped: the remaining steps were skipped"))
         elif isinstance(e, ev.Interrupted):
+            self.phase = "Holding position"
             if self.current is not None and self.current["status"] == "running":
                 self.current["status"] = "failed"
             self.blocks.append(("note", "bold yellow", "■ interrupted: holding position"))
@@ -99,6 +121,8 @@ class TurnView(Static):
                 t.append("✓ safety ok", style="green")
                 for i, step in enumerate(b[1], 1):
                     icon, style = ICON[step["status"]]
+                    if step["status"] == "running" and self.live:
+                        icon = SPIN[self.frame % len(SPIN)]
                     t.append(f"\n    {icon} ", style=style)
                     t.append(f"{i}  {step['text']}")
                     head, *rest = step["result"].split("\n") if step["result"] else [""]
@@ -114,6 +138,11 @@ class TurnView(Static):
                     t.append(f"\n    - {problem}", style="red")
             else:
                 t.append(b[2], style=b[1])
+        if self.live:
+            secs = time.monotonic() - self.began
+            t.append(f"\n{SPIN[self.frame % len(SPIN)]} ", style="bold yellow")
+            t.append(f"{self.phase}…", style="yellow")
+            t.append(f"  ({secs:.0f}s · Esc to hold)", style="dim")
         return t
 
 
@@ -232,6 +261,8 @@ class DucaleApp(App):
             self._append(Static(HELP, classes="note"))
             return
         view = TurnView(line)
+        view.start()
+        self._view = view
         self._append(view)
         self.busy = True
         self.query_one("#prompt", Input).disabled = True
@@ -264,6 +295,8 @@ class DucaleApp(App):
         self.call_after_refresh(self.query_one("#log", VerticalScroll).scroll_end, animate=False)
 
     def _done(self):
+        if getattr(self, "_view", None) is not None:
+            self._view.finish()
         self.busy = False
         box = self.query_one("#prompt", Input)
         box.disabled = False

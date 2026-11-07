@@ -286,6 +286,19 @@ class Tui(unittest.IsolatedAsyncioTestCase):
                 self.assertIsInstance(agent.link, NoLink)
                 self.assertIn("went quiet", self._notes(app))
 
+    async def test_a_running_command_shows_a_spinner_with_what_it_does_and_how_to_stop(self):
+        app, _ = make_app(SlowLink())
+        async with app.run_test(size=(110, 40)) as pilot:
+            app.query_one(Input).value = "take off"
+            await pilot.press("enter")
+            await pilot.pause(0.5)
+            self.assertTrue(app.busy)
+            live = app.transcript()
+            self.assertRegex(live, r"[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] take off.*… +\(\d+s · Esc to hold\)")
+            await pilot.press("escape")
+            await settle(app, pilot)
+            self.assertNotIn("Esc to hold", app.transcript())
+
     async def test_help_and_quit(self):
         app, _ = make_app()
         async with app.run_test(size=(110, 40)) as pilot:
