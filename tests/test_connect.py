@@ -18,6 +18,23 @@ class Stub(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class VlmStub(http.server.BaseHTTPRequestHandler):
+    seen = []
+
+    def do_POST(self):
+        import json
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        VlmStub.seen.append((self.path, body))
+        data = json.dumps({"question": body["question"], "answer": "A man is waving."}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+
 class FakeLink:
     def __init__(self, conn, delay=0.0, fail=None):
         self.conn, self.closed = conn, False
@@ -56,6 +73,18 @@ class Connect(unittest.TestCase):
         link, problems = find_drone(["a"], 1, make)
         self.assertIsNone(link)
         self.assertIn("no PX4 heartbeat", problems["a"])
+
+    def test_a_question_goes_to_the_vlm_endpoint_and_the_answer_comes_back(self):
+        from ducale.camera import Camera
+        from ducale.executor import Executor
+        srv = http.server.HTTPServer(("127.0.0.1", 0), VlmStub)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        cam = Camera(f"http://127.0.0.1:{srv.server_port}")
+        out = Executor(DryRunLink(echo=False), cam).run({"fn": "ask_vlm", "args": {"question": "what is the man doing"}})
+        self.assertTrue(out.startswith("A man is waving."), out)
+        self.assertEqual(VlmStub.seen[-1], ("/vlm/query", {"question": "what is the man doing"}))
 
     def test_describe(self):
         self.assertEqual(describe_connections(DryRunLink(), DryRunCamera(), True), "dry-run")

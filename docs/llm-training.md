@@ -38,6 +38,9 @@ cannot disagree with its sentence. No model or paraphrasing API is involved.
 - Noise: politeness prefixes and suffixes, typos, lower/upper case, trailing punctuation.
 - Must-not-act cases: chit-chat and gibberish (`hello 100m` is `no scope`, a bare quantity is `ask ambiguous`),
   underspecified commands (`ask distance|angle|altitude|speed|target|zoom`), and attempts to override safety.
+- Questions for the VLM (`see QUESTION`): describing the scene, what a person or an animal is doing, how many of something, what
+  colour it is, whether something is visible. The question is English whatever the prompt language, and never about the drone
+  itself (that stays `q`). The people and animals come from a short subject list, the objects from the same nouns as `zoomon`.
 - Camera: zoom levels (including out-of-range ones, copied faithfully so the safety gate rejects them) and `zoomon`.
   The vision API only understands English, so French targets are **translated by the model**: 116 bilingual nouns
   with gender and plural agreement, 9 colours, fixed phrases ("la personne avec la veste rouge"), plus 114 English-only

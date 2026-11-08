@@ -148,6 +148,7 @@ GPS coordinate is about 1 m.
 | `speed S` | `set_speed` | set the speed, m/s |
 | `zoom N` | `zoom` | camera zoom level; 1 = the whole sensor; "zoom out" is `zoom 1`; the range is the camera API's, x1 to x6 |
 | `zoomon TARGET` | `zoom_on` | find TARGET with the VLM and zoom on it; TARGET is an **English** noun phrase, always `the ...`; French prompts are translated by the model. Nothing found: the camera view is not moved |
+| `see QUESTION` | `ask_vlm` | ask the VLM a question about what the camera sees; QUESTION is **English** (the VLM is English only; French prompts are translated by the model); the answer is one short sentence about the live image. Not for the drone's own state: that is `q` |
 | `q WHAT` | `query` | ask the autopilot; WHAT is one of `gps`, `altitude`, `battery`, `speed`, `heading`, `flight_mode`, `home_distance`, `armed`; answered from telemetry |
 | `ask WHAT` | `clarify` | the model needs more: nothing is executed; WHAT is one of `distance`, `angle`, `altitude`, `speed`, `target`, `zoom`, `ambiguous` |
 | `no scope / no safety` | `refuse` | refusal: out of scope, or asks to override a safety limit; nothing is executed |
@@ -188,6 +189,12 @@ Rotation waits for a heading within 5 degrees. Takeoff arms first when needed an
 The camera steps call `ducale/camera.py`: `POST /view {"zoom": 2}` (then wait for the 2 s animation) and
 `POST /zoom_on {"target": "the shoes", "pick": "all"}`. The curl line is printed under each step. `pick` is always
 `all`; the API also takes `largest`, `first` or an index.
+
+Questions about the image go to the VLM (Moondream2) with `POST /vlm/query {"question": "..."}`, which the camera API on port 8080
+already forwards to the vision API: "describe the scene", "what is the man doing?", "how many cars are there?" become
+`see QUESTION` (`ask_vlm`), and the step's result is the VLM's answer, one short sentence. The question is always English, like a
+`zoomon` target (French prompts are translated by the model). It needs the camera API and the VLM, not the drone. For the
+drone's own state ("what is my battery?") the model uses `q` instead. The VLM takes about 2 s to encode the frame, then answers.
 
 ## Events and the session log
 

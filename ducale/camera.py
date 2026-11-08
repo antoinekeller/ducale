@@ -79,6 +79,12 @@ class Camera:
         self._settle()
         return round(self.view().get("zoom", level), 2)
 
+    def query(self, question):
+        """Ask the VLM (Moondream2) a question about the live image: {"answer": "...", ...}. One short sentence."""
+        body = {"question": question}
+        self.last_curl = self.curl("/vlm/query", body)
+        return self._request("/vlm/query", body, timeout=90)         # encode the frame (~2 s) then answer
+
     def zoom_on(self, target, pick="all"):
         body = {"target": target, "pick": pick}
         self.last_curl = self.curl("/zoom_on", body)
@@ -104,6 +110,10 @@ class DryRunCamera(Camera):
         self.last_curl = self.curl("/view", {"zoom": int(level) if float(level).is_integer() else level})
         self.zoom = float(level)
         return self.zoom
+
+    def query(self, question):
+        self.last_curl = self.curl("/vlm/query", {"question": question})
+        return {"question": question, "answer": None, "dry_run": True}
 
     def zoom_on(self, target, pick="all"):
         self.last_curl = self.curl("/zoom_on", {"target": target, "pick": pick})

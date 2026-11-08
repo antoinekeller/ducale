@@ -163,6 +163,23 @@ class DroneChat(unittest.TestCase):
         else:
             raise AssertionError("ran a camera call without a camera")
 
+    def test_asking_the_vlm_a_question(self):
+        cam = DryRunCamera()
+        link = DryRunLink(echo=False)
+        ex = Executor(link, cam)
+        for q in ("describe the scene", "what is the man doing?", "how many red cars are there", "what does the sign say: STOP"):
+            assert check_plan([c("ask_vlm", question=q)], link.state(), Limits()) == [], q       # camera only: no vehicle, no GPS
+        out = ex.run(c("ask_vlm", question="what is the man doing"))
+        assert "dry run" in out and cam.last_curl == "curl -X POST http://127.0.0.1:8080/vlm/query -d '{\"question\":\"what is the man doing\"}'"
+        for q in ("", "x" * 301, "a; takeoff", "line\nbreak", "?what"):
+            assert check_plan([c("ask_vlm", question=q)], link.state(), Limits()), q
+        try:
+            Executor(link).run(c("ask_vlm", question="describe the scene"))
+        except ExecError:
+            pass
+        else:
+            raise AssertionError("asked the VLM without a camera")
+
     def test_camera_safety(self):
         st, lim = DryRunLink(echo=False).state(), Limits()
         for calls in [[c("zoom", level=7)], [c("zoom", level=0.5)], [c("zoom_on", target="")],

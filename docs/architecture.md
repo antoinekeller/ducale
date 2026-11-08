@@ -97,7 +97,7 @@ step that fails stops the rest. "Find a person and zoom on it" is the reference 
 
 ### Phase 1, what was done and how it was checked
 
-The chat client became the `ducale` Python package: a tool registry (16 tools, one definition each), generic engines for the
+The chat client became the `ducale` Python package: a tool registry (17 tools, one definition each), generic engines for the
 language, the safety gate and the executor, an event stream with a plain-text renderer and a JSON-lines log, and the
 model backends. The behaviour did not change: 15 golden transcripts (including 3 end-to-end REPL runs) pass byte for
 byte, and a one-off differential run compared the old hand-written modules with the new ones on 60,000 random inputs per

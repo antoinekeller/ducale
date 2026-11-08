@@ -18,10 +18,12 @@ checked in the code; otherwise it is a guess and says so.
   "Looking for the paintings", "VLM found 3 objects", "Zooming to the paintings". Needs the executor to report sub-steps
   (a progress event from `zoom_on`, and the camera API's answer split into found / zoomed), then the plan view and the spinner
   line in `ducale/tui.py` to show them, and the plain prompt to print them.
-- **Questions to the VLM, not only zoom.** Later Qwen should also accept "describe the scene", "what is the man doing?",
-  "how many cushions are there?", answered like a plain moondream2 query, with the answer shown in the UI. Needs a new tool
-  (e.g. `ask_vlm TEXT`) in the registry, a query endpoint on the camera/vision API, dataset examples, and a way to show a text
-  answer instead of a step result. Free-text questions need their own rule: the zoom-target rule (`TARGET_RE`) only fits short object names.
+- **Questions to the VLM** ("describe the scene", "what is the man doing?", "how many cushions are there?"). Done in the code:
+  the vision API already had `POST /vlm/query`, so the Jetson needs no change; `ducale` has a new tool `ask_vlm` (`see QUESTION`)
+  and the dataset generator makes the questions (`gen_see`, EN and FR, always an English question). **Still to do: retrain on thor
+  (this comes with the "look left" data, so one run, e.g. `qwen05_v10`), check the exact-match score and the new `ask_vlm` rows
+  separately, then deploy the model and `scripts/deploy.sh ducale`.** Later: a longer answer for "describe the scene" (the API takes
+  `brief: false`), an answer shown more prominently than a step result, and asking about a window of the view instead of the whole field.
 
 ## Known limitations (from the build, not new)
 

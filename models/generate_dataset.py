@@ -533,10 +533,12 @@ def _vowel_fr(w):  # elision: l'arbre, l'hôpital (mute h), but le hangar (aspir
     return _vowel(w) or w.startswith(("hôpital", "homme"))
 
 
-def zoom_target(rng, lang, pool):
-    """-> (text for the prompt, English label 'the ...'). The label never changes with the prompt language."""
+def zoom_target(rng, lang, pool, plural=None, colorless=False):
+    """-> (text for the prompt, English label 'the ...'). The label never changes with the prompt language.
+    plural / colorless force the number or drop the colour (for questions like "how many cars"); the random draws are the same."""
     global _TAG
-    if rng.random() < 0.12:  # fixed phrases, split by index like the rest
+    fixed = rng.random() < 0.12
+    if fixed and plural is None and not colorless:  # fixed phrases, split by index like the rest
         items = PHRASES
         idx = [i for i in range(len(items)) if (i % 4 == 3) == (pool == "test")]
         en, fr = items[rng.choice(idx)]
@@ -550,8 +552,11 @@ def zoom_target(rng, lang, pool):
         en_s, en_p, fr_s, fr_p, g = w, plural_en(w), None, None, None
     else:
         en_s, en_p, fr_s, fr_p, g = pick(rng, NOUNS, npool)
-    plural = rng.random() < 0.4
+    drawn = rng.random() < 0.4
+    plural = drawn if plural is None else plural
     color = rng.choice(COLORS) if rng.random() < 0.4 else None
+    if colorless:
+        color = None
     en_noun, fr_noun = (en_p, fr_p) if plural else (en_s, fr_s)
     label = "the " + (color[0] + " " if color else "") + en_noun
     if lang == "en":
@@ -579,6 +584,111 @@ def gen_zoom_on(rng, lang, pool):
     text = pick(rng, T_ZOOM_ON[lang], pool).format(t=t_txt)
     _TAG = tag
     return text, [call("zoom_on", target=label)]
+
+
+# Questions for the VLM (ask_vlm, compact `see QUESTION`): about the camera image, never the drone's own state (that is `query`).
+# The question is always English, whatever the language of the prompt: the VLM is English only. Each entry is (prompt, question);
+# {t} is the noun phrase as written in the prompt, {q} the English "the ..." label, {n} / {nq} the bare plural (prompt / English).
+SEE_SCENE = {
+    "en": [("describe the scene", "describe the scene"), ("what do you see?", "what do you see"),
+           ("what do you see in the image?", "what do you see in the image"), ("what's in the picture?", "what is in the picture"),
+           ("describe what you see", "describe what you see"), ("what is in front of the camera?", "what is in front of the camera"),
+           ("tell me what the camera sees", "what does the camera see"), ("what's going on?", "what is going on in the image"),
+           ("describe the image", "describe the image"), ("what is visible right now?", "what is visible"),
+           ("give me a description of the view", "describe the scene"), ("what is that?", "what is this"),
+           ("what can you see?", "what do you see"), ("what's on the camera?", "what is in front of the camera"),
+           ("can you describe the view?", "describe the scene"), ("tell me what you see", "what do you see")],
+    "fr": [("décris la scène", "describe the scene"), ("qu'est-ce que tu vois ?", "what do you see"),
+           ("que vois-tu sur l'image ?", "what do you see in the image"), ("qu'y a-t-il sur l'image ?", "what is in the picture"),
+           ("décris ce que tu vois", "describe what you see"), ("qu'est-ce qu'il y a devant la caméra ?", "what is in front of the camera"),
+           ("dis-moi ce que la caméra voit", "what does the camera see"), ("que se passe-t-il ?", "what is going on in the image"),
+           ("décris l'image", "describe the image"), ("qu'est-ce qui est visible ?", "what is visible"),
+           ("c'est quoi ça ?", "what is this"), ("fais-moi une description de la vue", "describe the scene"),
+           ("qu'est-ce que tu peux voir ?", "what do you see"), ("qu'est-ce qu'on voit à la caméra ?", "what is in front of the camera"),
+           ("peux-tu décrire la vue ?", "describe the scene"), ("dis-moi ce que tu vois", "what do you see")],
+}
+SEE_DOING = {
+    "en": [("what is {t} doing?", "what is {q} doing"), ("what's {t} doing?", "what is {q} doing"),
+           ("what is {t} up to?", "what is {q} doing"), ("tell me what {t} is doing", "what is {q} doing"),
+           ("is {t} moving?", "is {q} moving"), ("what is {t} doing right now?", "what is {q} doing"),
+           ("is {t} standing still?", "is {q} standing still"), ("describe what {t} is doing", "what is {q} doing")],
+    "fr": [("que fait {t} ?", "what is {q} doing"), ("qu'est-ce que {t} est en train de faire ?", "what is {q} doing"),
+           ("{t} fait quoi ?", "what is {q} doing"), ("dis-moi ce que fait {t}", "what is {q} doing"),
+           ("est-ce que {t} bouge ?", "is {q} moving"), ("que fait {t} en ce moment ?", "what is {q} doing"),
+           ("{t} est immobile ?", "is {q} standing still"), ("décris ce que fait {t}", "what is {q} doing")],
+}
+SEE_COUNT = {
+    "en": [("how many {n} are there?", "how many {nq} are there"), ("how many {n} can you see?", "how many {nq} can you see"),
+           ("count the {n}", "how many {nq} are there"), ("how many {n} do you see?", "how many {nq} can you see"),
+           ("what is the number of {n} in the image?", "how many {nq} are there"), ("count how many {n} there are", "how many {nq} are there"),
+           ("how many {n} are in view?", "how many {nq} are there"), ("tell me how many {n} you see", "how many {nq} can you see")],
+    "fr": [("combien de {n} y a-t-il ?", "how many {nq} are there"), ("combien de {n} vois-tu ?", "how many {nq} can you see"),
+           ("compte les {n}", "how many {nq} are there"), ("il y a combien de {n} ?", "how many {nq} are there"),
+           ("combien de {n} peux-tu voir ?", "how many {nq} can you see"), ("dis-moi combien de {n} il y a", "how many {nq} are there"),
+           ("combien de {n} sont visibles ?", "how many {nq} are there"), ("combien de {n} y a-t-il dans l'image ?", "how many {nq} are there")],
+}
+SEE_COLOR = {
+    "en": [("what color is {t}?", "what color is {q}"), ("what colour is {t}?", "what color is {q}"),
+           ("which color is {t}?", "what color is {q}"), ("tell me the color of {t}", "what color is {q}"),
+           ("what is the color of {t}?", "what color is {q}"), ("what color does {t} have?", "what color is {q}")],
+    "fr": [("de quelle couleur est {t} ?", "what color is {q}"), ("{t} est de quelle couleur ?", "what color is {q}"),
+           ("c'est quelle couleur, {t} ?", "what color is {q}"), ("quelle couleur a {t} ?", "what color is {q}"),
+           ("dis-moi de quelle couleur est {t}", "what color is {q}"), ("{t} est de quelle couleur, déjà ?", "what color is {q}")],
+}
+SEE_PRESENT = {
+    "en": [("do you see {t}?", "do you see {q}"), ("can you see {t}?", "can you see {q}"),
+           ("can you spot {t}?", "can you see {q}"), ("do you spot {t} anywhere?", "do you see {q}"),
+           ("can you find {t} in the image?", "can you see {q}"), ("check if you can see {t}", "can you see {q}")],
+    "fr": [("tu vois {t} ?", "do you see {q}"), ("vois-tu {t} ?", "do you see {q}"),
+           ("est-ce que tu vois {t} ?", "do you see {q}"), ("peux-tu repérer {t} ?", "can you see {q}"),
+           ("tu aperçois {t} ?", "do you see {q}"), ("regarde si tu vois {t}", "can you see {q}")],
+}
+
+
+# who can be "doing" something: (prompt text with article in English, in French, the English label)
+SEE_SUBJECTS = [("the man", "l'homme", "the man"), ("the woman", "la femme", "the woman"), ("the person", "la personne", "the person"),
+                ("the child", "l'enfant", "the child"), ("the dog", "le chien", "the dog"), ("the cat", "le chat", "the cat"),
+                ("the driver", "le conducteur", "the driver"), ("the car", "la voiture", "the car"), ("the truck", "le camion", "the truck"),
+                ("the boat", "le bateau", "the boat"), ("the bird", "l'oiseau", "the bird"), ("the cyclist", "le cycliste", "the cyclist"),
+                ("the worker", "l'ouvrier", "the worker"), ("the horse", "le cheval", "the horse"), ("the guy", "le type", "the man"),
+                ("that man", "cet homme", "the man"), ("the lady", "la dame", "the woman"), ("the kid", "le gamin", "the child")]
+
+
+def _bare(text_, lang):
+    """The noun phrase without its article: 'the red cars' -> 'red cars', 'les voitures rouges' -> 'voitures rouges'."""
+    for art in (("the ", "a ", "an ") if lang == "en" else ("les ", "des ", "le ", "la ", "l'", "un ", "une ")):
+        if text_.startswith(art):
+            return text_[len(art):]
+    return text_
+
+
+def gen_see(rng, lang, pool):
+    global _TAG
+    _TAG = None
+    r = rng.random()
+    if r < 0.30:
+        prompt, question = pick(rng, SEE_SCENE[lang], pool)
+        return prompt, [call("ask_vlm", question=question)]
+    if r < 0.52:
+        en_t, fr_t, label = pick(rng, SEE_SUBJECTS, pool)
+        prompt_t, question_t = pick(rng, SEE_DOING[lang], pool)
+        return prompt_t.format(t=en_t if lang == "en" else fr_t), [call("ask_vlm", question=question_t.format(q=label))]
+    elif r < 0.70:
+        table, kw = SEE_COUNT, dict(plural=True, colorless=True)
+    elif r < 0.82:
+        table, kw = SEE_COLOR, dict(plural=False, colorless=True)
+    else:
+        table, kw = SEE_PRESENT, dict()
+    t_txt, label = zoom_target(rng, lang, pool, **kw)
+    tag = _TAG
+    prompt_t, question_t = pick(rng, table[lang], pool)
+    n = _bare(t_txt, lang)
+    if lang == "fr" and table is SEE_COUNT and n[:1].lower() in "aeiouâéèêîôh":
+        prompt_t = prompt_t.replace("de {n}", "d'{n}")
+    prompt = prompt_t.format(t=t_txt, n=n)
+    question = question_t.format(q=label, nq=_bare(label, "en"))
+    _TAG = tag
+    return prompt, [call("ask_vlm", question=question)]
 
 
 def gen_zoom(rng, lang, pool):
@@ -690,9 +800,9 @@ QUERY_KEYS = list(T_QUERY)
 # weights: actions dominate, but clarify/refuse/query are well represented
 SINGLE = [(gen_move, 12), (gen_move_verb, 12), (gen_move2, 5), (gen_takeoff, 6), (gen_alt, 6), (gen_speed, 5),
           (gen_rotate, 8), (gen_look, 3), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
-          (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12)]
+          (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12), (gen_see, 12)]
 CHAINABLE = [(gen_move, 3), (gen_move_verb, 3), (gen_takeoff, 2), (gen_alt, 2), (gen_speed, 1), (gen_rotate, 3),
-             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2)]
+             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 2)]
 JOIN = {"en": [" then ", " and then ", ", then ", " and ", ". Then ", ", after that "],
         "fr": [" puis ", " et ensuite ", ", puis ", " et ", ". Ensuite ", ", après "]}
 

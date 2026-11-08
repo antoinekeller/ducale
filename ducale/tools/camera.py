@@ -7,6 +7,7 @@ from ..registry import Arg, Tool, register
 
 # What the VLM is asked to find: anything the user can name (USB, Eiffel tower, "red 2CV", accents). Only what would break the
 # compact wire format (';' separates calls) or a JSON body (quote, backslash, control characters) is refused.
+QUESTION_RE = re.compile(r'^[^\W_][^;\x00-\x1f\x7f]*$')          # any question; only ';' (the call separator) and control characters are out
 TARGET_RE = re.compile(r'^[^\W_][^;"\\\x00-\x1f\x7f]*$')
 
 
@@ -46,6 +47,25 @@ def _zoom_on_run(ex, target):
     return f"found {found} '{res.get('target', target)}', zoomed{where}\n      $ {cam.last_curl}"
 
 
+def _ask_vlm_check(sim, a, lim):
+    q = a["question"].strip()
+    if not q or len(q) > 300:
+        return "the question must be 1-300 characters"
+    if not QUESTION_RE.match(q):
+        return "the question must start with a letter or a digit and not contain ; or control characters"
+
+
+def _ask_vlm_run(ex, question):
+    cam = ex.require_camera()
+    try:
+        res = cam.query(question)
+    except CameraError as e:
+        raise ExecError(str(e)) from None
+    if res.get("dry_run"):
+        return f"dry run, not sent\n      $ {cam.last_curl}"
+    return f"{res.get('answer', '').strip() or '(no answer)'}\n      $ {cam.last_curl}"
+
+
 register(Tool("zoom", "camera", "camera zoom level", (Arg("level", float, "x"),),
               numbers("zoom", ("level",), "zoom N"), lambda a: f"zoom camera to x{a['level']:g}",
               run=_zoom_run, check=_zoom_check,
@@ -57,3 +77,10 @@ register(Tool("zoom_on", "camera", "find TARGET with the VLM and zoom on it", (A
               notes="TARGET is an **English** noun phrase, always `the ...`; French prompts are translated by the model. "
                     "Nothing found: the camera view is not moved",
               examples=(("zoom on the shoes", "zoomon the shoes"), ("zoom sur les fleurs", "zoomon the flowers"))))
+register(Tool("ask_vlm", "camera", "ask the VLM a question about what the camera sees", (Arg("question", str),),
+              text("see", "ask_vlm", "question", "see QUESTION"), lambda a: f"ask the camera: {a['question']}",
+              run=_ask_vlm_run, check=_ask_vlm_check,
+              notes="QUESTION is **English** (the VLM is English only; French prompts are translated by the model); the answer is one "
+                    "short sentence about the live image. Not for the drone's own state: that is `q`",
+              examples=(("describe the scene", "see describe the scene"), ("what is the man doing?", "see what is the man doing"),
+                        ("combien y a-t-il de chaises ?", "see how many chairs are there"))))

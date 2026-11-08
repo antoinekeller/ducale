@@ -45,6 +45,25 @@ class Dataset(unittest.TestCase):
                 self.assertEqual(calls[0]["args"]["yaw_deg"], -90, text)
         self.assertTrue(any("look" in r["prompt"] for r in self.train), "no look sentence in train")
 
+    def test_questions_for_the_vlm_are_always_english_and_never_about_the_drone(self):
+        import random
+        rng = random.Random(11)
+        questions = set()
+        for lang in ("en", "fr"):
+            for pool in ("train", "test"):
+                for _ in range(300):
+                    text, calls = g.gen_see(rng, lang, pool)
+                    self.assertEqual([c["fn"] for c in calls], ["ask_vlm"], text)
+                    q = calls[0]["args"]["question"]
+                    self.assertTrue(q.isascii(), (text, q))                                     # French prompts give English questions
+                    self.assertNotRegex(q, r"battery|altitude|gps|my position", text)         # the drone's own state is `query`
+                    questions.add(q)
+        self.assertGreater(len(questions), 60)
+        self.assertIn("describe the scene", questions)
+        self.assertTrue(any(q.startswith("how many ") for q in questions))
+        self.assertTrue(any(q.startswith("what is the man doing") for q in questions))
+        self.assertTrue(any(r["label"]["calls"][0]["fn"] == "ask_vlm" for r in self.train), "no question in train")
+
     def test_same_seed_same_data(self):
         a = g.make_split(random.Random(7), 50, "train")
         b = g.make_split(random.Random(7), 50, "train")
