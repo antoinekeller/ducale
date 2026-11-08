@@ -88,7 +88,8 @@ deployed by `deploy.sh`.
 ## Not in this repo
 
 - The VLM model weights and Python virtualenv (`/home/nano/vlm/env`, ~1.2 GB).
-- The Qwen drone-command model (`/home/nano/drone-ai/models/qwen05_v9`, 954 MB); how to make and install it is in
+- The Qwen drone-command model (`/home/nano/drone-ai/models/qwen05_v10`, about 1 GB): not in git, but `scripts/deploy.sh model` copies it from
+  `models/runs/` (pull it with `scripts/thor.sh pull qwen05_v10`); how to make it is in
   `docs/drone-ai.md`.
 - The Jetson's own `vlm` git repo (local only, no remote) still exists at
   `/home/nano/vlm/.git`; this repo now carries the same code. Prefer editing here.

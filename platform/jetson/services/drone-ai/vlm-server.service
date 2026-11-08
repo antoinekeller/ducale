@@ -10,7 +10,7 @@ User=nano
 WorkingDirectory=/home/nano/drone-ai
 # same unix socket (/tmp/vlm.sock) and status file (/tmp/vlm-status.json) as the old vlm-server.py, so vision-api and
 # video-rtsp keep working unchanged. Qwen is served on http://127.0.0.1:8091/llm
-ExecStart=/home/nano/vlm/env/bin/python3 -u drone_ai_server.py --vlm-snapshot /home/nano/.cache/huggingface/hub/models--vikhyatk--moondream2/snapshots/6b714b26eea5cbd9f31e4edb2541c170afa935ba --llm-path /home/nano/drone-ai/models/qwen05_v9
+ExecStart=/home/nano/vlm/env/bin/python3 -u drone_ai_server.py --vlm-snapshot /home/nano/.cache/huggingface/hub/models--vikhyatk--moondream2/snapshots/6b714b26eea5cbd9f31e4edb2541c170afa935ba --llm-path /home/nano/drone-ai/models/qwen05_v10
 Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1

@@ -137,7 +137,7 @@ sentence shapes).
 
 1. Edit the template lists in `generate_dataset.py` (append to a list rather than inserting: a new item shifts which
    entries are test-only), regenerate, train, evaluate. Look at `failures.jsonl` next to the model, not only the total.
-2. Copy `runs/<name>/merged` to the Jetson as `/home/nano/drone-ai/models/qwen05_v9` and apply the tokenizer fix in
-   `docs/drone-ai.md` (transformers 5 wrote a list where the Jetson's 4.57 expects a dict).
-3. `sudo systemctl restart vlm-server`, then `python3 platform/jetson/tools/check_drone_ai.py` on the Jetson. Its expected answers are
+2. `scripts/thor.sh pull <name>`, set `QWEN_RUN=<name>` in `scripts/manifest.sh` and `--llm-path` in `vlm-server.service` and the server's default, then
+   `scripts/deploy.sh ai`: it copies the model to the Jetson (fixing the tokenizer config for its transformers 4.57) and restarts the server.
+3. On the Jetson run `python3 platform/jetson/tools/check_drone_ai.py` on the Jetson. Its expected answers are
    those of v9, so after a retrain a MISMATCH is a prompt to look, not necessarily a bug.

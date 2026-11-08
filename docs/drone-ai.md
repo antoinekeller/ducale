@@ -13,7 +13,7 @@ commands from `platform/jetson/services/vlm/vlm_api.py`, imported from `/home/na
 
 ```
 POST http://127.0.0.1:8091/llm   {"text": "zoom sur la porte"}  ->  {"out": "zoomon the door", "ms": 465}
-GET  http://127.0.0.1:8091/llm/health                           ->  {"ok": true, "model": "qwen05_v9"}
+GET  http://127.0.0.1:8091/llm/health                           ->  {"ok": true, "model": "qwen05_v10"}
 ```
 
 The endpoint is bound to 127.0.0.1 (`--llm-host` to change it); it only translates text, nothing it returns is
@@ -84,21 +84,17 @@ Things that went wrong on the way, and why the code looks as it does:
 
 ## Install and roll back
 
-The Qwen weights are not in the repo (like the VLM weights); the unit expects them in
-`/home/nano/drone-ai/models/qwen05_v9`. Produce them with `docs/llm-training.md` and copy the folder over, then
-fix its tokenizer config for the Jetson's transformers 4.57, which reads `extra_special_tokens` as a dict while the
-transformers 5 that trained the model wrote a list:
+The Qwen weights are not in the git repo (like the VLM weights) but `scripts/deploy.sh` copies them: get the folder once with
+`scripts/thor.sh pull qwen05_v10` (it lands in `models/runs/qwen05_v10/merged`), and the `model` target rsyncs it to
+`/home/nano/drone-ai/models/qwen05_v10` on the Jetson (about 1 GB, as `nano`, no sudo, only the files that differ, compared by
+checksum). On the way it fixes the tokenizer config for the Jetson's transformers 4.57, which reads `extra_special_tokens` as a dict
+while the transformers 5 that trained the model wrote a list. The run name is `QWEN_RUN` in `scripts/manifest.sh`; the unit's
+`--llm-path` and the server's default must agree with it (a test checks). Older runs stay on the Jetson: deploy never deletes.
 
-```
-python3 - <<'EOF'
-import json; p = "/home/nano/drone-ai/models/qwen05_v9/tokenizer_config.json"
-c = json.load(open(p)); c.pop("extra_special_tokens", None); json.dump(c, open(p, "w"), indent=1)
-EOF
-```
-
-Then `scripts/deploy.sh -d ai` to see the changes and `scripts/deploy.sh ai` to install (one sudo prompt; the model
-takes about 90 s to load, `/zoom_on` answers 503 `vlm_loading` meanwhile). Stop the old `vlm-server` first if it is
-still running with the fp16 model: both together need more memory than the board has.
+`scripts/deploy.sh -d ai` shows what would change (the model files too) and `scripts/deploy.sh ai` installs: it copies the model first,
+then installs the server and the unit and restarts `vlm-server` (one sudo prompt; the models take about 90 s to load,
+`/zoom_on` answers 503 `vlm_loading` meanwhile). Deploying `ai` always includes `model`, and a changed model alone restarts the server.
+Stop the old `vlm-server` first if it is still running with the fp16 model: both together need more memory than the board has.
 
 The unit allows 3 failed starts per 15 minutes (`StartLimitBurst`): a start that gets past the imports costs a
 full load, and an endless restart loop would keep the board busy and short of memory. Watch with
@@ -112,7 +108,7 @@ Jetson the replaced unit was also saved as `/etc/systemd/system/vlm-server.servi
 | flag | default | |
 |---|---|---|
 | `--vlm-snapshot` | HF cache snapshot `6b714b26...` | folder with `model.safetensors` |
-| `--llm-path` | `/home/nano/drone-ai/models/qwen05_v9` | Qwen model folder |
+| `--llm-path` | `/home/nano/drone-ai/models/qwen05_v10` | Qwen model folder |
 | `--no-int8` | off | load moondream the original way, for an A/B comparison (needs about 1.3 GB more) |
 | `--no-llm` | off | VLM only |
 | `--compile` | off | `torch.compile` the VLM like `vlm-server.py` did |

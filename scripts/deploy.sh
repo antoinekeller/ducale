@@ -4,7 +4,8 @@
 #   scripts/deploy.sh -d [target...]   show what differs from the Jetson (no changes)
 #   scripts/deploy.sh    [target...]   install changed files, restart their services
 #
-# Targets: video mavlink vlm ai ducale console vision image network   (default: all but "network")
+# Targets: video mavlink vlm ai model ducale console vision image network   (default: all but "network")
+#          "model" copies the Qwen folder (QWEN_RUN in manifest.sh) to the Jetson; "ai" always brings it along
 # Env:     JETSON_HOST  ssh destination (default nano@192.168.55.1, the USB link)
 #
 # Only files that differ are touched. Each replaced file is first copied to
@@ -21,10 +22,11 @@ DIFF_ONLY=0
 
 if [[ "${1:-}" == "-d" || "${1:-}" == "--diff" ]]; then DIFF_ONLY=1; shift; fi
 TARGETS=("$@")
-[[ ${#TARGETS[@]} -eq 0 ]] && TARGETS=(video mavlink vlm ai ducale console vision image)
+[[ ${#TARGETS[@]} -eq 0 ]] && TARGETS=(video mavlink vlm ai model ducale console vision image)
 
 want() { local t; for t in "${TARGETS[@]}"; do [[ "$t" == "$1" ]] && return 0; done; return 1; }
 
+want ai && ! want model && TARGETS+=(model)     # the server is useless without the model its unit points at
 for t in "${TARGETS[@]}"; do
   [[ -n "${RESTART[$t]+x}" ]] || { echo "unknown target: $t (have: ${!RESTART[*]})" >&2; exit 2; }
 done
@@ -44,8 +46,35 @@ for line in "${MANIFEST[@]}"; do
   fi
 done
 
-if [[ ${#changed[@]} -eq 0 ]]; then echo "Nothing to deploy."; exit 0; fi
+# ---- the Qwen model folder (~1 GB): rsync as nano (no sudo), compared by checksum; the tokenizer config is fixed on the way
+# (transformers 5 wrote a list for extra_special_tokens where the Jetson's 4.57 expects a dict: drop it) ----------------------
+model_changed=0
+if want model; then
+  msrc="models/runs/$QWEN_RUN/merged"; mdest="$MODEL_DIR/$QWEN_RUN"
+  [[ -d "$msrc" ]] || { echo "missing in repo: $msrc (get it with: scripts/thor.sh pull $QWEN_RUN)" >&2; exit 1; }
+  TOK="$(mktemp)"; trap 'rm -rf "${STAGE:-}" "$TOK"' EXIT
+  python3 - "$msrc/tokenizer_config.json" "$TOK" <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1]))
+if isinstance(c.get("extra_special_tokens"), list):
+    c.pop("extra_special_tokens")
+json.dump(c, open(sys.argv[2], "w"), indent=1)
+PY
+  RSYNC=(rsync -a --checksum --exclude tokenizer_config.json -e "ssh -o BatchMode=yes -o ConnectTimeout=5")
+  mlist="$("${RSYNC[@]}" -n --itemize-changes "$msrc/" "$HOST:$mdest/" | grep -E '^[<>c]f' || true)"
+  tok_same=1; "${SSH[@]}" "$HOST" "cat '$mdest/tokenizer_config.json'" 2>/dev/null | cmp -s - "$TOK" || tok_same=0
+  if [[ -n "$mlist" || $tok_same -eq 0 ]]; then
+    model_changed=1
+    printf '  CHANGED  %-8s %s (%s files)\n' model "$mdest" "$(( $(printf '%s' "$mlist" | grep -c . || true) + 1 - tok_same ))"
+  else
+    printf '  same     %-8s %s\n' model "$mdest"
+  fi
+fi
+
+if [[ ${#changed[@]} -eq 0 && $model_changed -eq 0 ]]; then echo "Nothing to deploy."; exit 0; fi
 if [[ $DIFF_ONLY -eq 1 ]]; then
+  [[ $model_changed -eq 1 ]] && { echo; echo "--- model $mdest: files that would be copied"; printf '%s\n' "$mlist"; \
+    [[ $tok_same -eq 0 ]] && echo "(and tokenizer_config.json, fixed for the Jetson's transformers)"; }
   echo
   for line in "${changed[@]}"; do
     IFS='|' read -r target src dest mode owner <<<"$line"
@@ -55,8 +84,15 @@ if [[ $DIFF_ONLY -eq 1 ]]; then
   exit 0
 fi
 
-# ---- stage files + a remote apply script, then run it with one sudo ----------
-STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
+# ---- copy the model first (the restart below must find it), then stage files + a remote apply script, one sudo ----------
+if [[ $model_changed -eq 1 ]]; then
+  echo "Copying $QWEN_RUN to $mdest (about 1 GB)..."
+  "${RSYNC[@]}" --info=progress2 "$msrc/" "$HOST:$mdest/"
+  scp -q -o BatchMode=yes "$TOK" "$HOST:$mdest/tokenizer_config.json"
+  echo "  model copied"
+fi
+
+STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE" "${TOK:-}"' EXIT
 mkdir -p "$STAGE/files"
 {
   echo '#!/usr/bin/env bash'
@@ -77,6 +113,7 @@ for line in "${changed[@]}"; do
     for svc in ${RESTART[$target]}; do echo "restart[$svc]=1"; done
   } >> "$STAGE/apply.sh"
 done
+if [[ $model_changed -eq 1 ]]; then for svc in ${RESTART[model]}; do echo "restart[$svc]=1" >> "$STAGE/apply.sh"; done; fi
 cat >> "$STAGE/apply.sh" <<'EOF'
 [ "$units" = 1 ] && systemctl daemon-reload
 rc=0

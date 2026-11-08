@@ -51,6 +51,21 @@ class Repo(unittest.TestCase):
             for svc in services.split():
                 self.assertIn(svc, units, f"{target} restarts {svc} but no such unit is deployed")
 
+    def test_the_model_deployed_is_the_one_the_unit_and_the_server_point_at(self):
+        out = subprocess.run(["bash", "-c", 'source scripts/manifest.sh; echo "$QWEN_RUN $MODEL_DIR"; echo "${RESTART[model]}"'],
+                             cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+        run, model_dir, restart = out[0], out[1], out[2]
+        path = f"{model_dir}/{run}"
+        with open(os.path.join(ROOT, "platform/jetson/services/drone-ai/vlm-server.service")) as f:
+            self.assertIn(f"--llm-path {path}\n", f.read())
+        with open(os.path.join(ROOT, "platform/jetson/services/drone-ai/drone_ai_server.py")) as f:
+            self.assertIn(f'default="{path}"', f.read())
+        self.assertEqual(restart, "vlm-server")                       # a new model needs the server restarted
+        with open(os.path.join(ROOT, "scripts/deploy.sh")) as f:
+            deploy = f.read()
+        self.assertIn("ai model ducale", deploy)                      # deployed by default
+        self.assertIn("want ai && ! want model", deploy)              # and always together with the server
+
     def test_keepalive_is_bound_to_the_video_service(self):
         with open(os.path.join(ROOT, "platform/jetson/services/video-streaming/video-keepalive.service")) as f:
             unit = f.read()

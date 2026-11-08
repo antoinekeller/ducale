@@ -3,6 +3,12 @@
 # Format:  target | repo path | destination on the Jetson | mode | owner
 # A "target" groups files that are deployed (and restarted) together.
 
+# The Qwen drone-command model: the folder models/runs/<QWEN_RUN>/merged (scripts/thor.sh pull <QWEN_RUN>) is copied to
+# MODEL_DIR/<QWEN_RUN> on the Jetson by the "model" target, and vlm-server.service points at it. Change the run here and in the
+# unit (--llm-path); tests/test_repo.py checks that the two agree. Older runs stay on the Jetson (deploy never deletes).
+QWEN_RUN="qwen05_v10"
+MODEL_DIR="/home/nano/drone-ai/models"
+
 MANIFEST=(
   "video|platform/jetson/services/video-streaming/video-rtsp.py|/usr/local/bin/video-rtsp.py|755|root"
   "video|platform/jetson/services/video-streaming/video-streaming.service|/etc/systemd/system/video-streaming.service|644|root"
@@ -73,6 +79,7 @@ declare -A RESTART=(
   [mavlink]="mavlink-router"
   [vlm]="vlm-server"
   [ai]="vlm-server"
+  [model]="vlm-server"      # restarted only when the model folder changed
   [console]=""
   [ducale]=""
   [image]="image-server"
