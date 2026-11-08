@@ -25,6 +25,15 @@ checked in the code; otherwise it is a guess and says so.
   separately, then deploy the model and `scripts/deploy.sh ducale`.** Later: a longer answer for "describe the scene" (the API takes
   `brief: false`), an answer shown more prominently than a step result, and asking about a window of the view instead of the whole field.
 
+- **A VLM question is far too slow on the Jetson (something is wrong).** Seen on the Jetson: `describe the scene` took more than
+  11 s from Enter to the answer (Qwen was 679 ms). Expected: image encoding about 2 s, the query about 1 s. Not investigated yet.
+  To do: (1) time each stage on the Jetson (snapshot grab from the video pipeline, image encoding, the query itself, the HTTP hops
+  `ducale` -> 8080 -> vision API 8090 -> model server) to find where the ~8 s go; (2) check whether the image is re-encoded for
+  every question (the `image_id` cache of `/vlm/encode` should avoid it) and whether the VLM is competing for memory or the GPU
+  (Qwen now runs in a helper process on the same Jetson, 8 GB shared); (3) **show how the time splits**: the API answer should
+  return `encode_ms` and `query_ms` (and snapshot time), `ducale` shows them under the answer (e.g. `encode 2.1 s · query 0.9 s`)
+  and in the `--log` event.
+
 ## Known limitations (from the build, not new)
 
 - The terminal UI has never run on a real PX4 or on the Jetson. `textual` is not installed on the Jetson yet
