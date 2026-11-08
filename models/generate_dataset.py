@@ -645,6 +645,75 @@ SEE_PRESENT = {
 }
 
 
+# Free questions people really ask a VLM about a drone's view: (English prompt, French prompt[, the English question when it
+# differs from the prompt]). Train and test banks are separate lists, so the test measures questions never seen in training.
+SEE_BANK_TRAIN = [
+    ("what is in the scene?", "qu'y a-t-il dans la scène ?"), ("guess the season", "devine la saison"),
+    ("what time could it be?", "quelle heure peut-il être ?"), ("can you see a road?", "tu vois une route ?"),
+    ("is it day or night?", "c'est le jour ou la nuit ?"), ("can you see water?", "tu vois de l'eau ?"),
+    ("has this field been harvested?", "ce champ a-t-il été récolté ?"), ("guess the location", "devine l'endroit"),
+    ("is it safe to land here?", "est-ce que c'est sûr d'atterrir ici ?"),
+    ("guess the age of the person", "devine l'âge de la personne"), ("male or female?", "homme ou femme ?"),
+    ("does he wear a cap?", "est-ce qu'il porte une casquette ?"), ("does he have sunglasses?", "a-t-il des lunettes de soleil ?"),
+    ("is the guy sitting or standing?", "le type est assis ou debout ?"), ("is he holding something?", "tient-il quelque chose ?"),
+    ("what's the shirt color?", "de quelle couleur est sa chemise ?"),
+    ("does he look dangerous?", "a-t-il l'air dangereux ?"), ("read the license plate", "lis la plaque d'immatriculation"),
+    ("what brand is the car?", "quelle est la marque de la voiture ?"), ("is the car parked or driving?", "la voiture est garée ou elle roule ?"),
+    ("is there any open door?", "y a-t-il une porte ouverte ?"), ("are the lights on?", "les lumières sont allumées ?"),
+    ("what is the weather like?", "quel temps fait-il ?"), ("is it raining?", "est-ce qu'il pleut ?"),
+    ("is the road wet?", "la route est mouillée ?"), ("is there any smoke?", "y a-t-il de la fumée ?"),
+    ("can you see any animals?", "tu vois des animaux ?"), ("is anyone waving?", "quelqu'un fait-il signe ?"),
+    ("what is written on the sign?", "qu'est-ce qui est écrit sur le panneau ?"),
+    ("is the building damaged?", "le bâtiment est-il endommagé ?"), ("what is the person wearing?", "que porte la personne ?"),
+    ("is the gate open or closed?", "le portail est ouvert ou fermé ?"), ("is anyone inside the car?", "y a-t-il quelqu'un dans la voiture ?"),
+    ("is the field green or brown?", "le champ est vert ou marron ?"), ("what crop is growing here?", "quelle culture pousse ici ?"),
+    ("is it crowded?", "est-ce qu'il y a du monde ?"), ("is there a fire?", "y a-t-il un feu ?"),
+    ("is the ground flat?", "le sol est plat ?"), ("is the water calm?", "l'eau est calme ?"),
+    ("are the people walking or running?", "les gens marchent ou courent ?"), ("what is the license plate number?", "quel est le numéro de la plaque ?"),
+    ("is it sunny?", "il y a du soleil ?"), ("are there any clouds?", "y a-t-il des nuages ?"), ("is the sun low in the sky?", "le soleil est bas ?"),
+    ("what kind of vehicle is this?", "quel type de véhicule est-ce ?"), ("is the person alone?", "la personne est seule ?"),
+    ("is he looking at the camera?", "regarde-t-il la caméra ?"), ("does she wear a hat?", "porte-t-elle un chapeau ?"),
+    ("what is on the roof?", "qu'y a-t-il sur le toit ?"), ("is the window open?", "la fenêtre est ouverte ?"),
+    ("what is the terrain like?", "à quoi ressemble le terrain ?"), ("is there a place to land nearby?", "y a-t-il un endroit où atterrir près d'ici ?"),
+    ("is this a city or the countryside?", "c'est une ville ou la campagne ?"), ("what animal is that?", "c'est quel animal ?"),
+    ("is the tree in bloom?", "l'arbre est en fleurs ?"), ("what language is the sign in?", "le panneau est dans quelle langue ?"),
+    ("is the man carrying a bag?", "l'homme porte un sac ?"), ("how tall is the building?", "quelle est la hauteur du bâtiment ?"),
+    ("is the river frozen?", "la rivière est gelée ?"), ("are there any boats on the water?", "y a-t-il des bateaux sur l'eau ?"),
+    ("is the parking lot full?", "le parking est plein ?"), ("what is the person doing?", "que fait la personne ?"),
+]
+SEE_BANK_TEST = [
+    ("which season is it?", "on est dans quelle saison ?", "guess the season"),
+    ("is it daytime?", "il fait jour ?", "is it day or night"),
+    ("where do you think this is?", "à ton avis, c'est où ?", "guess the location"),
+    ("how old is this person?", "quel âge a cette personne ?", "guess the age of the person"),
+    ("is he wearing sunglasses?", "porte-t-il des lunettes de soleil ?", "does he have sunglasses"),
+    ("can you read the plate?", "tu peux lire la plaque ?", "read the license plate"),
+    ("is the door open?", "la porte est ouverte ?", "is there any open door"),
+    ("is there a lake?", "y a-t-il un lac ?", "can you see water"),
+    ("is the lawn mowed?", "la pelouse est tondue ?"), ("what is the man wearing?", "que porte l'homme ?"),
+    ("is the road busy?", "la route est chargée ?"), ("is there snow on the ground?", "y a-t-il de la neige au sol ?"),
+    ("what color is the roof?", "de quelle couleur est le toit ?"), ("are there power lines?", "y a-t-il des lignes électriques ?"),
+    ("is the woman standing or sitting?", "la femme est debout ou assise ?"), ("is the boat moving?", "le bateau avance ?"),
+    ("is it foggy?", "il y a du brouillard ?"), ("what is he holding?", "qu'est-ce qu'il tient ?"),
+    ("is this a good place to land?", "c'est un bon endroit pour atterrir ?", "is it safe to land here"),
+    ("is the barn open?", "la grange est ouverte ?"), ("is the car moving?", "la voiture bouge ?"),
+    ("what is the dog doing?", "que fait le chien ?"), ("is the sky clear?", "le ciel est dégagé ?"),
+    ("is the crowd large?", "la foule est grande ?"),
+]
+
+
+def _canon(question):
+    """The English question the model must write: the prompt without its closing punctuation, no contraction of 'what is'."""
+    return question.strip().rstrip("?!. ").replace("What's", "What is").replace("what's", "what is")
+
+
+def _bank_entry(rng, lang, pool):
+    en, fr, *canon = rng.choice(SEE_BANK_TEST if pool == "test" else SEE_BANK_TRAIN)
+    if lang == "en":
+        return en, _canon(en)                                  # an English question is copied as asked
+    return fr, (canon[0] if canon else _canon(en))             # a French one is translated (to the given wording if there is one)
+
+
 # who can be "doing" something: (prompt text with article in English, in French, the English label)
 SEE_SUBJECTS = [("the man", "l'homme", "the man"), ("the woman", "la femme", "the woman"), ("the person", "la personne", "the person"),
                 ("the child", "l'enfant", "the child"), ("the dog", "le chien", "the dog"), ("the cat", "le chat", "the cat"),
@@ -666,15 +735,19 @@ def gen_see(rng, lang, pool):
     global _TAG
     _TAG = None
     r = rng.random()
-    if r < 0.30:
+    if r < 0.15:
         prompt, question = pick(rng, SEE_SCENE[lang], pool)
         return prompt, [call("ask_vlm", question=question)]
+    if r < 0.55:
+        prompt, question = _bank_entry(rng, lang, pool)
+        return prompt, [call("ask_vlm", question=question)]
+    r = 0.5 + (r - 0.55) * 0.5 / 0.45                      # the rest of the old split: doing, count, colour, presence
     if r < 0.52:
         en_t, fr_t, label = pick(rng, SEE_SUBJECTS, pool)
         prompt_t, question_t = pick(rng, SEE_DOING[lang], pool)
         return prompt_t.format(t=en_t if lang == "en" else fr_t), [call("ask_vlm", question=question_t.format(q=label))]
     elif r < 0.70:
-        table, kw = SEE_COUNT, dict(plural=True, colorless=True)
+        table, kw = SEE_COUNT, dict(plural=True, colorless=rng.random() < 0.5)
     elif r < 0.82:
         table, kw = SEE_COLOR, dict(plural=False, colorless=True)
     else:
@@ -800,9 +873,9 @@ QUERY_KEYS = list(T_QUERY)
 # weights: actions dominate, but clarify/refuse/query are well represented
 SINGLE = [(gen_move, 12), (gen_move_verb, 12), (gen_move2, 5), (gen_takeoff, 6), (gen_alt, 6), (gen_speed, 5),
           (gen_rotate, 8), (gen_look, 3), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
-          (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12), (gen_see, 12)]
+          (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12), (gen_see, 18)]
 CHAINABLE = [(gen_move, 3), (gen_move_verb, 3), (gen_takeoff, 2), (gen_alt, 2), (gen_speed, 1), (gen_rotate, 3),
-             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 2)]
+             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3)]
 JOIN = {"en": [" then ", " and then ", ", then ", " and ", ". Then ", ", after that "],
         "fr": [" puis ", " et ensuite ", ", puis ", " et ", ". Ensuite ", ", après "]}
 

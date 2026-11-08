@@ -41,6 +41,9 @@ cannot disagree with its sentence. No model or paraphrasing API is involved.
 - Questions for the VLM (`see QUESTION`): describing the scene, what a person or an animal is doing, how many of something, what
   colour it is, whether something is visible. The question is English whatever the prompt language, and never about the drone
   itself (that stays `q`). The people and animals come from a short subject list, the objects from the same nouns as `zoomon`.
+  A bank of about 90 free questions people really ask (season, time of day, weather, roads and water, "is it safe to land here?",
+  age and clothes of a person, vehicle brand and plate, open doors and lights...) has French wordings, and 24 of them are held out for the
+  test set. An English question is copied as asked; a French one is translated.
 - Camera: zoom levels (including out-of-range ones, copied faithfully so the safety gate rejects them) and `zoomon`.
   The vision API only understands English, so French targets are **translated by the model**: 116 bilingual nouns
   with gender and plural agreement, 9 colours, fixed phrases ("la personne avec la veste rouge"), plus 114 English-only

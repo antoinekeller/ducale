@@ -64,6 +64,20 @@ class Dataset(unittest.TestCase):
         self.assertTrue(any(q.startswith("what is the man doing") for q in questions))
         self.assertTrue(any(r["label"]["calls"][0]["fn"] == "ask_vlm" for r in self.train), "no question in train")
 
+    def test_the_question_bank_english_is_copied_and_train_and_test_banks_do_not_overlap(self):
+        import random
+        train_q = {e[0] for e in g.SEE_BANK_TRAIN}
+        test_q = {e[0] for e in g.SEE_BANK_TEST}
+        self.assertFalse(train_q & test_q)
+        rng = random.Random(2)
+        for pool, bank in (("train", g.SEE_BANK_TRAIN), ("test", g.SEE_BANK_TEST)):
+            for _ in range(200):
+                prompt, question = g._bank_entry(rng, "en", pool)
+                self.assertIn(prompt, [e[0] for e in bank])
+                self.assertEqual(question, g._canon(prompt))                   # copied, with the question mark dropped
+                self.assertNotIn("what's", question)
+        self.assertEqual(g._canon("What's the shirt color?"), "What is the shirt color")
+
     def test_same_seed_same_data(self):
         a = g.make_split(random.Random(7), 50, "train")
         b = g.make_split(random.Random(7), 50, "train")
