@@ -1,11 +1,12 @@
-# Drone AI server: moondream2 (int8) and the Qwen command model in one process
+# Drone AI server: moondream2 (int8); the Qwen command model is loaded by ducale
 
 `platform/jetson/services/drone-ai/drone_ai_server.py` replaces the original fp16 `vlm-server.py` as the process behind
-`vlm-server.service`. It loads two models into **one** process and one CUDA context:
-
-- **moondream2**, with the text and vision linear layers in int8 (the vision API and `/zoom_on` use it);
-- **Qwen2.5-0.5B-Instruct**, fine-tuned (`models/`) to turn "zoom sur les fleurs" or "go forward 10 m" into a compact
-  command, in bf16 (not quantised).
+`vlm-server.service`. The service runs it with `--no-llm`: it holds **only the VLM**, moondream2 with the text and vision
+linear layers in int8 (the vision API and `/zoom_on` use it). The Qwen2.5-0.5B-Instruct command model (fine-tuned in `models/`,
+bf16, not quantised) is **not** loaded by the service: `ducale` loads it itself when it starts, in a helper process run by this
+environment's python (it has torch), and it is gone when ducale exits, exactly like on the laptop. So the model's ~1 GB of
+memory is only taken while ducale runs. The server can still serve Qwen if started without `--no-llm` (below), which is how it
+ran before, with one process and one CUDA context for both models.
 
 It is a drop-in for the old server: same unix socket `/tmp/vlm.sock`, same msgpack protocol (the `VlmApi`
 commands from `platform/jetson/services/vlm/vlm_api.py`, imported from `/home/nano/vlm`), same status file
@@ -18,7 +19,7 @@ GET  http://127.0.0.1:8091/llm/health                           ->  {"ok": true,
 
 The endpoint is bound to 127.0.0.1 (`--llm-host` to change it); it only translates text, nothing it returns is
 executed by the server. `ducale` (`docs/ducale.md`) is its client. A lock serialises GPU use, so an LLM
-request waits while a VLM request is running and the other way round.
+request waits while a VLM request is running and the other way round. (Only without `--no-llm`.)
 
 ## Why one process, and why int8
 
@@ -91,9 +92,9 @@ checksum). On the way it fixes the tokenizer config for the Jetson's transformer
 while the transformers 5 that trained the model wrote a list. The run name is `QWEN_RUN` in `scripts/manifest.sh`; the unit's
 `--llm-path` and the server's default must agree with it (a test checks). Older runs stay on the Jetson: deploy never deletes.
 
-`scripts/deploy.sh -d ai` shows what would change (the model files too) and `scripts/deploy.sh ai` installs: it copies the model first,
-then installs the server and the unit and restarts `vlm-server` (one sudo prompt; the models take about 90 s to load,
-`/zoom_on` answers 503 `vlm_loading` meanwhile). Deploying `ai` always includes `model`, and a changed model alone restarts the server.
+`scripts/deploy.sh -d ducale ai` shows what would change (the model files too) and `scripts/deploy.sh ducale ai` installs. A changed `ai`
+restarts `vlm-server` (one sudo prompt; the VLM takes about 90 s to load, `/zoom_on` answers 503 `vlm_loading` meanwhile). Deploying
+`ducale` always includes `model`; a changed model alone restarts nothing and needs no sudo, since `ducale` loads it when it starts.
 Stop the old `vlm-server` first if it is still running with the fp16 model: both together need more memory than the board has.
 
 The unit allows 3 failed starts per 15 minutes (`StartLimitBurst`): a start that gets past the imports costs a
@@ -110,7 +111,7 @@ Jetson the replaced unit was also saved as `/etc/systemd/system/vlm-server.servi
 | `--vlm-snapshot` | HF cache snapshot `6b714b26...` | folder with `model.safetensors` |
 | `--llm-path` | `/home/nano/drone-ai/models/qwen05_v10` | Qwen model folder |
 | `--no-int8` | off | load moondream the original way, for an A/B comparison (needs about 1.3 GB more) |
-| `--no-llm` | off | VLM only |
+| `--no-llm` | off (**on in the service**) | VLM only: the Qwen model is left to `ducale` |
 | `--compile` | off | `torch.compile` the VLM like `vlm-server.py` did |
 | `--llm-host`, `--llm-port` | 127.0.0.1, 8091 | where the endpoint listens |
 | `--socket`, `--status` | `/tmp/vlm.sock`, `/tmp/vlm-status.json` | use other paths to test beside the running service |

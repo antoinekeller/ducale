@@ -4,8 +4,9 @@
 # A "target" groups files that are deployed (and restarted) together.
 
 # The Qwen drone-command model: the folder models/runs/<QWEN_RUN>/merged (scripts/thor.sh pull <QWEN_RUN>) is copied to
-# MODEL_DIR/<QWEN_RUN> on the Jetson by the "model" target, and vlm-server.service points at it. Change the run here and in the
-# unit (--llm-path); tests/test_repo.py checks that the two agree. Older runs stay on the Jetson (deploy never deletes).
+# MODEL_DIR/<QWEN_RUN> on the Jetson by the "model" target (which also writes MODEL_DIR/current = the run name). `ducale` loads
+# that model itself when it starts (the launcher reads `current`); the vlm-server service holds the VLM only (--no-llm).
+# Older runs stay on the Jetson (deploy never deletes).
 QWEN_RUN="qwen05_v10"
 MODEL_DIR="/home/nano/drone-ai/models"
 
@@ -45,6 +46,7 @@ MANIFEST=(
   "ducale|ducale/agent.py|/home/nano/drone-ai/ducale/agent.py|664|nano"
   "ducale|ducale/events.py|/home/nano/drone-ai/ducale/events.py|664|nano"
   "ducale|ducale/backends.py|/home/nano/drone-ai/ducale/backends.py|664|nano"
+  "ducale|ducale/qwen_worker.py|/home/nano/drone-ai/ducale/qwen_worker.py|664|nano"
   "ducale|ducale/connect.py|/home/nano/drone-ai/ducale/connect.py|664|nano"
   "ducale|ducale/tui.py|/home/nano/drone-ai/ducale/tui.py|664|nano"
   "ducale|ducale/registry.py|/home/nano/drone-ai/ducale/registry.py|664|nano"
@@ -79,7 +81,7 @@ declare -A RESTART=(
   [mavlink]="mavlink-router"
   [vlm]="vlm-server"
   [ai]="vlm-server"
-  [model]="vlm-server"      # restarted only when the model folder changed
+  [model]=""                # no restart: ducale loads the model when it starts
   [console]=""
   [ducale]=""
   [image]="image-server"

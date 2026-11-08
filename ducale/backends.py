@@ -1,9 +1,10 @@
-"""Where the command model runs: in this process, on a GPU box over SSH, or behind the Jetson's HTTP endpoint.
+"""Where the command model runs: in this process, in a helper process (the Jetson), on a GPU box over SSH, or behind an HTTP endpoint.
 
-All three have translate(text) -> the model's compact answer, and close()."""
+All have translate(text) -> the model's compact answer, and close(). The model is only loaded when ducale starts, and gone when it exits."""
 import json
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 SYSTEM = "Drone command parser."   # the system prompt the model was trained with (models/generate_dataset.py)
@@ -11,16 +12,24 @@ REMOTE = ("bash -lc 'source ~/miniconda3/etc/profile.d/conda.sh && conda activat
           "&& cd ~/drone_llm && python chat.py --raw --model {model} 2>/dev/null'")
 
 
-class SSHModel:
-    """Keeps chat.py --raw running on a remote GPU box; one prompt line in, one compact-output line out."""
+class ProcessModel:
+    """A model running in a child process that speaks one line each way: it prints READY once loaded, then answers every input
+    line with `OUT:<compact answer>`. SSHModel is this on a GPU box, WorkerModel on this machine in another python."""
 
-    def __init__(self, host, model):
-        self.p = subprocess.Popen(["ssh", "-o", "BatchMode=yes", host, REMOTE.format(model=model)],
-                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    where = "the model process"
+
+    def __init__(self, cmd, cwd=None):
+        self.err = tempfile.TemporaryFile()                  # what the child says on stderr, for the error message
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, text=True, bufsize=1, cwd=cwd)
         for line in self.p.stdout:
             if line.strip() == "READY":
                 return
-        raise RuntimeError(f"model on {host} did not start")
+        raise RuntimeError(f"{self.where} did not start{self._why()}")
+
+    def _why(self):
+        self.err.seek(0)
+        tail = self.err.read().decode(errors="replace").strip().splitlines()[-3:]
+        return f": {' | '.join(tail)}" if tail else ""
 
     def translate(self, text):
         self.p.stdin.write(text.replace("\n", " ") + "\n")
@@ -28,10 +37,32 @@ class SSHModel:
         for line in self.p.stdout:
             if line.startswith("OUT:"):
                 return line[4:].strip()
-        raise RuntimeError("model connection closed")
+        raise RuntimeError(f"{self.where} stopped{self._why()}")
 
     def close(self):
         self.p.terminate()
+        try:
+            self.p.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+
+
+class SSHModel(ProcessModel):
+    """Keeps chat.py --raw running on a remote GPU box; one prompt line in, one compact-output line out."""
+
+    def __init__(self, host, model):
+        self.where = f"the model on {host}"
+        super().__init__(["ssh", "-o", "BatchMode=yes", host, REMOTE.format(model=model)])
+
+
+class WorkerModel(ProcessModel):
+    """The model in its own process, run by another python (DUCALE_MODEL_PYTHON) than ducale's: on the Jetson ducale runs with
+    the system python (pymavlink, textual) and the model with the VLM's environment (torch, transformers). It lives as long as ducale."""
+
+    where = "the model worker"
+
+    def __init__(self, python, path):
+        super().__init__([python, "-u", "-m", "ducale.qwen_worker", path], cwd=str(Path(__file__).resolve().parent.parent))
 
 
 class HttpModel:
@@ -126,7 +157,8 @@ def make_model(spec, path):
     if spec == "none":
         return None
     if spec == "local":
-        return LocalModel(path)
+        python = os.environ.get("DUCALE_MODEL_PYTHON")
+        return WorkerModel(python, path) if python else LocalModel(path)
     if spec.startswith("http"):
         return HttpModel(spec)            # e.g. http://127.0.0.1:8091 on the Jetson itself
     return SSHModel(spec, path)

@@ -22,8 +22,9 @@ laptop  (develop, simulate, git)    thor  (train)              Jetson  (deployme
 - **thor** trains and can host both models for development.
 - The **Jetson** is the deployment target and is never edited by hand: `scripts/deploy.sh` ships files from the
   repo and keeps backups.
-- **The agent only needs two URLs**: the Qwen endpoint (`POST /llm`) and the VLM API. Which machine serves them does
-  not matter, so the same code runs against the laptop, thor or the Jetson.
+- **The agent needs a model and the VLM API.** The model is loaded by ducale itself when it starts (in its own process on the Jetson,
+  in-process on the laptop, or on thor over ssh, or an HTTP endpoint if one is running); the VLM is the Jetson's service. The same code
+  runs against the laptop, thor or the Jetson.
 
 ## Repository layout
 

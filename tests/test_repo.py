@@ -51,20 +51,24 @@ class Repo(unittest.TestCase):
             for svc in services.split():
                 self.assertIn(svc, units, f"{target} restarts {svc} but no such unit is deployed")
 
-    def test_the_model_deployed_is_the_one_the_unit_and_the_server_point_at(self):
-        out = subprocess.run(["bash", "-c", 'source scripts/manifest.sh; echo "$QWEN_RUN $MODEL_DIR"; echo "${RESTART[model]}"'],
+    def test_the_server_holds_only_the_vlm_and_ducale_brings_its_own_model(self):
+        out = subprocess.run(["bash", "-c", 'source scripts/manifest.sh; echo "$QWEN_RUN $MODEL_DIR"; echo "[${RESTART[model]}]"'],
                              cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
-        run, model_dir, restart = out[0], out[1], out[2]
-        path = f"{model_dir}/{run}"
+        self.assertEqual(out[2], "[]")                               # copying the model restarts nothing
         with open(os.path.join(ROOT, "platform/jetson/services/drone-ai/vlm-server.service")) as f:
-            self.assertIn(f"--llm-path {path}\n", f.read())
-        with open(os.path.join(ROOT, "platform/jetson/services/drone-ai/drone_ai_server.py")) as f:
-            self.assertIn(f'default="{path}"', f.read())
-        self.assertEqual(restart, "vlm-server")                       # a new model needs the server restarted
+            unit = [l for l in f.read().splitlines() if l.startswith("ExecStart=")][0]
+        self.assertIn("--no-llm", unit)                              # Qwen is loaded by ducale, not by the service
+        self.assertNotIn("--llm-path", unit)
         with open(os.path.join(ROOT, "scripts/deploy.sh")) as f:
             deploy = f.read()
-        self.assertIn("ai model ducale", deploy)                      # deployed by default
-        self.assertIn("want ai && ! want model", deploy)              # and always together with the server
+        self.assertIn("ai model ducale", deploy)                     # the model is deployed by default
+        self.assertIn("want ducale && ! want model", deploy)         # and always together with ducale
+        self.assertIn("/current", deploy)                            # the run the launcher loads is written next to the model
+        with open(os.path.join(ROOT, "ducale/bin/ducale")) as f:
+            launcher = f.read()
+        self.assertIn('models/current', launcher.replace('"$models/current"', "models/current"))
+        self.assertIn("DUCALE_MODEL_PYTHON", launcher)
+        self.assertNotIn("DRONE_LLM=\"${DRONE_LLM:-http://", launcher)  # no endpoint default any more
 
     def test_keepalive_is_bound_to_the_video_service(self):
         with open(os.path.join(ROOT, "platform/jetson/services/video-streaming/video-keepalive.service")) as f:

@@ -5,7 +5,8 @@
 #   scripts/deploy.sh    [target...]   install changed files, restart their services
 #
 # Targets: video mavlink vlm ai model ducale console vision image network   (default: all but "network")
-#          "model" copies the Qwen folder (QWEN_RUN in manifest.sh) to the Jetson; "ai" always brings it along
+#          "model" copies the Qwen folder (QWEN_RUN in manifest.sh) to the Jetson, no sudo, no restart: ducale loads it when it starts;
+#          "ducale" always brings it along
 # Env:     JETSON_HOST  ssh destination (default nano@192.168.55.1, the USB link)
 #
 # Only files that differ are touched. Each replaced file is first copied to
@@ -26,7 +27,7 @@ TARGETS=("$@")
 
 want() { local t; for t in "${TARGETS[@]}"; do [[ "$t" == "$1" ]] && return 0; done; return 1; }
 
-want ai && ! want model && TARGETS+=(model)     # the server is useless without the model its unit points at
+want ducale && ! want model && TARGETS+=(model)     # ducale loads the model itself, so it must be there
 for t in "${TARGETS[@]}"; do
   [[ -n "${RESTART[$t]+x}" ]] || { echo "unknown target: $t (have: ${!RESTART[*]})" >&2; exit 2; }
 done
@@ -63,7 +64,8 @@ PY
   RSYNC=(rsync -a --checksum --exclude tokenizer_config.json -e "ssh -o BatchMode=yes -o ConnectTimeout=5")
   mlist="$("${RSYNC[@]}" -n --itemize-changes "$msrc/" "$HOST:$mdest/" | grep -E '^[<>c]f' || true)"
   tok_same=1; "${SSH[@]}" "$HOST" "cat '$mdest/tokenizer_config.json'" 2>/dev/null | cmp -s - "$TOK" || tok_same=0
-  if [[ -n "$mlist" || $tok_same -eq 0 ]]; then
+  cur_same=1; [[ "$("${SSH[@]}" "$HOST" "cat '$MODEL_DIR/current'" 2>/dev/null)" == "$QWEN_RUN" ]] || cur_same=0    # the run ducale loads
+  if [[ -n "$mlist" || $tok_same -eq 0 || $cur_same -eq 0 ]]; then
     model_changed=1
     printf '  CHANGED  %-8s %s (%s files)\n' model "$mdest" "$(( $(printf '%s' "$mlist" | grep -c . || true) + 1 - tok_same ))"
   else
@@ -74,7 +76,8 @@ fi
 if [[ ${#changed[@]} -eq 0 && $model_changed -eq 0 ]]; then echo "Nothing to deploy."; exit 0; fi
 if [[ $DIFF_ONLY -eq 1 ]]; then
   [[ $model_changed -eq 1 ]] && { echo; echo "--- model $mdest: files that would be copied"; printf '%s\n' "$mlist"; \
-    [[ $tok_same -eq 0 ]] && echo "(and tokenizer_config.json, fixed for the Jetson's transformers)"; }
+    [[ $tok_same -eq 0 ]] && echo "(and tokenizer_config.json, fixed for the Jetson's transformers)"
+    [[ $cur_same -eq 0 ]] && echo "(and $MODEL_DIR/current set to $QWEN_RUN: the model ducale loads)"; }
   echo
   for line in "${changed[@]}"; do
     IFS='|' read -r target src dest mode owner <<<"$line"
@@ -89,7 +92,9 @@ if [[ $model_changed -eq 1 ]]; then
   echo "Copying $QWEN_RUN to $mdest (about 1 GB)..."
   "${RSYNC[@]}" --info=progress2 "$msrc/" "$HOST:$mdest/"
   scp -q -o BatchMode=yes "$TOK" "$HOST:$mdest/tokenizer_config.json"
-  echo "  model copied"
+  "${SSH[@]}" "$HOST" "echo '$QWEN_RUN' > '$MODEL_DIR/current'"
+  echo "  model copied: ducale now loads $QWEN_RUN"
+  [[ ${#changed[@]} -eq 0 ]] && exit 0                       # nothing else to install: no sudo needed
 fi
 
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE" "${TOK:-}"' EXIT
@@ -113,7 +118,6 @@ for line in "${changed[@]}"; do
     for svc in ${RESTART[$target]}; do echo "restart[$svc]=1"; done
   } >> "$STAGE/apply.sh"
 done
-if [[ $model_changed -eq 1 ]]; then for svc in ${RESTART[model]}; do echo "restart[$svc]=1" >> "$STAGE/apply.sh"; done; fi
 cat >> "$STAGE/apply.sh" <<'EOF'
 [ "$units" = 1 ] && systemctl daemon-reload
 rc=0

@@ -2,7 +2,9 @@
 # Run ducale: `ducale` (a symlink to this file in ~/.local/bin on the laptop; ~/drone-ai/bin/ducale on the Jetson).
 # It needs no flags: it finds the drone and camera itself. Flags are passed through to override, e.g. --dry-run, --plain.
 # On the Jetson it defaults to:
-#   LLM    -> http://127.0.0.1:8091   (Qwen inside the combined vlm-server service)
+#   LLM    -> loaded by ducale itself, when it starts, and gone when it exits (like on the laptop): the Qwen folder named in
+#             ~/drone-ai/models/current (written by scripts/deploy.sh), run by the VLM's python (it has torch) in a helper process.
+#             The vlm-server service only holds the VLM. DRONE_LLM=http://127.0.0.1:8091 would use an endpoint instead.
 #   camera -> http://127.0.0.1:8080   (video-rtsp, the default of ducale)
 #   drone  -> tcp:127.0.0.1:5760      (mavlink-router -> the REAL Pixhawk; --no-drone for camera only, --dry-run to simulate)
 # On the laptop (run from the repo) it adds no defaults: the local Qwen and the PX4 SITL port; set DRONE_LLM,
@@ -14,7 +16,9 @@ done
 py="${DUCALE_PYTHON:-/usr/bin/python3}"                                   # the repo's own environment, when there is one
 [ -z "$DUCALE_PYTHON" ] && [ -x "$PWD/.venv/bin/python3" ] && py="$PWD/.venv/bin/python3"
 if [ ! -d "$PWD/platform" ]; then          # installed on the Jetson (the repo, with its platform/ folder, means a laptop)
-  export DRONE_LLM="${DRONE_LLM:-http://127.0.0.1:8091}"
+  models="$PWD/models"
+  [ -z "$DRONE_MODEL" ] && [ -f "$models/current" ] && export DRONE_MODEL="$models/$(cat "$models/current")"
+  export DUCALE_MODEL_PYTHON="${DUCALE_MODEL_PYTHON:-/home/nano/vlm/env/bin/python3}"
   export DRONE_MAVLINK="${DRONE_MAVLINK:-tcp:127.0.0.1:5760}"
 fi
 exec "$py" -m ducale "$@"

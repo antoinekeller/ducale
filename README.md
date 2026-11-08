@@ -62,7 +62,7 @@ The laptop environment is `requirements-dev.txt`.
 | `docs/testing.md` | the three ways to test: offline, PX4 SITL on the laptop, the Jetson's camera and VLM |
 | `docs/api.md` | one page: what you type, what Qwen writes, what ducale then does (MAVLink / camera API) |
 | `docs/ducale.md` | the commands, the safety gate, running it on the Jetson, cautions for the real vehicle |
-| `docs/drone-ai.md` | the combined model server, int8 moondream2, memory on the Jetson |
+| `docs/drone-ai.md` | the model server (int8 moondream2; Qwen is loaded by ducale), memory on the Jetson |
 | `docs/llm-training.md` | data, training, results, the frozen test set |
 | `platform/jetson/README.md` | deploying to the Jetson, video streaming, vision API, network, secrets |
 

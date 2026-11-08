@@ -39,7 +39,7 @@ defaults: the local Qwen and the PX4 SITL port):
 
 | | launcher sets | plain `python3 -m ducale` would use |
 |---|---|---|
-| LLM (`DRONE_LLM`) | `http://127.0.0.1:8091` (the model server) | `local`: loads a second Qwen into the board's memory |
+| LLM | nothing: `local`, with `DRONE_MODEL` = the folder named in `~/drone-ai/models/current` and `DUCALE_MODEL_PYTHON` = the VLM's python (it has torch; the helper process lives as long as ducale) | `local`, in this python (needs torch) |
 | vehicle (`DRONE_MAVLINK`) | `tcp:127.0.0.1:5760`, mavlink-router, **the real Pixhawk** | `udpin:0.0.0.0:14540`, PX4 SITL |
 | camera (`DRONE_CAMERA_URL`) | not set: `http://127.0.0.1:8080` | same |
 
