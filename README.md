@@ -37,7 +37,7 @@ models/            the drone-command model: dataset generator, LoRA training, ev
 platform/jetson/   what is deployed on the Jetson: camera/RTSP, VLM + LLM server, vision API, mavlink-router, network
 scripts/           deploy.sh + manifest.sh (laptop to Jetson), thor.sh (laptop to the training box)
 tests/             offline tests, no hardware needed
-docs/              architecture, ducale, testing, drone-ai, llm-training, zoom-api, vision-api, network
+docs/              architecture, api, ducale, testing, drone-ai, llm-training, zoom-api, vision-api, network
 ```
 
 ## Common tasks
@@ -60,6 +60,7 @@ The laptop environment is `requirements-dev.txt`.
 |---|---|
 | `docs/architecture.md` | machines, layout, rules, the plan and the decisions taken |
 | `docs/testing.md` | the three ways to test: offline, PX4 SITL on the laptop, the Jetson's camera and VLM |
+| `docs/api.md` | one page: what you type, what Qwen writes, what ducale then does (MAVLink / camera API) |
 | `docs/ducale.md` | the commands, the safety gate, running it on the Jetson, cautions for the real vehicle |
 | `docs/drone-ai.md` | the combined model server, int8 moondream2, memory on the Jetson |
 | `docs/llm-training.md` | data, training, results, the frozen test set |
