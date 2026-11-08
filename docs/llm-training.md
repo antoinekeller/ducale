@@ -139,5 +139,5 @@ sentence shapes).
    entries are test-only), regenerate, train, evaluate. Look at `failures.jsonl` next to the model, not only the total.
 2. `scripts/thor.sh pull <name>`, set `QWEN_RUN=<name>` in `scripts/manifest.sh` and `--llm-path` in `vlm-server.service` and the server's default, then
    `scripts/deploy.sh ai`: it copies the model to the Jetson (fixing the tokenizer config for its transformers 4.57) and restarts the server.
-3. On the Jetson run `python3 platform/jetson/tools/check_drone_ai.py` on the Jetson. Its expected answers are
+3. Run `python3 platform/jetson/tools/check_drone_ai.py` on the Jetson. Its expected answers are
    those of v9, so after a retrain a MISMATCH is a prompt to look, not necessarily a bug.
