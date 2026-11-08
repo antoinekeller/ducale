@@ -78,7 +78,7 @@ register(Tool("zoom_on", "camera", "find TARGET with the VLM and zoom on it", (A
                     "Nothing found: the camera view is not moved",
               examples=(("zoom on the shoes", "zoomon the shoes"), ("zoom sur les fleurs", "zoomon the flowers"))))
 register(Tool("ask_vlm", "camera", "ask the VLM a question about what the camera sees", (Arg("question", str),),
-              text("see", "ask_vlm", "question", "see QUESTION"), lambda a: f"ask the camera: {a['question']}",
+              text("see", "ask_vlm", "question", "see QUESTION"), lambda a: f"vlm query: {a['question']}",
               run=_ask_vlm_run, check=_ask_vlm_check,
               notes="QUESTION is **English** (the VLM is English only; French prompts are translated by the model); the answer is one "
                     "short sentence about the live image. Not for the drone's own state: that is `q`",
