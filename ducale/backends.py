@@ -64,7 +64,7 @@ class HttpModel:
 
 def default_model_path():
     """$DRONE_MODEL, else the merged Qwen in the repo's (git-ignored) models/runs/ folder."""
-    return os.environ.get("DRONE_MODEL") or str(Path(__file__).resolve().parent.parent / "models" / "runs" / "qwen05_v9" / "merged")
+    return os.environ.get("DRONE_MODEL") or str(Path(__file__).resolve().parent.parent / "models" / "runs" / "qwen05_v10" / "merged")
 
 
 def model_label(spec, path, model=None):

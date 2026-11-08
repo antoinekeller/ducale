@@ -88,6 +88,17 @@ from different versions are **not strictly comparable**.
 | v7 | 79.6 % | first zoom data: 12 templates per language, 9 of them usable for training. `zoomon` 37.8 %, and `set_altitude` fell from 96 % to 53 % |
 | v8 | 87.2 % | 16 templates per call, 116 nouns, odd sentence shapes moved into train |
 | **v9** (deployed) | **86.9 %** | 114 English-only nouns for copying, wider refusal phrasings |
+| **v10** (on the laptop, not yet on the Jetson) | **88.3 %** | `look left/right/behind` is a turn; the `see QUESTION` tool (about 90 free questions, EN and FR, `ask_vlm`) |
+
+v10 on the same frozen set (`eval/frozen/test_v1.jsonl`, which has no question rows): 88.3 % against v9's 86.9 %, so adding the question tool
+and the "look" turns cost nothing. The weak kinds are the old ones: `arm` 0 %, `rtl` 0 %, `takeoff` 67 %.
+On the v10 test set (n = 1000, 125 question rows, 24 questions never seen in training) exact match is 82.8 %, and the question rows are 64 %.
+That number understates it: exact match wants the gold wording, and the model often writes a good paraphrase ("what season are we in"
+for "guess the season"). 59 failing rows contain a question (the 45 single question prompts and some chains); 54 of them still make a `see` call with a
+different wording, and 5 pick another tool, mostly in long noisy chains, two with a wrong noun (cats became dogs, a dog became a man). The real misses are French questions turned into
+a different question ("il y a du brouillard ?" became "is it noisy"). By hand on single prompts the model got all of these right:
+"look left" is `rot -90`, "describe the scene" is `see describe the scene`, "is it safe to land here?" is a question but "land here" is `land`,
+"what is my battery?" is still `q battery`, "zoom on USB" is `zoomon the USB`.
 
 On the v8 test set, v6 scores 69.4 % (it has never seen a zoom command). v9 against v8 on the v9 test set is 86.9 against
 86.8 % overall but not the same model: v9 gets refusals right 86 % against 34 %, v8 gets `set_altitude` right 98 %
