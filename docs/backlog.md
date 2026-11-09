@@ -34,6 +34,15 @@ checked in the code; otherwise it is a guess and says so.
   return `encode_ms` and `query_ms` (and snapshot time), `ducale` shows them under the answer (e.g. `encode 2.1 s · query 0.9 s`)
   and in the `--log` event.
 
+- **Convert moondream2 from PyTorch to TensorRT, and measure both.** The VLM runs as a PyTorch model (int8, CUDA) in
+  `vlm-server`. To do: (1) measure the current state on the Jetson with CUDA: VRAM used (the memory is unified, so
+  compare `tegrastats` / `free -m` before and after loading, and `torch.cuda.max_memory_allocated`) and the duration of each
+  stage (image encoding, the query, tokens per second for a short and a long answer), several runs after a warm-up;
+  (2) convert (vision encoder and text decoder separately, e.g. through ONNX then `trtexec`, fp16 and int8; the decoder with its
+  KV cache is the hard part) and run the same measures with TensorRT; (3) write the two side by side in `docs/drone-ai.md`
+  (VRAM, encode ms, query ms, answer quality on a few fixed images and questions). Keep the measurement script in
+  `platform/jetson/tools/` so it can be rerun. Link: the slow VLM question above.
+
 ## Known limitations (from the build, not new)
 
 - The terminal UI has never run on a real PX4 or on the Jetson. `textual` is not installed on the Jetson yet
