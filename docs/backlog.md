@@ -33,6 +33,21 @@ checked in the code; otherwise it is a guess and says so.
   Done in the code, needs `scripts/deploy.sh ai vision ducale`: **the time split** (`ducale` shows `snapshot · encode · query · total`
   under the answer) and **a CUDA graph on the decode step** (`decode_graph.py`, on by default, `--no-cuda-graph` to turn off).
   Measured on the Jetson: token 72 -> 45 ms, short question 1.1 -> 0.79 s, answers identical to the version without the graph.
+- **Faster VLM encoding with fewer image crops (to explore).** Encoding (about 1.9 s) is the largest part of a question and is
+  compute-bound, so only fewer operations help. The model tiles the image into a grid of 378x378 crops plus a global one, and
+  resizes the picture to the grid, so the camera resolution does not matter (any size from about 960x540 up gives the same grid);
+  `max_crops` does. Computed from `image_crops.py` for a 16:9 frame: `max_crops=12` (default) 9 crops, seen at 1176x644;
+  `8` 7 crops, 910x644; `6` 4 crops, 910x378 (half the vertical resolution); `4` 3 crops, 644x378; a snapshot of 640x360 or
+  less 2 crops, 378x378. Expected encode time scales with the crop count (about 1.5, 0.85, 0.65, 0.45 s): an estimate, not measured.
+  To do: add a `max_crops` option to the VLM server (default unchanged), run 12/8/6 on real camera frames and typical questions
+  with greedy decoding on the Jetson (`vlm-server` stopped), compare the answers and the timings. `8` is the likely candidate (keeps
+  the vertical resolution); `6` only for coarse questions such as "describe the scene". Not for `zoom_on`/detect without checking it.
+  Also tried and rejected as a speed-up (no gain, see docs/tensorrt.md): the HF quantised variants (GGUF, ONNX); llama.cpp has no
+  detect/point and would mean a second runtime in an already swapping Jetson.
+- **Qwen takes about 30 s to load on the Jetson (was about 7 s).** The model file reads in about 4 s but does not stay in the page
+  cache; the Jetson has under 1.2 GB available with the VLM server running and uses swap. Not yet known where the rest goes
+  (imports, CUDA setup, memory pressure): time the phases in `qwen_worker`. The first VLM encode after a quiet spell is also
+  slower (3.4 s vs 2 s), probably the GPU clock idling at 306 MHz; `sudo jetson_clocks` would pin it (untested).
 - **moondream2 on TensorRT: done as an experiment, no gain (docs/tensorrt.md).** bf16 TensorRT engines (validated: same outputs as
   PyTorch within bf16 noise) are not faster than PyTorch bf16 on the Orin Nano and use more memory (5.1 vs 4.2 GB): vision is
   compute-bound, decode is bandwidth-bound. Left to try: TensorRT with weight-only int8 (only if it runs a fused dequantise
