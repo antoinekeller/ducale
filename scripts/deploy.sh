@@ -4,7 +4,7 @@
 #   scripts/deploy.sh -d [target...]   show what differs from the Jetson (no changes)
 #   scripts/deploy.sh    [target...]   install changed files, restart their services
 #
-# Targets: video mavlink vlm ai model ducale console vision image network   (default: all but "network")
+# Targets: video mavlink vlm ai model ducale console vision image trt network   (default: all but "network")
 #          "model" copies the Qwen folder (QWEN_RUN in manifest.sh) to the Jetson, no sudo, no restart: ducale loads it when it starts;
 #          "ducale" always brings it along
 # Env:     JETSON_HOST  ssh destination (default nano@192.168.55.1, the USB link)
@@ -23,7 +23,7 @@ DIFF_ONLY=0
 
 if [[ "${1:-}" == "-d" || "${1:-}" == "--diff" ]]; then DIFF_ONLY=1; shift; fi
 TARGETS=("$@")
-[[ ${#TARGETS[@]} -eq 0 ]] && TARGETS=(video mavlink vlm ai model ducale console vision image)
+[[ ${#TARGETS[@]} -eq 0 ]] && TARGETS=(video mavlink vlm ai model ducale console vision image trt)
 
 want() { local t; for t in "${TARGETS[@]}"; do [[ "$t" == "$1" ]] && return 0; done; return 1; }
 

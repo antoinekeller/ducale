@@ -57,6 +57,20 @@ MANIFEST=(
   "ducale|ducale/tools/telemetry.py|/home/nano/drone-ai/ducale/tools/telemetry.py|664|nano"
   "ducale|ducale/tools/control.py|/home/nano/drone-ai/ducale/tools/control.py|664|nano"
 
+  # moondream2 on TensorRT (experimental, not used by the service yet): ONNX export, engine build, runtime hooks and the
+  # PyTorch-vs-TensorRT comparison tools, see docs/tensorrt.md. Engines are built on the Jetson (plans are specific to the GPU).
+  "trt|platform/jetson/services/drone-ai/trt/build_engines.py|/home/nano/drone-ai/trt/build_engines.py|664|nano"
+  "trt|platform/jetson/services/drone-ai/trt/check_modules.py|/home/nano/drone-ai/trt/check_modules.py|664|nano"
+  "trt|platform/jetson/services/drone-ai/trt/common.py|/home/nano/drone-ai/trt/common.py|664|nano"
+  "trt|platform/jetson/services/drone-ai/trt/compare_e2e.py|/home/nano/drone-ai/trt/compare_e2e.py|664|nano"
+  "trt|platform/jetson/services/drone-ai/trt/engine.py|/home/nano/drone-ai/trt/engine.py|664|nano"
+  "trt|platform/jetson/services/drone-ai/trt/export_onnx.py|/home/nano/drone-ai/trt/export_onnx.py|664|nano"
+  "trt|platform/jetson/services/drone-ai/trt/modules.py|/home/nano/drone-ai/trt/modules.py|664|nano"
+  "trt|platform/jetson/services/drone-ai/trt/noise_floor.py|/home/nano/drone-ai/trt/noise_floor.py|664|nano"
+  "trt|platform/jetson/services/drone-ai/trt/noise_vision.py|/home/nano/drone-ai/trt/noise_vision.py|664|nano"
+  "trt|platform/jetson/services/drone-ai/trt/runtime.py|/home/nano/drone-ai/trt/runtime.py|664|nano"
+  "trt|platform/jetson/services/drone-ai/trt/test_vision.py|/home/nano/drone-ai/trt/test_vision.py|664|nano"
+
   # the `vlm` console: a plain HTTP client, so changing it never reloads the model
   "console|platform/jetson/services/vlm/vlm|/home/nano/vlm/vlm|775|nano"
 
@@ -83,6 +97,7 @@ declare -A RESTART=(
   [ai]="vlm-server"
   [model]=""                # no restart: ducale loads the model when it starts
   [console]=""
+  [trt]=""                  # nothing runs it as a service
   [ducale]=""
   [image]="image-server"
   [vision]="vision-api"
