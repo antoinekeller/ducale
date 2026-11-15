@@ -19,6 +19,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--vlm-snapshot", default=os.path.expanduser(
     "~/.cache/huggingface/hub/models--vikhyatk--moondream2/snapshots/6b714b26eea5cbd9f31e4edb2541c170afa935ba"))
 ap.add_argument("--no-int8", action="store_true", help="load moondream in plain fp16 (A/B comparison)")
+ap.add_argument("--no-cuda-graph", action="store_true", help="decode eagerly instead of replaying a CUDA graph (decode_graph.py)")
 ap.add_argument("--compile", action="store_true", help="torch.compile the VLM like vlm-server.py (off by default)")
 ap.add_argument("--no-llm", action="store_true", help="VLM only (for memory comparison)")
 ap.add_argument("--llm-path", default="/home/nano/drone-ai/models/qwen05_v10")
@@ -85,6 +86,12 @@ try:
     if args.compile:
         vlm = torch.compile(vlm)
     say("VLM loaded" + (" (fp16)" if args.no_int8 else " (int8 linears)"))
+    if not args.no_cuda_graph and not args.compile:
+        try:
+            from decode_graph import enable as enable_decode_graph
+            enable_decode_graph(vlm.model, log=say)         # captured at the first decode: the warm-up query below
+        except Exception as e:
+            say(f"no CUDA graph for the decode step ({type(e).__name__}: {e})")
 
     llm = tok = None
     if not args.no_llm:

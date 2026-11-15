@@ -27,6 +27,7 @@ MANIFEST=(
   "ai|platform/jetson/services/drone-ai/drone_ai_server.py|/home/nano/drone-ai/drone_ai_server.py|664|nano"
   "ai|platform/jetson/services/drone-ai/int8_loader.py|/home/nano/drone-ai/int8_loader.py|664|nano"
   "ai|platform/jetson/services/drone-ai/int8_kernels.py|/home/nano/drone-ai/int8_kernels.py|664|nano"
+  "ai|platform/jetson/services/drone-ai/decode_graph.py|/home/nano/drone-ai/decode_graph.py|664|nano"
   "ai|platform/jetson/services/drone-ai/vlm-server.service|/etc/systemd/system/vlm-server.service|644|root"
 
   # ducale: natural language -> the Qwen endpoint -> safety gate -> MAVLink (mavlink-router) and the camera API.

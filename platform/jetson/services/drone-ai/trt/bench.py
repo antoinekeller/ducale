@@ -86,6 +86,7 @@ def main():
     ap.add_argument("--images", nargs="*", default=["/home/nano/vlm/lena.png", "/home/nano/vlm/parking.png", "/home/nano/vlm/f450.png"])
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--json")
+    ap.add_argument("--graph", action="store_true", help="replay the decode step as a CUDA graph (decode_graph.py)")
     a = ap.parse_args()
 
     base_avail = mem_available_mib()
@@ -114,6 +115,9 @@ def main():
         hf = load_for_trt(log=lambda *x: None)
         hf._setup_caches(); m = hf.model
         attach(m, a.plans)
+    if a.graph:
+        import decode_graph
+        decode_graph.enable(m)
     torch.cuda.synchronize()
     load_s = time.time() - t0
     after_load = base_avail - mem_available_mib()
