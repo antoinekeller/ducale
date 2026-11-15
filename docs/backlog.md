@@ -37,6 +37,7 @@ checked in the code; otherwise it is a guess and says so.
   PyTorch within bf16 noise) are not faster than PyTorch bf16 on the Orin Nano and use more memory (5.1 vs 4.2 GB): vision is
   compute-bound, decode is bandwidth-bound. Left to try: TensorRT with weight-only int8 (only if it runs a fused dequantise
   kernel; test on one text group first), which is the only way TensorRT could beat the fixed PyTorch int8 path on memory.
+  W8A8 INT8 for the vision encoder was tried and does not work with plain calibration (activation outliers; see docs/tensorrt.md).
 
 ## Known limitations (from the build, not new)
 

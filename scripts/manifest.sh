@@ -72,6 +72,7 @@ MANIFEST=(
   "trt|platform/jetson/services/drone-ai/trt/export_onnx.py|/home/nano/drone-ai/trt/export_onnx.py|664|nano"
   "trt|platform/jetson/services/drone-ai/trt/modules.py|/home/nano/drone-ai/trt/modules.py|664|nano"
   "trt|platform/jetson/services/drone-ai/trt/noise_floor.py|/home/nano/drone-ai/trt/noise_floor.py|664|nano"
+  "trt|platform/jetson/services/drone-ai/trt/quant_vision.py|/home/nano/drone-ai/trt/quant_vision.py|664|nano"
   "trt|platform/jetson/services/drone-ai/trt/noise_vision.py|/home/nano/drone-ai/trt/noise_vision.py|664|nano"
   "trt|platform/jetson/services/drone-ai/trt/runtime.py|/home/nano/drone-ai/trt/runtime.py|664|nano"
   "trt|platform/jetson/services/drone-ai/trt/test_vision.py|/home/nano/drone-ai/trt/test_vision.py|664|nano"

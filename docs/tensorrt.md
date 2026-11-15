@@ -103,3 +103,25 @@ M=20 1.5 ms (was 5.4 ms). End to end (`bench.py int8`, same three images):
 
 Greedy answers on the 9 test prompts: 5/9 identical to bf16 (the same as before), 7/9 identical to the previous int8 path;
 the differences are paraphrases at near-ties. Decode is now bound by PyTorch's kernel launches, not by memory.
+
+## INT8 TensorRT for the vision encoder (W8A8): tried, not viable with plain post-training quantisation
+
+The idea: Orin's tensor cores run int8 at twice the bf16 rate, and the vision encoder (1.1 s of the 1.8 s encoding) is
+compute-bound. `quant_vision.py` builds the encoder with explicit Q/DQ nodes (per-channel int8 weights, per-tensor int8
+activations at the input of every block's qkv, proj, fc1 and fc2; attention, norms, gelu and softmax unchanged), calibrated on
+6 images, evaluated on 4 held-out ones against an fp32 run (relative error of the features: bf16 0.021 to 0.054):
+
+| calibration (percentile of abs x) | W8A8 error, held-out images |
+|---|---|
+| 99.9 | 1.15 to 1.20 |
+| 99.99 | 0.80 to 0.84 |
+| max | 0.71 to 0.92 |
+
+The features are destroyed. Cause (one linear quantised at a time): a few layers have huge activation outliers (`b9.fc2` alone
+0.51, `b0.fc1` 0.18, `b26.qkv` 0.15, `b0.fc2` 0.14) and the others each add a little (median 0.037 against 0.024 unquantised)
+which compounds over 108 linears. Quantising the least harmful linears first: 13 % of the GEMM work keeps the error under 0.043,
+22 % gives 0.067, 47 % gives 0.16, all of it 0.83. So the gain is at most a few percent of the vision time. Making it work needs
+more than calibration (SmoothQuant-style rescaling of the outlier channels, or quantisation-aware training), a research task.
+The quoted 3x to 10x from INT8 is for convolutional networks, whose activations have no such outliers.
+
+Decode does not need it: it is bound by kernel launches and weight bytes, and the weight-only int8 GEMV already halves the bytes.
