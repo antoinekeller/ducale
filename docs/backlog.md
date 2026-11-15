@@ -54,6 +54,38 @@ checked in the code; otherwise it is a guess and says so.
   kernel; test on one text group first), which is the only way TensorRT could beat the fixed PyTorch int8 path on memory.
   W8A8 INT8 for the vision encoder was tried and does not work with plain calibration (activation outliers; see docs/tensorrt.md).
 
+## Ideas (not started; written down from a brainstorm, nothing here is checked against the code)
+
+Interface
+- **Multi-step missions from one sentence** ("fly to the red car, circle it twice, then come back"; "if the battery is under 30 %,
+  return"). Qwen already emits a command list, so this is mostly dataset work: sequences and conditions in the generator.
+- **Follow-up context** ("go a bit further", "do that again", "now the other side"): a short history in the prompt and training data for it.
+- **Confirmation before irreversible actions**, built on the existing clarification step.
+- **Voice input**: a local speech-to-text model (e.g. Whisper small) in front of the same pipeline.
+
+Perception
+- **Object tracking / following** ("follow the person in red"): a light tracker feeding velocity commands, with the VLM re-detecting
+  every N seconds. `zoom_on` only finds the object once today.
+- **Scene memory**: log a short VLM description plus position every few seconds, to answer "where did I see the painting?" or
+  "what changed since last time?".
+- **Cheaper VLM use**: fewer crops (see Improvements), cache answers while the view is unchanged, a tiny detector running all the
+  time and the VLM only on demand.
+
+Reliability and safety (before real flights)
+- **Opt-in SITL rehearsal**: replay a list of sentences and record what the vehicle did, to catch regressions earlier (the scripted
+  tests were removed by choice, so it must stay optional and never command an armed or flying vehicle).
+- **Clear failsafe rule for each lost link**: camera API, model, MAVLink. Today flight commands are refused when the drone goes quiet.
+- **Replayable flight log**: prompt, parsed commands, safety decision and telemetry on one timeline.
+
+Models
+- **A harder eval set for Qwen**: typos, mixed English/French, indirect phrasing ("it's cold, get me closer to the window"), and
+  negative cases that must be refused. Retrain v10 first (see Bugs), then measure against this set.
+- **Compare a larger text model (about 1.5B)** with the 0.5B on the same frozen set. The Jetson's memory is the limit: measure first.
+
+Tooling
+- **A Jetson benchmark script** that prints Qwen load time, first-query time and steady-state times, to answer the slow-load and
+  first-encode questions with numbers.
+
 ## Known limitations (from the build, not new)
 
 - The terminal UI has never run on a real PX4 or on the Jetson. `textual` is not installed on the Jetson yet
