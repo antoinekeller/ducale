@@ -25,23 +25,18 @@ checked in the code; otherwise it is a guess and says so.
   separately, then deploy the model and `scripts/deploy.sh ducale`.** Later: a longer answer for "describe the scene" (the API takes
   `brief: false`), an answer shown more prominently than a step result, and asking about a window of the view instead of the whole field.
 
-- **A VLM question is far too slow on the Jetson (something is wrong).** Seen on the Jetson: `describe the scene` took more than
-  11 s from Enter to the answer (Qwen was 679 ms). Expected: image encoding about 2 s, the query about 1 s. Not investigated yet.
-  To do: (1) time each stage on the Jetson (snapshot grab from the video pipeline, image encoding, the query itself, the HTTP hops
-  `ducale` -> 8080 -> vision API 8090 -> model server) to find where the ~8 s go; (2) check whether the image is re-encoded for
-  every question (the `image_id` cache of `/vlm/encode` should avoid it) and whether the VLM is competing for memory or the GPU
-  (Qwen now runs in a helper process on the same Jetson, 8 GB shared); (3) **show how the time splits**: the API answer should
-  return `encode_ms` and `query_ms` (and snapshot time), `ducale` shows them under the answer (e.g. `encode 2.1 s · query 0.9 s`)
-  and in the `--log` event.
-
-- **Convert moondream2 from PyTorch to TensorRT, and measure both.** The VLM runs as a PyTorch model (int8, CUDA) in
-  `vlm-server`. To do: (1) measure the current state on the Jetson with CUDA: VRAM used (the memory is unified, so
-  compare `tegrastats` / `free -m` before and after loading, and `torch.cuda.max_memory_allocated`) and the duration of each
-  stage (image encoding, the query, tokens per second for a short and a long answer), several runs after a warm-up;
-  (2) convert (vision encoder and text decoder separately, e.g. through ONNX then `trtexec`, fp16 and int8; the decoder with its
-  KV cache is the hard part) and run the same measures with TensorRT; (3) write the two side by side in `docs/drone-ai.md`
-  (VRAM, encode ms, query ms, answer quality on a few fixed images and questions). Keep the measurement script in
-  `platform/jetson/tools/` so it can be rerun. Link: the slow VLM question above.
+- **A VLM question was far too slow on the Jetson (>11 s): found and fixed in the code, needs `scripts/deploy.sh ai`.** Cause: the
+  int8 weights were dequantised on every call (`q.to(bf16) * scale`, two elementwise passes over every matrix), so a token cost
+  446 ms instead of 71 ms. New `int8_kernels.py` (fused int8 GEMV for 1 to 8 tokens, vectorised dequantise for more, compiled with
+  nvcc on first use) measured on the Jetson: token 446 -> 72 ms, short question 5.9 -> 1.1 s, prompt prefill 506 -> 190 ms, memory
+  2.95 -> 2.72 GB. After deploying, check `describe the scene` in `ducale` (expect about 3 s: 1.8 s encoding + 1.1 s question).
+  Still to do: **show how the time splits** (the API answer should return `encode_ms`, `query_ms`, and the snapshot time; `ducale`
+  shows them under the answer, e.g. `encode 1.8 s · query 1.1 s`, and in the `--log` event); decode is now limited by PyTorch's
+  kernel launches (about 700 per token, 72 ms in bf16 and in int8 alike): CUDA graphs on the decode step could roughly halve it.
+- **moondream2 on TensorRT: done as an experiment, no gain (docs/tensorrt.md).** bf16 TensorRT engines (validated: same outputs as
+  PyTorch within bf16 noise) are not faster than PyTorch bf16 on the Orin Nano and use more memory (5.1 vs 4.2 GB): vision is
+  compute-bound, decode is bandwidth-bound. Left to try: TensorRT with weight-only int8 (only if it runs a fused dequantise
+  kernel; test on one text group first), which is the only way TensorRT could beat the fixed PyTorch int8 path on memory.
 
 ## Known limitations (from the build, not new)
 

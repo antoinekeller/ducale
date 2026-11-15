@@ -84,3 +84,22 @@ decoder following the PyTorch token path (teacher forcing) so one flip does not 
 TensorRT disagrees with PyTorch exactly as much as PyTorch disagrees with itself when only its attention kernel changes.
 Short answers ("is it day or night?", counts, colours, boxes) are identical; long free-form answers (captions) diverge at a
 near-tie and then take another, equally valid path. `python compare_e2e.py PLAN_DIR|--control IMAGE...` reproduces this.
+
+## After this: the int8 path was the problem, and it is fixed without TensorRT
+
+`int8_kernels.py` (used by `int8_loader.Int8Linear`): a fused int8 GEMV for 1 to 8 tokens (one pass over the int8 weights, fp32
+accumulation, the scale applied to the sum) and a vectorised dequantise (bit-identical to `q.to(bf16) * scale`) followed by
+cuBLAS above that. Measured per layer on the Jetson (text fc1, 8192x2048): M=1 0.52 ms (was 5.56 ms; bf16 matmul 0.60 ms),
+M=20 1.5 ms (was 5.4 ms). End to end (`bench.py int8`, same three images):
+
+| | int8 before | int8 now | bf16 PyTorch |
+|---|---|---|---|
+| memory in use | 2.95 GB | **2.72 GB** | 4.20 GB |
+| each generated token | 446 ms | **72 ms** | 71 ms |
+| short question | 5.9 s | **1.1 s** | 1.0 s |
+| prompt prefill | 506 ms | 190 ms | 109 ms |
+| image prefill | 962 ms | 673 ms | 604 ms |
+| encoding, median | 2.2 s | **1.83 s** | 1.74 s |
+
+Greedy answers on the 9 test prompts: 5/9 identical to bf16 (the same as before), 7/9 identical to the previous int8 path;
+the differences are paraphrases at near-ties. Decode is now bound by PyTorch's kernel launches, not by memory.

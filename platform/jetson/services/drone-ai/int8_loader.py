@@ -14,6 +14,23 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
+try:
+    import int8_kernels as _kernels        # fused int8 kernels (CUDA, compiled on first use); optional
+except ImportError:
+    _kernels = None
+
+_scratch_buf = {}
+
+
+def _scratch(numel, device):
+    """one reusable bf16 buffer for dequantised weights (the layers run one after the other)"""
+    buf = _scratch_buf.get(device)
+    if buf is None or buf.numel() < numel:
+        _scratch_buf[device] = None
+        _scratch_buf[device] = buf = torch.empty(numel, dtype=torch.bfloat16, device=device)
+    return buf
+
+
 class Int8Linear(nn.Module):
     """Per-output-channel symmetric int8 weight; `.weight` dequantises on access so code that reads it still works."""
 
@@ -40,6 +57,18 @@ class Int8Linear(nn.Module):
         return self.q.to(self.out_dtype) * self.scale
 
     def forward(self, x):
+        k = _kernels
+        if k is not None and x.is_cuda and x.dtype == torch.bfloat16 and self.q.shape[1] % 16 == 0 and k.available():
+            out_f, in_f = self.q.shape
+            scale = self.scale.view(-1)
+            x2 = x.reshape(-1, in_f)
+            if x2.shape[0] <= k.SMALL_M:
+                # decode / prompt: one pass over the int8 weights, no dequantised copy
+                bias = self.bias if self.bias is not None else x.new_empty(0)
+                return k.gemv(x2.contiguous(), self.q, scale, bias).reshape(*x.shape[:-1], out_f)
+            buf = _scratch(out_f * in_f, x.device)
+            k.dequant(self.q, scale, buf)
+            return F.linear(x, buf[: out_f * in_f].view(out_f, in_f), self.bias)
         return F.linear(x, self.weight, self.bias)
 
 
@@ -58,6 +87,12 @@ def load_moondream_int8(snapshot, device="cuda", dtype=torch.bfloat16, log=print
     with init_empty_weights():
         model = AutoModelForCausalLM.from_config(config, trust_remote_code=True)
     log(f"model skeleton built on meta in {time.time()-t0:.1f}s")
+
+    import sys
+    layers_mod = sys.modules.get(type(model.model).__module__.rsplit(".", 1)[0] + ".layers")
+    if layers_mod is not None:
+        orig_linear = layers_mod.linear
+        layers_mod.linear = lambda x, w: w(x) if isinstance(w, Int8Linear) else orig_linear(x, w)
 
     shells = {}
     if quantize:

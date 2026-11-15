@@ -22,6 +22,8 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(1, os.path.dirname(HERE))      # int8_loader.py sits next to trt/
+if os.environ.get("LOADER_DIR"):                # try another int8_loader.py without deploying it
+    sys.path.insert(0, os.environ["LOADER_DIR"])
 from common import GREEDY, QUESTIONS, REPO, REVISION, load_model, snapshot
 
 

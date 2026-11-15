@@ -26,6 +26,7 @@ MANIFEST=(
   # docs/drone-ai.md. vlm-server.py above is the original fp16 server, kept as reference; it is not started.
   "ai|platform/jetson/services/drone-ai/drone_ai_server.py|/home/nano/drone-ai/drone_ai_server.py|664|nano"
   "ai|platform/jetson/services/drone-ai/int8_loader.py|/home/nano/drone-ai/int8_loader.py|664|nano"
+  "ai|platform/jetson/services/drone-ai/int8_kernels.py|/home/nano/drone-ai/int8_kernels.py|664|nano"
   "ai|platform/jetson/services/drone-ai/vlm-server.service|/etc/systemd/system/vlm-server.service|644|root"
 
   # ducale: natural language -> the Qwen endpoint -> safety gate -> MAVLink (mavlink-router) and the camera API.
