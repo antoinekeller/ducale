@@ -48,6 +48,8 @@ class Tool:
     needs_airborne: bool = False          # the gate refuses it unless the vehicle is flying
     examples: tuple = ()                  # (sentence, compact text) pairs: docs and consistency tests
     notes: str = ""
+    stages: Optional[Callable] = None     # args -> [(plan line, run)]: the call as several steps of the plan; run(executor, state)
+                                          # -> result text, `state` is a dict shared by the stages of one call. `run` still works alone
 
     @property
     def needs_vehicle(self):

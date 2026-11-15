@@ -5,9 +5,11 @@
 ```
 > zoom sur les fleurs
   model: zoomon the flowers
-  plan: zoom camera on 'the flowers'
-  [1/1] zoom camera on 'the flowers' ... found 2 'flowers', zoomed (zoom x4.075)
-      $ curl -X POST http://127.0.0.1:8080/zoom_on -d '{"target":"the flowers","pick":"all"}'
+  plan: grab and encode the camera image -> detect 'the flowers' in it -> move the camera to a wider view -> ...
+  [1/6] grab and encode the camera image ... encoded in 1.8 s
+      $ curl -X POST http://127.0.0.1:8080/vlm/encode -d '{"source":"full"}'
+  [2/6] detect 'the flowers' in it ... found 2 'flowers'
+  ...
 ```
 
 The pipeline: **Qwen** (`docs/drone-ai.md`) turns the sentence into a compact command list; the list is decoded and
@@ -186,9 +188,24 @@ Motion is a MAVLink `DO_REPOSITION` (lat/lon as int x 1e7, altitude AMSL, so eve
 Rotation waits for a heading within 5 degrees. Takeoff arms first when needed and waits for the altitude minus 0.5 m.
 `land` and `hover` use PX4 modes; speed is `DO_CHANGE_SPEED`. A failed step stops the plan; later steps are skipped.
 
-The camera steps call `ducale/camera.py`: `POST /view {"zoom": 2}` (then wait for the 2 s animation) and
-`POST /zoom_on {"target": "the shoes", "pick": "all"}`. The curl line is printed under each step. `pick` is always
-`all`; the API also takes `largest`, `first` or an index.
+The camera steps call `ducale/camera.py`: `POST /view {"zoom": 2}` (then wait for the 2 s animation). The curl line is printed under each step.
+
+**`zoom on X` is a plan of six steps**, not one call, so every stage shows its own status, time and request:
+
+```
+✓ 1  grab and encode the camera image          encoded in 1.8 s
+✓ 2  detect 'the girl' in it                   found 1 'girl'
+✓ 3  move the camera to a wider view           flying to a wider view (zoom x2.4)
+✓ 4  encode the closer view                    encoded in 1.8 s
+✓ 5  detect 'the girl' again in the closer view   found 1, position refined
+✓ 6  zoom the camera on 'the girl'             zoomed on 'girl' (zoom x4.602)
+```
+
+It is the same algorithm as the camera API's `POST /zoom_on` (find, refine on a closer view, zoom), done by `ducale` with the API's
+parts: `/vlm/encode`, `/vlm/detect` on the encoded `image_id`, and `POST /view`; the box and view rules are in `ducale/zoom.py` (a test
+keeps them equal to the vision API's). `pick` is always `all` (the box that encloses every match). Nothing found stops the plan at step 2
+and the view is not moved; if the closer view fails (steps 4-5), the first position is used. A tool declares such a split with
+`Tool.stages` (`ducale/registry.py`): `zoom_on` is the only one.
 
 Questions about the image go to the VLM (Moondream2) with `POST /vlm/query {"question": "..."}`, which the camera API on port 8080
 already forwards to the vision API: "describe the scene", "what is the man doing?", "how many cars are there?" become

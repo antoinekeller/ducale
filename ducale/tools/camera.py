@@ -1,6 +1,7 @@
 """Camera tools: the Jetson's video API. They need no vehicle and no GPS fix."""
 import re
 
+from .. import zoom as zm
 from ..compact import numbers, text
 from ..errors import CameraError, ExecError
 from ..registry import Arg, Tool, register
@@ -47,6 +48,87 @@ def _zoom_on_run(ex, target):
     return f"found {found} '{res.get('target', target)}', zoomed{where}\n      $ {cam.last_curl}"
 
 
+def _cam(fn, *args):
+    try:
+        return fn(*args)
+    except CameraError as e:
+        raise ExecError(str(e)) from None
+
+
+def _zoom_on_stages(a):
+    """zoom_on as a plan of its own: encode the frame, detect the target, fly wide, look closer, detect again, zoom. The camera API's
+    POST /zoom_on does the same in one call; here every part is a request and a step (the geometry is in ducale/zoom.py)."""
+    target = a["target"]
+
+    def shown(ex, res, text):
+        """The step's result line, then the request that was made (a dry run says it did not send it)."""
+        return f"{'dry run, not sent' if res.get('dry_run') else text}\n      $ {ex.camera.last_curl}"
+
+    def took(res):
+        t = (res.get("timings_s") or {}).get("encode")
+        return f"encoded in {t:.1f} s" if isinstance(t, (int, float)) else "encoded"
+
+    def box_list(res):
+        return [(b["x0"], b["y0"], b["x1"], b["y1"]) for b in res.get("boxes", [])]
+
+    def grab(ex, st):
+        res = _cam(ex.require_camera().encode, "full")
+        st["image_id"], st["timings"] = res["image_id"], dict(res.get("timings_s") or {})
+        return shown(ex, res, took(res))
+
+    def detect(ex, st):
+        res = _cam(ex.require_camera().detect, target, st["image_id"])
+        boxes = box_list(res)
+        st["noun"] = res.get("target", target)
+        if not boxes:
+            raise ExecError(f"no '{st['noun']}' found: the view was not moved")
+        st["timings"]["detect"] = (res.get("timings_s") or {}).get("detect", 1.0)
+        st["chosen"] = zm.enclosing(boxes)
+        st["final"] = zm.view_for_box(st["chosen"])
+        return shown(ex, res, f"found {len(boxes)} '{st['noun']}'")
+
+    def wide(ex, st):
+        view = zm.wide_view_for_box(st["chosen"])
+        st["wide"] = view
+        res = _cam(ex.require_camera().set_view, *view, zm.coarse_move_duration(st["timings"]))
+        return shown(ex, res, f"flying to a wider view (zoom x{view[2]:.1f})")
+
+    def closer(ex, st):
+        cx, cy, z = st["wide"]
+        try:
+            res = ex.require_camera().encode({"cx": round(cx, 1), "cy": round(cy, 1), "zoom": round(z, 4)})
+        except CameraError as e:                           # the first box is good enough: carry on with it
+            st["refine_error"] = str(e)
+            return f"skipped, the first position is kept ({e})"
+        st["image_id"] = res["image_id"]
+        return shown(ex, res, took(res))
+
+    def again(ex, st):
+        if st.get("refine_error"):
+            return "skipped"
+        try:
+            res = ex.require_camera().detect(target, st["image_id"])
+        except CameraError as e:
+            return f"skipped, the first position is kept ({e})"
+        boxes = box_list(res)
+        better = zm.refine_choice(st["chosen"], boxes) if boxes else None
+        if better is not None:
+            st["final"] = zm.view_for_box(better)
+            return shown(ex, res, f"found {len(boxes)}, position refined")
+        return shown(ex, res, "kept the first position (nothing found in the closer view)" if not boxes
+                     else "kept the first position (nothing overlaps it)")
+
+    def zoom(ex, st):
+        cam = ex.require_camera()
+        res = _cam(cam.set_view, *st["final"], zm.DURATION)
+        _cam(cam.settle)
+        return shown(ex, res, f"zoomed on '{st['noun']}' (zoom x{st['final'][2]:.3f})")
+
+    return [("grab and encode the camera image", grab), (f"detect '{target}' in it", detect),
+            ("move the camera to a wider view", wide), ("encode the closer view", closer),
+            (f"detect '{target}' again in the closer view", again), (f"zoom the camera on '{target}'", zoom)]
+
+
 def _ask_vlm_check(sim, a, lim):
     q = a["question"].strip()
     if not q or len(q) > 300:
@@ -87,7 +169,7 @@ register(Tool("zoom", "camera", "camera zoom level", (Arg("level", float, "x"),)
               examples=(("zoom x2", "zoom 2"), ("zoom out", "zoom 1"))))
 register(Tool("zoom_on", "camera", "find TARGET with the VLM and zoom on it", (Arg("target", str),),
               text("zoomon", "zoom_on", "target", "zoomon TARGET"), lambda a: f"zoom camera on '{a['target']}'",
-              run=_zoom_on_run, check=_zoom_on_check,
+              run=_zoom_on_run, check=_zoom_on_check, stages=_zoom_on_stages,
               notes="TARGET is an **English** noun phrase, always `the ...`; French prompts are translated by the model. "
                     "Nothing found: the camera view is not moved",
               examples=(("zoom on the shoes", "zoomon the shoes"), ("zoom sur les fleurs", "zoomon the flowers"))))

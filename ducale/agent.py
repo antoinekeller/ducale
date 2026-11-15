@@ -34,6 +34,18 @@ class Agent:
         except (LinkError, RuntimeError) as e:       # the model endpoint or the link failed outside a step
             yield Problem(str(e))
 
+    def _steps(self, calls):
+        """The plan: one line per call, or one per stage for a tool that has stages (zoom_on: encode, detect, fly wide, ...)."""
+        out = []
+        for c in calls:
+            tool = TOOLS[c["fn"]]
+            if tool.stages is None:
+                out.append((describe(c), lambda c=c: self.ex.run(c)))
+            else:
+                state = {}
+                out += [(text, lambda fn=fn, state=state: fn(self.ex, state)) for text, fn in tool.stages(c["args"])]
+        return out
+
     def _slash(self, line):
         yield Notice(COMMANDS)
 
@@ -65,22 +77,23 @@ class Agent:
         if problems:
             yield Unsafe(problems)
             return
-        steps = [describe(c) for c in calls]
+        run = self._steps(calls)                      # [(plan line, thunk)]: a tool with stages is several lines
+        steps = [text for text, _ in run]
         yield Plan(steps)
         if self.manual and any(TOOLS[c["fn"]].needs_confirmation for c in calls):
             yield Confirm(steps)
             if not (self.confirm and self.confirm()):
                 yield Declined()
                 return
-        for i, c in enumerate(calls, 1):
-            yield StepStarted(i, len(calls), describe(c))
+        for i, (text, thunk) in enumerate(run, 1):
+            yield StepStarted(i, len(run), text)
             try:
-                result = self.ex.run(c)
+                result = thunk()
             except (ExecError, LinkError, CameraError) as e:
-                yield StepFailed(i, len(calls), str(e))
+                yield StepFailed(i, len(run), str(e))
                 return
             except KeyboardInterrupt:
                 self.link.hold()
                 yield Interrupted()
                 return
-            yield StepFinished(i, len(calls), result)
+            yield StepFinished(i, len(run), result)

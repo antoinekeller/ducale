@@ -46,12 +46,18 @@ class UnreachableCamera(DryRunCamera):
 
     zoom_on = set_zoom
 
+    def encode(self, source="full"):                  # the first stage of zoom_on in a plan
+        return self.set_zoom(0)
+
 
 class CtrlCCamera(DryRunCamera):
     def set_zoom(self, level):
         raise KeyboardInterrupt
 
     zoom_on = set_zoom
+
+    def encode(self, source="full"):                  # the first stage of zoom_on in a plan
+        return self.set_zoom(0)
 
 
 class RejectingLink(DryRunLink):

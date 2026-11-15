@@ -85,6 +85,28 @@ class Camera:
         self.last_curl = self.curl("/vlm/query", body)
         return self._request("/vlm/query", body, timeout=90)         # encode the frame (~2 s) then answer
 
+    # The parts of zoom_on, one request each, so that the plan can show them as steps (ducale/zoom.py has the geometry).
+    def encode(self, source="full"):
+        """POST /vlm/encode: grab a frame ("full" or {cx, cy, zoom}) and encode it for the VLM -> {image_id, region, timings_s}."""
+        body = {"source": source}
+        self.last_curl = self.curl("/vlm/encode", body)
+        return self._request("/vlm/encode", body, timeout=60)
+
+    def detect(self, target, image_id):
+        """POST /vlm/detect on an encoded image -> {found, boxes: [{x0, y0, x1, y1}] in source pixels, timings_s}."""
+        body = {"target": target, "image_id": image_id}
+        self.last_curl = self.curl("/vlm/detect", body)
+        return self._request("/vlm/detect", body, timeout=60)
+
+    def set_view(self, cx, cy, zoom, duration):
+        """POST /view: fly the video to a window (an animation of `duration` seconds that goes on after this returns)."""
+        body = {"cx": round(cx, 1), "cy": round(cy, 1), "zoom": round(zoom, 4), "duration": duration}
+        self.last_curl = self.curl("/view", body)
+        return self._request("/view", body)
+
+    def settle(self):
+        self._settle()
+
     def zoom_on(self, target, pick="all"):
         body = {"target": target, "pick": pick}
         self.last_curl = self.curl("/zoom_on", body)
@@ -114,6 +136,22 @@ class DryRunCamera(Camera):
     def query(self, question):
         self.last_curl = self.curl("/vlm/query", {"question": question})
         return {"question": question, "answer": None, "dry_run": True}
+
+    def encode(self, source="full"):
+        self.last_curl = self.curl("/vlm/encode", {"source": source})
+        return {"image_id": 1, "dry_run": True}
+
+    def detect(self, target, image_id):
+        self.last_curl = self.curl("/vlm/detect", {"target": target, "image_id": image_id})
+        return {"target": target, "found": 1, "boxes": [{"x0": 1600, "y0": 900, "x1": 2240, "y1": 1260}], "dry_run": True}
+
+    def set_view(self, cx, cy, zoom, duration):
+        self.last_curl = self.curl("/view", {"cx": round(cx, 1), "cy": round(cy, 1), "zoom": round(zoom, 4), "duration": duration})
+        self.zoom = float(zoom)
+        return {"dry_run": True}
+
+    def settle(self):
+        pass
 
     def zoom_on(self, target, pick="all"):
         self.last_curl = self.curl("/zoom_on", {"target": target, "pick": pick})

@@ -39,12 +39,18 @@ class BrokenCamera(DryRunCamera):
 
     zoom_on = set_zoom
 
+    def encode(self, source="full"):                  # the first stage of zoom_on in a plan
+        return self.set_zoom(0)
+
 
 class CtrlCCamera(DryRunCamera):
     def set_zoom(self, level):
         raise KeyboardInterrupt
 
     zoom_on = set_zoom
+
+    def encode(self, source="full"):                  # the first stage of zoom_on in a plan
+        return self.set_zoom(0)
 
 
 def agent(link=None, camera=None, model=TABLE):
@@ -59,14 +65,16 @@ def kinds(a, line):
 class Events(unittest.TestCase):
     def test_a_successful_plan_is_a_prompt_the_model_a_plan_and_a_pair_per_step(self):
         self.assertEqual(kinds(agent(), "chain"),
-                         ["Prompt", "ModelOutput", "Plan", "StepStarted", "StepFinished", "StepStarted", "StepFinished"])
+                         ["Prompt", "ModelOutput", "Plan"] + ["StepStarted", "StepFinished"] * 7)      # take off + the 6 stages of the zoom
 
     def test_the_events_carry_the_data_a_front_end_needs(self):
         got = list(agent().handle("chain"))
         self.assertEqual((got[0].text, got[1].raw), ("chain", "takeoff;zoomon the tree"))
-        self.assertEqual(got[2].steps, ["take off (default altitude)", "zoom camera on 'the tree'"])
-        self.assertEqual((got[3].index, got[3].total, got[3].text), (1, 2, "take off (default altitude)"))
-        self.assertEqual((got[5].index, got[5].total), (2, 2))
+        self.assertEqual(got[2].steps, ["take off (default altitude)", "grab and encode the camera image",
+                                        "detect 'the tree' in it", "move the camera to a wider view", "encode the closer view",
+                                        "detect 'the tree' again in the closer view", "zoom the camera on 'the tree'"])
+        self.assertEqual((got[3].index, got[3].total, got[3].text), (1, 7, "take off (default altitude)"))
+        self.assertEqual((got[5].index, got[5].total, got[5].text), (2, 7, "grab and encode the camera image"))
         self.assertIn("dry run", got[6].result)
 
     def test_nothing_runs_when_the_gate_the_model_or_camera_only_mode_says_no(self):
@@ -175,7 +183,7 @@ class SessionLog(unittest.TestCase):
             rows = [json.loads(l) for l in open(path, encoding="utf-8")]
         self.assertEqual([r["kind"] for r in rows],
                          ["prompt", "model_output", "unsafe",
-                          "prompt", "model_output", "plan", "step_started", "step_finished", "step_started", "step_finished"])
+                          "prompt", "model_output", "plan"] + ["step_started", "step_finished"] * 7)
         self.assertEqual(rows[0]["text"], "far")
         self.assertIn("not flying", rows[2]["problems"][0])
 
