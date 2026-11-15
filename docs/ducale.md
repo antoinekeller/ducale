@@ -190,25 +190,6 @@ The camera steps call `ducale/camera.py`: `POST /view {"zoom": 2}` (then wait fo
 `POST /zoom_on {"target": "the shoes", "pick": "all"}`. The curl line is printed under each step. `pick` is always
 `all`; the API also takes `largest`, `first` or an index.
 
-A VLM step shows its stages under the plan line as they happen (from `GET /vlm/progress`, see `docs/vision-api.md`):
-
-```
-✓ 1  zoom camera on 'the girl'   found 1 'girl', zoomed (zoom x4.602)
-    ✓ Frame grabbed  0.0 s
-    ✓ Image encoded  1.9 s
-    ✓ Found 1 'girl'  0.4 s
-    ✓ Moving the camera to a wider view
-    ✓ Closer view encoded  0.9 s
-    ✓ Found 1 'girl' in the closer view  0.3 s
-    ✓ Position refined on the closer view
-    ✓ Zooming to x4.6
-    ✓ Camera zoom finished  1.9 s
-    $ curl -X POST http://192.168.55.1:8080/zoom_on -d '{"target":"the girl","pick":"all"}'
-```
-
-The running stage shows a spinner and its name on the spinner line. The plain prompt lists the finished stages (`- Image encoded (1.9 s)`) and
-then the result after `=>`; `--log` records each one as a `substep` event.
-
 Questions about the image go to the VLM (Moondream2) with `POST /vlm/query {"question": "..."}`, which the camera API on port 8080
 already forwards to the vision API: "describe the scene", "what is the man doing?", "how many cars are there?" become
 `see QUESTION` (`ask_vlm`), and the step's result is the VLM's answer, one short sentence. The question is always English, like a

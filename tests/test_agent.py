@@ -37,16 +37,14 @@ class BrokenCamera(DryRunCamera):
     def set_zoom(self, level):
         raise CameraError("camera API unreachable")
 
-    def zoom_on(self, target, pick="all", on_event=None):
-        return self.set_zoom(0)
+    zoom_on = set_zoom
 
 
 class CtrlCCamera(DryRunCamera):
     def set_zoom(self, level):
         raise KeyboardInterrupt
 
-    def zoom_on(self, target, pick="all", on_event=None):
-        return self.set_zoom(0)
+    zoom_on = set_zoom
 
 
 def agent(link=None, camera=None, model=TABLE):

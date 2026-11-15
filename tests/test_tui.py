@@ -71,34 +71,8 @@ async def settle(app, pilot, seconds=10):
     raise AssertionError("the command did not finish")
 
 
-class StagedCamera(DryRunCamera):
-    """A camera whose zoom_on reports its stages, as the Jetson's progress events do."""
-
-    def zoom_on(self, target, pick="all", on_event=None):
-        for step, running, done, took in (("full.snapshot", "Grabbing a frame", "Frame grabbed", 0.0),
-                                          ("full.encode", "Encoding the image", "Image encoded", 1.9),
-                                          ("full.detect", f"Looking for '{target}'", "Found 1 'girl'", 0.4)):
-            on_event({"step": step, "text": running, "state": "running"})
-            on_event({"step": step, "text": done, "state": "done", "seconds": took})
-        on_event({"step": "zoom", "text": "Zooming the camera to x4.6", "state": "running"})   # never closed: the step ends first
-        return super().zoom_on(target, pick)
-
-
 @unittest.skipIf(DucaleApp is None, "textual not installed")
 class Tui(unittest.IsolatedAsyncioTestCase):
-    async def test_a_vlm_step_shows_its_stages_under_the_step(self):
-        app, link = make_app(camera=StagedCamera())
-        async with app.run_test(size=(110, 40)) as pilot:
-            await submit(app, pilot, "flowers")
-            text = app.transcript()
-        lines = [ln.strip() for ln in text.splitlines()]
-        stages = [ln for ln in lines if ln.startswith(("✓ Frame", "✓ Image", "✓ Found", "✓ Zooming"))]
-        self.assertEqual(stages, ["✓ Frame grabbed  0.0 s", "✓ Image encoded  1.9 s", "✓ Found 1 'girl'  0.4 s",
-                                  "✓ Zooming the camera to x4.6"])       # the open stage is closed when the step finishes
-        head = next(i for i, ln in enumerate(lines) if "✓ 1  zoom camera on" in ln)
-        self.assertLess(head, lines.index(stages[0]))
-        self.assertLess(lines.index(stages[-1]), next(i for i, ln in enumerate(lines) if ln.startswith("$ curl")))
-
     async def test_a_prompt_shows_how_it_was_understood_the_plan_and_the_result(self):
         app, link = make_app()
         async with app.run_test(size=(110, 40)) as pilot:

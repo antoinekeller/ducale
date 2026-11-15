@@ -163,7 +163,6 @@ class Flow(unittest.TestCase):
         FakeVideo.log.clear()
         va._cache.update(image_id=None, rect=None)
         self.calls = []
-        self.encoded, self.detects = 0, 0
         self.truth = (2400.0, 800.0, 2700.0, 950.0)    # 300x150 object, source px
         self.first_pass_error = (120.0, -60.0)         # pass 1 is sloppy
         self._orig = va.vlm_request
@@ -196,8 +195,7 @@ class Flow(unittest.TestCase):
         if cmd == "points_image":
             return {"points": [{"x": 0.5, "y": 0.5}], "size": [1280, 720],
                     "timings": {"encode": 1.8, "points": 0.3}}
-        self.detects = getattr(self, "detects", 0) + 1
-        first = self.detects == 1                     # pass 1 is sloppy
+        first = len(self.calls) == 1
         objs = self.seen(FakeVideo.last_rect, self.first_pass_error if first else (0, 0))
         return {"objects": objs, "size": [1280, 720], "timings": {"encode": 1.8, "detect": 1.2}}
 
@@ -207,8 +205,7 @@ class Flow(unittest.TestCase):
     def test_refine_lands_on_object(self):
         r = va.op_zoom_on({"target": "The Box", "duration": 2})
         self.assertEqual(r["found"], 1)
-        self.assertEqual(self.calls[1]["question"], "box")        # call 0 encodes, call 1 detects on that image
-        self.assertEqual(self.calls[1]["image_id"], 1)
+        self.assertEqual(self.calls[0]["question"], "box")
         self.assertEqual(r["refine"]["status"], "refined")
         posts = self.posts()
         self.assertEqual(len(posts), 2)                 # fly to wide window, then final
@@ -228,43 +225,9 @@ class Flow(unittest.TestCase):
         self.assertTrue(r["moved"])
         self.assertEqual(final["duration"], 2.0)
 
-    def test_zoom_on_reports_each_step_as_it_goes(self):
-        start = va.progress_since(None)["seq"]
-        va.op_zoom_on({"target": "The Box", "duration": 2})
-        ev = va.progress_since(start)["events"]
-        self.assertEqual([e["seq"] for e in ev], sorted(e["seq"] for e in ev))
-        steps = [(e["step"], e["state"]) for e in ev]
-        self.assertEqual(steps[:6], [("full.snapshot", "running"), ("full.snapshot", "done"), ("full.encode", "running"),
-                                     ("full.encode", "done"), ("full.detect", "running"), ("full.detect", "done")])
-        self.assertEqual([e["text"] for e in ev[:6:2]], ["Grabbing a frame", "Encoding the image", "Looking for 'box'"])
-        self.assertEqual(ev[3]["seconds"], 1.8)                       # the encode time, not the cached detect's 0
-        self.assertEqual(ev[5]["seconds"], 1.2)
-        self.assertEqual(ev[5]["text"], "Found 1 'box'")
-        self.assertIn(("refine.detect", "done"), steps)
-        self.assertEqual(steps[-2:], [("zoom", "running"), ("zoom", "done")])
-        self.assertIn("Zooming to x", ev[-1]["text"])
-
-    def test_nothing_found_reports_it_and_never_zooms(self):
-        self.truth = (-5000, -5000, -4000, -4000)
-        start = va.progress_since(None)["seq"]
-        with self.assertRaises(va.ApiError):
-            va.op_zoom_on({"target": "ghost"})
-        ev = va.progress_since(start)["events"]
-        self.assertEqual(ev[-1]["text"], "No 'ghost' found")
-        self.assertNotIn("zoom", [e["step"] for e in ev])
-
-    def test_progress_is_bounded_and_after_filters(self):
-        for i in range(250):
-            va.note("x", str(i))
-        self.assertLessEqual(len(va.progress_since(0)["events"]), 200)
-        now = va.progress_since(None)
-        self.assertEqual(now["events"], [])
-        va.note("y", "late")
-        self.assertEqual([e["text"] for e in va.progress_since(now["seq"])["events"]], ["late"])
-
     def test_without_refine_uses_first_pass(self):
         r = va.op_zoom_on({"target": "box", "refine": False})
-        self.assertEqual([c["cmd"] for c in self.calls], ["encode_image", "detect_image"])
+        self.assertEqual(len(self.calls), 1)
         self.assertEqual(len(self.posts()), 1)
         tcx = (self.truth[0] + self.truth[2]) / 2
         self.assertAlmostEqual(self.posts()[0]["cx"], tcx + self.first_pass_error[0], delta=2)
@@ -282,7 +245,7 @@ class Flow(unittest.TestCase):
         orig = self.fake_vlm
         def vlm(req):
             r = orig(req)
-            if self.detects == 2 and req["cmd"] == "detect_image":
+            if len(self.calls) == 2:
                 r["objects"] = []
             return r
         va.vlm_request = vlm
@@ -487,17 +450,6 @@ class Http(unittest.TestCase):
         code, _, data = self.req("GET", "/vlm/last")
         self.assertEqual(code, 200)
 
-    def test_progress_endpoint(self):
-        code, _, data = self.req("GET", "/vlm/progress")
-        pos = json.loads(data)
-        self.assertEqual((code, pos["events"]), (200, []))
-        va.note("t", "hello")
-        code, _, data = self.req("GET", f"/vlm/progress?after={pos['seq']}")
-        got = json.loads(data)
-        self.assertEqual([e["text"] for e in got["events"]], ["hello"])
-        self.assertEqual(got["seq"], pos["seq"] + 1)
-        self.assertEqual(self.req("GET", "/vlm/progress?after=x")[0], 400)
-
     def test_overlay_served_and_path_traversal_refused(self):
         code, h, data = self.req("GET", "/vlm/overlay/detect.png")
         self.assertEqual((code, h["Content-Type"], data), (200, "image/png", b"\x89PNG fake"))
@@ -690,7 +642,7 @@ class RefineFallback(Flow):
     def test_refine_failure_finishes_the_zoom_on_the_first_box(self):
         orig = self.fake_vlm
         def vlm(req):
-            if len(self.calls) >= 2:                              # the first pass (encode + detect) went through
+            if len(self.calls) >= 1:
                 self.calls.append(req)
                 raise va.ApiError(503, "the VLM server restarted", code="vlm_restarted")
             return orig(req)

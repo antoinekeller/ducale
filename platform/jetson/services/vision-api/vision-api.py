@@ -10,7 +10,6 @@ port (8080), which forwards /zoom_on, /find and /vlm/* here (see video-rtsp.py).
   POST /vlm/points     {"target": "shoes"}       points (source pixels) + overlay image
   POST /vlm/encode     {}                        keep an image encoded, returns image_id
   GET  /vlm/health  /vlm/last  /vlm/overlay/<file>
-  GET  /vlm/progress[?after=N]   what the running job is doing, step by step (events with a growing `seq`)
   (/find is an alias of /vlm/detect)
 
 Image source for query/detect/points/encode (default "full"):
@@ -406,29 +405,6 @@ def parse_common(body):
 _busy = threading.Lock()        # one VLM job at a time (the GPU/RAM is tight)
 _last = {}
 
-# What the running job is doing, step by step, for GET /vlm/progress (the client polls it while a long POST is running; the
-# video service's front door forwards whole answers, so a streamed reply would not get through).
-_progress = {"seq": 0, "events": []}
-_progress_lock = threading.Lock()
-
-
-def note(step, text, state="running", seconds=None):
-    """One progress event. A step is announced with state "running" and closed with state "done" (same step id)."""
-    with _progress_lock:
-        _progress["seq"] += 1
-        event = {"seq": _progress["seq"], "step": step, "text": text, "state": state}
-        if seconds is not None:
-            event["seconds"] = round(seconds, 2)
-        _progress["events"].append(event)
-        del _progress["events"][:-200]
-
-
-def progress_since(after):
-    """GET /vlm/progress[?after=N]: the events newer than N, and the current position (without `after`: just the position)."""
-    with _progress_lock:
-        events = [] if after is None else [e for e in _progress["events"] if e["seq"] > after]
-        return {"seq": _progress["seq"], "events": events}
-
 
 def op_encode(body):
     object_body(body)
@@ -487,26 +463,15 @@ def op_points(body):
             "overlay": OVERLAY_PREFIX + "points.png"}
 
 
-def detect_region(name, target, cx, cy, zoom, closer=False):
-    """Snapshot of (cx, cy, zoom) -> VLM (encode, then detect on the encoded image) -> boxes in source pixels (for /zoom_on).
-    Each stage is reported with note() as it starts and as it ends."""
-    view = " in the closer view" if closer else ""
-    t = time.time()
-    note(f"{name}.snapshot", "Grabbing a closer frame" if closer else "Grabbing a frame")
+def detect_region(name, target, cx, cy, zoom):
+    """Snapshot of (cx, cy, zoom) -> VLM -> boxes in source pixels (for /zoom_on)."""
     jpeg, rect = video_snapshot(cx, cy, zoom)
     path = f"{WORKDIR}/{name}.jpg"
     with open(path, "wb") as f:
         f.write(jpeg)
-    note(f"{name}.snapshot", "Closer frame grabbed" if closer else "Frame grabbed", "done", time.time() - t)
-    note(f"{name}.encode", "Encoding the closer view" if closer else "Encoding the image")
-    enc = vlm_call("encode_image", path=path)
-    note(f"{name}.encode", "Closer view encoded" if closer else "Image encoded", "done", enc.get("timings", {}).get("encode"))
-    note(f"{name}.detect", f"Looking for '{target}'{view}")
-    res = vlm_call("detect_image", image_id=enc["image_id"], question=target, out=f"{WORKDIR}/{name}_detect.png")
-    boxes = [box_to_source(o, rect) for o in res["objects"]]
-    note(f"{name}.detect", f"Found {len(boxes)} '{target}'{view}" if boxes else f"No '{target}' found{view}", "done",
-         res.get("timings", {}).get("detect"))
-    return boxes, rect, {**res.get("timings", {}), **enc.get("timings", {})}     # the encode time is the first call's
+    res = vlm_call("detect_image", path=path, question=target,
+                   out=f"{WORKDIR}/{name}_detect.png")
+    return [box_to_source(o, rect) for o in res["objects"]], rect, res.get("timings", {})
 
 
 def op_zoom_on(body):
@@ -548,12 +513,10 @@ def op_zoom_on(body):
         # arrives and the video flows on (the video API keeps the current
         # velocity when it is retargeted) instead of stopping and restarting.
         coarse_duration = 0.0 if duration == 0 else coarse_move_duration(vt, duration)
-        note("refine.move", "Moving the camera to a wider view")
         video_set_view(ccx, ccy, cz, coarse_duration)
-        note("refine.move", "Camera moving to a wider view", "done")
         refine_error = None
         try:
-            boxes2, rect2, vt2 = detect_region("refine", target, ccx, ccy, cz, closer=True)
+            boxes2, rect2, vt2 = detect_region("refine", target, ccx, ccy, cz)
         except ApiError as e:
             # The VLM went away (or failed) after the first pass. The video is already
             # on its way to the wide window: finish the zoom on the first-pass box
@@ -562,9 +525,6 @@ def op_zoom_on(body):
         timings["pass2"] = vt2
         result["overlays"]["refine"] = OVERLAY_PREFIX + "refine_detect.png"
         better = refine_choice(chosen, boxes2, pick) if boxes2 else None
-        if refine_error is None:
-            note("refine.result", "Position refined on the closer view" if better is not None
-                 else "Kept the first position (the closer view did not improve it)", "done")
         if refine_error is not None:
             result["overlays"].pop("refine")
             result["refine"].update(status="failed", error=refine_error.message,
@@ -580,9 +540,7 @@ def op_zoom_on(body):
                 note="kept the first-pass box")
 
     # 3. final view
-    note("zoom", f"Zooming the camera to x{final[2]:.1f}")
     state = video_set_view(*final, duration)
-    note("zoom", f"Zooming to x{final[2]:.1f}", "done")
     result.update(moved=True, view={"cx": round(final[0], 1), "cy": round(final[1], 1),
                                     "zoom": round(final[2], 3)},
                   video=state.get("target"),
@@ -670,19 +628,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._allowed():
             return self._send(403, {"error": "forbidden"})
-        path, _, query = self.path.partition("?")
+        path = self.path.split("?")[0]
         if path.startswith(OVERLAY_PREFIX):
             return self._overlay(path[len(OVERLAY_PREFIX):])
         path = path.rstrip("/")
-        if path == "/vlm/progress":
-            after = None
-            for part in query.split("&"):
-                if part.startswith("after="):
-                    try:
-                        after = int(part[6:])
-                    except ValueError:
-                        return self._send(400, {"error": "'after' must be an integer"})
-            return self._send(200, progress_since(after))
         if path in ("/vlm/health", "/health"):
             return self._send(200, health())
         if path in ("/vlm/last", "/last"):
