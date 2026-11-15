@@ -320,6 +320,9 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.calls[0]["cmd"], "query_image")
         self.assertTrue(self.calls[0]["brief"])
         self.assertEqual(self.posts(), [])                       # never moves the view
+        timings = r["timings_s"]                                 # where the time went: the frame grab, the VLM's two steps, all of it
+        self.assertEqual(list(timings), ["snapshot", "encode", "query", "total"])
+        self.assertTrue(all(isinstance(v, float) for v in timings.values()))
 
     def test_source_view_uses_what_the_stream_shows(self):
         FakeVideo.view_rect = {"left": 1000, "top": 500, "width": 1280, "height": 720}

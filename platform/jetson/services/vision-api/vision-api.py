@@ -429,10 +429,11 @@ def op_query(body):
     require_vlm()
     t0 = time.time()
     fields, rect, _ = acquire(body, "query")
+    t_snapshot = round(time.time() - t0, 2)            # the frame grab from the video service (0 with an image_id)
     res = vlm_call("query_image", question=question, brief=brief, **fields)
     return {"question": question, "answer": res["answer"],
             "image_id": fields.get("image_id"), "region": rect_json(rect),
-            "timings_s": {**res.get("timings", {}), "total": round(time.time() - t0, 2)}}
+            "timings_s": {"snapshot": t_snapshot, **res.get("timings", {}), "total": round(time.time() - t0, 2)}}
 
 
 def op_detect(body):

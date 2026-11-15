@@ -63,7 +63,21 @@ def _ask_vlm_run(ex, question):
         raise ExecError(str(e)) from None
     if res.get("dry_run"):
         return f"dry run, not sent\n      $ {cam.last_curl}"
-    return f"{res.get('answer', '').strip() or '(no answer)'}\n      $ {cam.last_curl}"
+    lines = [res.get("answer", "").strip() or "(no answer)"]
+    timing = _timing_line(res.get("timings_s"))
+    if timing:
+        lines.append(timing)                               # where the time went: snapshot, image encoding, the question
+    lines.append(f"$ {cam.last_curl}")
+    return "\n      ".join(lines)
+
+
+def _timing_line(timings):
+    """{'snapshot': .1, 'encode': 1.8, 'query': 1.1, 'total': 3.1} -> 'snapshot 0.1 s · encode 1.8 s · query 1.1 s · total 3.1 s'"""
+    if not isinstance(timings, dict):
+        return ""
+    parts = [f"{k} {timings[k]:.1f} s" for k in ("snapshot", "encode", "query", "total")
+             if isinstance(timings.get(k), (int, float)) and not isinstance(timings.get(k), bool)]
+    return " · ".join(parts)
 
 
 register(Tool("zoom", "camera", "camera zoom level", (Arg("level", float, "x"),),
