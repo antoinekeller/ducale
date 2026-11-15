@@ -5,12 +5,9 @@ checked in the code; otherwise it is a guess and says so.
 
 ## Bugs
 
-- **"look left" is understood as `ask distance`** (clarify, missing_distance), so nothing happens. Done in the dataset
-  generator (`gen_look`: "look left/right", "look 30 degrees to the left", "look behind you", and the French ones become a
-  `rotate`; a plain "look left" is a quarter turn, unlike "turn left", which still asks for an angle). **Still to do: retrain
-  on thor (`scripts/thor.sh sync`, then `train qwen05_v10`, `eval`, `pull`) and deploy the new model to the Jetson**; thor was
-  unreachable ("No route to host") when this was written, so v9 still has the bug. After the retrain, check the exact-match
-  score did not drop and that "look left" gives `rot -90`. Not covered: "look up/down" (there is no gimbal tool).
+- **Weak command kinds in Qwen v10** (frozen set, docs/llm-training.md): `arm` 0 %, `rtl` 0 %, `takeoff` 67 %. Cause not checked in
+  the data generator (to look at: how those prompts are phrased in the data versus the frozen set, and whether they collide with
+  another tool). Candidate for a v11. "Look up/down" is still not covered (there is no gimbal tool).
 
 ## Improvements
 
@@ -20,9 +17,8 @@ checked in the code; otherwise it is a guess and says so.
   line in `ducale/tui.py` to show them, and the plain prompt to print them.
 - **Questions to the VLM** ("describe the scene", "what is the man doing?", "how many cushions are there?"). Done in the code:
   the vision API already had `POST /vlm/query`, so the Jetson needs no change; `ducale` has a new tool `ask_vlm` (`see QUESTION`)
-  and the dataset generator makes the questions (`gen_see`, EN and FR, always an English question). **Still to do: retrain on thor
-  (this comes with the "look left" data, so one run, e.g. `qwen05_v10`), check the exact-match score and the new `ask_vlm` rows
-  separately, then deploy the model and `scripts/deploy.sh ducale`.** Later: a longer answer for "describe the scene" (the API takes
+  and the dataset generator makes the questions (`gen_see`, EN and FR, always an English question). Done: trained as Qwen v10 (88.3 % frozen set) and deployed; question rows are 64 % exact match, but most failures are a good
+  paraphrase or a French question turned into another question. Later: a longer answer for "describe the scene" (the API takes
   `brief: false`), an answer shown more prominently than a step result, and asking about a window of the view instead of the whole field.
 
 - **A VLM question was far too slow on the Jetson (>11 s): found and fixed in the code, needs `scripts/deploy.sh ai`.** Cause: the
