@@ -69,9 +69,12 @@ class VisionEncoder(nn.Module):
         if "scores" in self.num:
             s = torch.matmul(q.float(), k.float().transpose(-1, -2)) * (d ** -0.5)
             p = torch.softmax(s, dim=-1).to(x.dtype)
+            out = torch.matmul(p, v)
         else:
-            p = torch.softmax(torch.matmul(q, k.transpose(-1, -2)) * (d ** -0.5), dim=-1)
-        return w.proj(torch.matmul(p, v).transpose(1, 2).reshape(n, l, c))
+            # PyTorch's own op: exported as matmul/softmax/matmul in bf16 with no fp32 casts, the pattern TensorRT fuses
+            # into one attention kernel (the scores never go to memory)
+            out = F.scaled_dot_product_attention(q, k, v)
+        return w.proj(out.transpose(1, 2).reshape(n, l, c))
 
     def forward(self, crops):
         v, num = self.vision, self.num
@@ -99,28 +102,35 @@ class TextStep(nn.Module):
     inputs : x        [1, T, 2048] bf16   embeddings of the new tokens
              pos_ids  [T] int64           their positions (pos .. pos+T-1)
              mask     [1, 1, T, 2048] bool  the model's attention mask rows for those positions
-             k0..k23, v0..v23 [1, 32, 2048, 64] bf16   the KV cache buffers (only positions < pos are read)
+             win      [P] int8             only its length matters: the number of cached positions to look at (P = pos;
+                                           the cache buffers hold 2048, reading all of them for the 730-token image
+                                           prefill, where the cache is empty, would waste three quarters of the work)
+             k<i>.. then v<i>.. [1, 32, 2048, 64] bf16   the KV cache buffers of this step's layers (positions < P are read)
     outputs: hidden   [1, T, 2048] bf16
-             present  [24, 2, 1, 32, T, 64] bf16   new keys (index 0) and values (index 1) of every layer
+             present  [n_layers, 2, 1, 32, T, 64] bf16   new keys (index 0) and values (index 1) of this step's layers
     """
 
-    def __init__(self, model, num=None):
+    def __init__(self, model, num=None, layers=None):
+        """layers: which blocks this step runs (default all 24). The Jetson cannot build the whole text engine in its
+        RAM, so it is built in groups of consecutive layers; x is then the hidden state coming from the previous group."""
         super().__init__()
         self.text = model.text
         self.cfg = model.config.text
         self.num = num or Num()
         self.fp32_scores = "scores" in self.num
-        self.n_ctx = self.cfg.max_context
+        self.layers = list(layers if layers is not None else range(self.cfg.n_layers))
 
-    def forward(self, x, pos_ids, mask, *cache):
+    def forward(self, x, pos_ids, mask, win, *cache):
         cfg, w = self.cfg, self.text
-        n_layers, H, D = cfg.n_layers, cfg.n_heads, cfg.dim // cfg.n_heads
+        H, D = cfg.n_heads, cfg.dim // cfg.n_heads
+        n = len(self.layers)
         T = x.shape[1]
-        assert cfg.n_kv_heads == H and len(cache) == 2 * n_layers
+        P = win.shape[0]
+        assert cfg.n_kv_heads == H and len(cache) == 2 * n
 
-        # attention mask over [cache positions | the T new positions]
-        ar = torch.arange(self.n_ctx, device=x.device)
-        mask_cache = mask & (ar < pos_ids[0]).view(1, 1, 1, self.n_ctx)
+        # attention mask over [the P cached positions | the T new positions]
+        ar = torch.arange(P, device=x.device)
+        mask_cache = mask[..., :P] & (ar < pos_ids[0]).view(1, 1, 1, P)
         idx = pos_ids.view(1, 1, 1, T).expand(1, 1, T, T)
         mask_new = torch.gather(mask, 3, idx)
         full_mask = torch.cat([mask_cache, mask_new], dim=-1)
@@ -130,8 +140,9 @@ class TextStep(nn.Module):
         sin = freqs[..., 1][pos_ids, :].unsqueeze(0).unsqueeze(0)
 
         presents = []
-        for i, block in enumerate(w.blocks):
-            ck, cv = cache[i], cache[n_layers + i]
+        for j, li in enumerate(self.layers):
+            block = w.blocks[li]
+            ck, cv = cache[j][:, :, :P, :], cache[n + j][:, :, :P, :]
             l_in = self.num.norm(x, block.ln)
 
             qkv = block.attn.qkv(l_in)
@@ -153,7 +164,7 @@ class TextStep(nn.Module):
             s = torch.cat([sc, sn], dim=-1) * (1.0 / math.sqrt(D))
             s = torch.where(full_mask, s, torch.full_like(s, float("-inf")))
             p = torch.softmax(s.float(), dim=-1).to(x.dtype)
-            attn = torch.matmul(p[..., : self.n_ctx], cv) + torch.matmul(p[..., self.n_ctx:], v)
+            attn = torch.matmul(p[..., :P], cv) + torch.matmul(p[..., P:], v)
             attn = attn.transpose(1, 2).reshape(1, T, cfg.dim)
             attn = block.attn.proj(attn)
 

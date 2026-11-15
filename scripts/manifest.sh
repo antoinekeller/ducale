@@ -59,7 +59,11 @@ MANIFEST=(
 
   # moondream2 on TensorRT (experimental, not used by the service yet): ONNX export, engine build, runtime hooks and the
   # PyTorch-vs-TensorRT comparison tools, see docs/tensorrt.md. Engines are built on the Jetson (plans are specific to the GPU).
+  "trt|platform/jetson/services/drone-ai/trt/bench.py|/home/nano/drone-ai/trt/bench.py|664|nano"
+  "trt|platform/jetson/services/drone-ai/trt/build_all.sh|/home/nano/drone-ai/trt/build_all.sh|775|nano"
+  "trt|platform/jetson/services/drone-ai/trt/memlog.sh|/home/nano/drone-ai/trt/memlog.sh|775|nano"
   "trt|platform/jetson/services/drone-ai/trt/build_engines.py|/home/nano/drone-ai/trt/build_engines.py|664|nano"
+  "trt|platform/jetson/services/drone-ai/trt/run_bench.sh|/home/nano/drone-ai/trt/run_bench.sh|775|nano"
   "trt|platform/jetson/services/drone-ai/trt/check_modules.py|/home/nano/drone-ai/trt/check_modules.py|664|nano"
   "trt|platform/jetson/services/drone-ai/trt/common.py|/home/nano/drone-ai/trt/common.py|664|nano"
   "trt|platform/jetson/services/drone-ai/trt/compare_e2e.py|/home/nano/drone-ai/trt/compare_e2e.py|664|nano"

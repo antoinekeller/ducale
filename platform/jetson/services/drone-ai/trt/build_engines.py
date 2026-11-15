@@ -10,13 +10,25 @@ import time
 import tensorrt as trt
 
 # input name -> list of optimisation profiles, each (min, opt, max) shape; inputs not listed are static
+CROPS_PER_RUN = 4      # the vision engine takes at most this many crops at once (runtime.py runs a bigger batch in chunks)
+PREFILL_MAX = 128      # longest prompt prefilled at once (longer ones are run in chunks)
+IMAGE_TOKENS = 730     # BOS + 27*27 image tokens
+TEXT_GROUPS = 12       # the 24 text blocks are built as this many engines of consecutive layers (the Jetson's RAM cannot
+                       # hold the builder's copies of all 2.4 GB of weights at once); the runtime chains them
+
+
+def text_profile(t, p):
+    """t, p: (min, opt, max) of the new tokens and of the cached positions that are read"""
+    return {"x": tuple((1, a, 2048) for a in t), "pos_ids": tuple((a,) for a in t),
+            "mask": tuple((1, 1, a, 2048) for a in t), "win": tuple((a,) for a in p)}
+
+
 PROFILES = {
-    "vision": [{"crops": ((1, 3, 378, 378), (7, 3, 378, 378), (13, 3, 378, 378))}],
-    # profile 0: one decoded token; profile 1: a prefill (the 730-token image, or the prompt)
+    "vision": [{"crops": ((1, 3, 378, 378), (CROPS_PER_RUN, 3, 378, 378), (CROPS_PER_RUN, 3, 378, 378))}],
     "text": [
-        {"x": ((1, 1, 2048),) * 3, "pos_ids": ((1,),) * 3, "mask": ((1, 1, 1, 2048),) * 3},
-        {"x": ((1, 2, 2048), (1, 730, 2048), (1, 1024, 2048)), "pos_ids": ((2,), (730,), (1024,)),
-         "mask": ((1, 1, 2, 2048), (1, 1, 730, 2048), (1, 1, 1024, 2048))},
+        text_profile((1, 1, 1), (1, 800, 2048)),                              # 0: decode one token
+        text_profile((IMAGE_TOKENS,) * 3, (1, 1, 1)),                         # 1: the image (position 0, empty cache)
+        text_profile((2, 30, PREFILL_MAX), (1, 800, 2048)),                   # 2: the prompt after the image
     ],
 }
 
@@ -33,7 +45,7 @@ def build(name, onnx_path, plan_path, workspace_mb, opt_level, log):
     config = builder.create_builder_config()
     config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, workspace_mb << 20)
     config.builder_optimization_level = opt_level
-    for prof in PROFILES[name]:
+    for prof in PROFILES["text" if name.startswith("text") else name]:
         p = builder.create_optimization_profile()
         for inp, (lo, opt, hi) in prof.items():
             p.set_shape(inp, lo, opt, hi)
@@ -55,6 +67,6 @@ if __name__ == "__main__":
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
     os.makedirs(a.plan_dir, exist_ok=True)
-    for name in a.which or ["vision", "text"]:
+    for name in a.which or ["vision"] + [f"text{g}" for g in range(TEXT_GROUPS)]:
         build(name, os.path.join(a.onnx_dir, name, f"{name}.onnx"), os.path.join(a.plan_dir, f"{name}.plan"),
               a.workspace_mb, a.opt_level, a.verbose)
