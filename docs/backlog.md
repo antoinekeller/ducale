@@ -11,10 +11,10 @@ checked in the code; otherwise it is a guess and says so.
 
 ## Improvements
 
-- **A more detailed plan for a VLM step.** `zoomon the painting` shows one line and one result. Wanted, as steps shown live:
-  "Looking for the paintings", "VLM found 3 objects", "Zooming to the paintings". Needs the executor to report sub-steps
-  (a progress event from `zoom_on`, and the camera API's answer split into found / zoomed), then the plan view and the spinner
-  line in `ducale/tui.py` to show them, and the plain prompt to print them.
+- **A more detailed plan for a VLM step: done for `zoom_on`, needs `scripts/deploy.sh vision ducale` (the Jetson) to go live.** The
+  vision API logs each stage and `GET /vlm/progress` serves it; `ducale` polls it and shows frame / encoding / detection / refinement /
+  zoom under the step (docs/vision-api.md). Not checked on the Jetson yet (the two VLM calls per pass are now `encode_image` +
+  `detect_image`). Left: the same stages for `ask_vlm` (snapshot, encoding, question), which would split `op_query` the same way.
 - **Questions to the VLM** ("describe the scene", "what is the man doing?", "how many cushions are there?"). Done in the code:
   the vision API already had `POST /vlm/query`, so the Jetson needs no change; `ducale` has a new tool `ask_vlm` (`see QUESTION`)
   and the dataset generator makes the questions (`gen_see`, EN and FR, always an English question). Done: trained as Qwen v10 (88.3 % frozen set) and deployed; question rows are 64 % exact match, but most failures are a good

@@ -28,7 +28,7 @@ from .backends import default_model_path, make_model, model_label, whoami
 from .camera import Camera, DryRunCamera
 from .connect import DEFAULT_CAMERAS, DEFAULT_MAVLINK, describe_connections, find_camera, find_drone
 from .events import (Confirm, Declined, EventLog, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan,
-                     Problem, Prompt, StepFailed, StepFinished, StepStarted, Unsafe)
+                     Problem, Prompt, StepFailed, StepFinished, StepStarted, SubStep, Unsafe)
 from .executor import Executor
 from .link import DryRunLink, NoLink
 from .safety import Limits
@@ -56,8 +56,14 @@ def render(ev):
         print("  plan: " + " -> ".join(ev.steps))
     elif isinstance(ev, StepStarted):
         print(f"  [{ev.index}/{ev.total}] {ev.text} ... ", end="", flush=True)
+    elif isinstance(ev, SubStep):
+        if ev.state == "done":                       # one line per finished stage, under the step that is running
+            took = f" ({ev.seconds:.1f} s)" if ev.seconds is not None else ""
+            print(f"\n      - {ev.text}{took}", end="", flush=True)
+            render.sub = True
     elif isinstance(ev, StepFinished):
-        print(ev.result)
+        print(("\n      => " if getattr(render, "sub", False) else "") + ev.result)
+        render.sub = False
     elif isinstance(ev, StepFailed):
         print(f"FAILED: {ev.error}\n  stopped; remaining steps skipped")
     elif isinstance(ev, Declined):
@@ -181,6 +187,13 @@ def main():
     atexit.register(readline.write_history_file, hist)
     tty = sys.stdin.isatty()
     agent.confirm = lambda: input("  run it? [y/N] ").strip().lower() in ("y", "yes")
+
+    def substep(info):                                   # what the running step is doing inside (the VLM zoom stages)
+        event = SubStep(info["step"], info["text"], info["state"], info.get("seconds"))
+        render(event)
+        if log:
+            log.write(event)
+    agent.ex.on_substep = substep
     while True:
         try:
             line = input("> " if tty else "").strip()

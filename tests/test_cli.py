@@ -80,3 +80,23 @@ class Cli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlainStages(unittest.TestCase):
+    def test_the_plain_prompt_lists_the_finished_stages_of_a_step_and_then_the_result(self):
+        import contextlib
+        import io
+        from ducale import cli
+        from ducale.events import StepFinished, StepStarted, SubStep
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.render(StepStarted(1, 1, "zoom camera on 'the girl'"))
+            cli.render(SubStep("full.encode", "Encoding the image", "running"))        # a running stage prints nothing
+            cli.render(SubStep("full.encode", "Image encoded", "done", 1.9))
+            cli.render(SubStep("full.detect", "Found 1 'girl'", "done", 0.4))
+            cli.render(StepFinished(1, 1, "found 1 'girl', zoomed"))
+            cli.render(StepStarted(1, 1, "land here"))
+            cli.render(StepFinished(1, 1, "landed"))
+        self.assertEqual(out.getvalue(), "  [1/1] zoom camera on 'the girl' ... \n      - Image encoded (1.9 s)"
+                                         "\n      - Found 1 'girl' (0.4 s)\n      => found 1 'girl', zoomed\n"
+                                         "  [1/1] land here ... landed\n")

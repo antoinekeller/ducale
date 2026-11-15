@@ -18,7 +18,16 @@ class Executor:
         self.camera = camera
         self.speed = -1.0  # -1: autopilot default cruise speed
         self.on_progress = None          # called with the vehicle state on every poll while a step waits (runs in the step's thread)
+        self.on_substep = None           # called with a dict {step, text, state[, seconds]} when a step reports what it is doing inside
         self._stop = threading.Event()
+
+    def substep(self, info):
+        """A running step tells what it is doing now (called from the step's thread or a helper thread; never raises)."""
+        if self.on_substep:
+            try:
+                self.on_substep(info)
+            except Exception:
+                pass
 
     def stop(self):
         """Ask the step that is waiting (from any thread) to give up; the agent then holds the vehicle."""

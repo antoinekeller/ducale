@@ -56,6 +56,7 @@ One-shot calls (no `image_id`) encode for that call only and do not touch the ca
 | `POST /zoom_on` | `target`, see below | the chosen box and the final view |
 | `GET /vlm/health` | | VLM socket, video API, `cached_image_id` |
 | `GET /vlm/last` | | the last request and its result |
+| `GET /vlm/progress[?after=N]` | | what a running `/zoom_on` is doing, stage by stage (below) |
 | `GET /vlm/overlay/<name>.png` | | annotated image of the last detect/points/zoom_on |
 
 `overlay` values are full URLs on the address you used (e.g.
@@ -85,6 +86,28 @@ One-shot calls (no `image_id`) encode for that call only and do not touch the ca
 
 Not found: **404**, the view is not moved. About 5 s end to end, plus the final animation.
 `"refine": false` halves the model time.
+
+### Following it while it runs: `GET /vlm/progress`
+
+`/zoom_on` answers only at the end. While it runs, every stage is logged with a growing `seq`, and a client can poll
+`GET /vlm/progress` (no `after`: the current position, `{"seq": 41, "events": []}`) and then `GET /vlm/progress?after=41` for the
+events newer than that. The video service forwards whole answers, so a streamed reply would not get through; polling needs no
+change there. Each event is `{"seq", "step", "text", "state": "running"|"done", "seconds"?}`; a stage is opened with `running` and closed
+with `done` (same `step`), `seconds` is how long it took:
+
+```
+full.snapshot  Grabbing a frame            -> Frame grabbed                 0.0 s
+full.encode    Encoding the image          -> Image encoded                 1.8 s
+full.detect    Looking for 'girl'          -> Found 1 'girl'                0.4 s
+refine.move    Moving the camera to a wider view
+refine.snapshot / refine.encode / refine.detect   the same three stages on the closer view
+refine.result  Position refined on the closer view   (or: Kept the first position ...)
+zoom           Zooming the camera to x4.6  -> Zooming to x4.6
+```
+
+The two VLM calls of a pass are now separate (`encode_image`, then `detect_image` on that `image_id`) so that the encoding and the
+detection can be reported on their own; the work and the result are the same. Nothing found ends with `No 'girl' found` and no `zoom`.
+`ducale` polls this endpoint every 0.25 s and shows the stages under the plan step; an older server without it just shows no stages.
 
 ## Errors, and what happens while the VLM loads
 

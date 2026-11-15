@@ -116,6 +116,19 @@ class StepFinished(Event):
 
 
 @dataclass
+class SubStep(Event):
+    """What the running step is doing inside (the VLM zoom: frame grabbed, image encoded, target found, zooming).
+    `step` names the stage; state "running" opens it and "done" closes it, seconds is how long it took (when known).
+    It belongs to the step that is running; it arrives while that step is still blocked."""
+    kind: ClassVar[str] = "substep"
+    step: str
+    text: str
+    state: str
+    seconds: float | None = None
+    t: float = field(default_factory=time.time)
+
+
+@dataclass
 class StepFailed(Event):
     """A step failed; the rest of the plan is skipped."""
     kind: ClassVar[str] = "step_failed"

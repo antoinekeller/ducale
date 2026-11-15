@@ -67,7 +67,7 @@ class TurnView(Static):
             self.phase = "Checking the plan"
             self.blocks.append(("understood", e.raw, None if self.t0 is None else (e.t - self.t0) * 1000))
         elif isinstance(e, ev.Plan):
-            self.plan = [{"text": t, "status": "pending", "result": "", "trace": []} for t in e.steps]
+            self.plan = [{"text": t, "status": "pending", "result": "", "trace": [], "sub": []} for t in e.steps]
             self.blocks.append(("plan", self.plan))
         elif isinstance(e, ev.Declined):
             self.blocks.append(("note", "bold yellow", "■ cancelled: nothing was run"))
@@ -75,9 +75,13 @@ class TurnView(Static):
             self.current = self.plan[e.index - 1]
             self.current["status"] = "running"
             self.phase = e.text
+        elif isinstance(e, ev.SubStep):
+            self._substep(e)
         elif isinstance(e, ev.StepFinished):
+            self._close_substeps(self.plan[e.index - 1], "done")
             self.plan[e.index - 1].update(status="done", result=e.result)
         elif isinstance(e, ev.StepFailed):
+            self._close_substeps(self.plan[e.index - 1], "failed")
             self.plan[e.index - 1].update(status="failed", result=e.error)
             self.blocks.append(("note", "bold red", "stopped: the remaining steps were skipped"))
         elif isinstance(e, ev.Interrupted):
@@ -102,6 +106,25 @@ class TurnView(Static):
         elif isinstance(e, ev.Notice):
             self.blocks.append(("note", "", e.text))
         self.update(self.build())
+
+    def _substep(self, e):
+        """What the running step is doing inside: one line per stage under it, opened as 'running' and closed as 'done'."""
+        if self.current is None:
+            return
+        subs = self.current["sub"]
+        mine = next((x for x in reversed(subs) if x["step"] == e.step), None)
+        if mine is None:
+            subs.append({"step": e.step, "text": e.text, "state": e.state, "seconds": e.seconds})
+        else:
+            mine.update(text=e.text, state=e.state, seconds=e.seconds)
+        if e.state == "running":
+            self.phase = e.text
+
+    @staticmethod
+    def _close_substeps(step, state):
+        for sub in step["sub"]:
+            if sub["state"] == "running":
+                sub["state"] = state
 
     def add_trace(self, lines):
         """MAVLink messages sent by the simulated link, shown under the step that sent them."""
@@ -135,6 +158,14 @@ class TurnView(Static):
                     head, *rest = step["result"].split("\n") if step["result"] else [""]
                     if head:
                         t.append(f"   {head}", style="red" if step["status"] == "failed" else "green")
+                    for sub in step["sub"]:
+                        icon, style = ICON[{"running": "running", "done": "done", "failed": "failed"}[sub["state"]]]
+                        if sub["state"] == "running" and self.live:
+                            icon = SPIN[self.frame % len(SPIN)]
+                        t.append(f"\n        {icon} ", style=style)
+                        t.append(sub["text"], style="dim" if sub["state"] == "done" else "")
+                        if sub["seconds"] is not None:
+                            t.append(f"  {sub['seconds']:.1f} s", style="dim")
                     for extra in rest:
                         t.append(f"\n        {extra.strip()}", style="dim")
                     for line in step["trace"]:
@@ -190,6 +221,7 @@ class DucaleApp(App):
         if hasattr(agent.link, "echo"):
             agent.link.echo = False              # the simulated link prints; the screen shows its messages under the step
         self.executor.on_progress = self._progress
+        self.executor.on_substep = self._substep
 
     @property
     def link(self):
@@ -512,6 +544,12 @@ class DucaleApp(App):
         return widget
 
     # -- status bar
+    def _substep(self, info):
+        """Called from the step's thread (or the helper that polls the camera): add a line under the running step."""
+        view = getattr(self, "_view", None)
+        if view is not None:
+            self.call_from_thread(self._on_event, view, ev.SubStep(info["step"], info["text"], info["state"], info.get("seconds")), [])
+
     def _progress(self, state):
         """Called from the step's thread on every poll: show live telemetry, at most about twice a second."""
         now = time.monotonic()

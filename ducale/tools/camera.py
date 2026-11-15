@@ -36,7 +36,7 @@ def _zoom_on_check(sim, a, lim):
 def _zoom_on_run(ex, target):
     cam = ex.require_camera()
     try:
-        res = cam.zoom_on(target)
+        res = cam.zoom_on(target, on_event=ex.substep)
     except CameraError as e:
         raise ExecError(str(e)) from None
     if res.get("dry_run"):

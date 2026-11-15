@@ -8,6 +8,7 @@ On the Jetson itself the URL is http://127.0.0.1:8080; from a laptop on the USB 
 http://192.168.55.1:8080. zoom_on targets must be English (the vision model is English only).
 """
 import json
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -17,6 +18,50 @@ from .errors import CameraError
 
 def _body(d):
     return json.dumps(d, separators=(",", ":"))
+
+
+class _Progress:
+    """While a long request runs, poll GET /vlm/progress and hand every new event to `on_event` (the request itself returns only
+    at the end; the video service forwards whole answers, so the server cannot stream). An older server without the endpoint
+    just gives no events."""
+
+    def __init__(self, camera, on_event, every=0.25):
+        self.cam, self.on_event, self.every = camera, on_event, every
+        self.after, self.thread, self._stop = None, None, threading.Event()
+
+    def _drain(self):
+        got = self.cam._request(f"/vlm/progress?after={self.after}", None, 3)
+        for e in got.get("events", []):
+            self.after = e["seq"]
+            self.on_event({k: e[k] for k in ("step", "text", "state", "seconds") if k in e})
+
+    def _run(self):
+        while not self._stop.wait(self.every):
+            try:
+                self._drain()
+            except (CameraError, KeyError, TypeError, ValueError):
+                pass
+
+    def __enter__(self):
+        if self.on_event is None:
+            return self
+        try:
+            self.after = self.cam._request("/vlm/progress", None, 2)["seq"]
+        except (CameraError, KeyError, TypeError):
+            return self                                    # no progress endpoint: carry on without sub-steps
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        if self.thread is not None:
+            self._stop.set()
+            self.thread.join(2)
+            try:
+                self._drain()                              # what happened since the last poll
+            except (CameraError, KeyError, TypeError, ValueError):
+                pass
+        return False
 
 
 class Camera:
@@ -85,11 +130,19 @@ class Camera:
         self.last_curl = self.curl("/vlm/query", body)
         return self._request("/vlm/query", body, timeout=90)         # encode the frame (~2 s) then answer
 
-    def zoom_on(self, target, pick="all"):
+    def zoom_on(self, target, pick="all", on_event=None):
+        """Find the target with the VLM, then zoom on it. `on_event` receives {step, text, state[, seconds]} for each stage
+        while it runs (frame, encoding, detection, refinement, zoom), then one for waiting until the view has settled."""
         body = {"target": target, "pick": pick}
         self.last_curl = self.curl("/zoom_on", body)
-        res = self._request("/zoom_on", body, timeout=90)  # two VLM passes, several seconds
+        with _Progress(self, on_event):
+            res = self._request("/zoom_on", body, timeout=90)  # two VLM passes, several seconds
+        if on_event:
+            on_event({"step": "settle", "text": "Waiting for the camera to finish zooming", "state": "running"})
+        t = time.time()
         self._settle()
+        if on_event:
+            on_event({"step": "settle", "text": "Camera zoom finished", "state": "done", "seconds": round(time.time() - t, 2)})
         return res
 
 
@@ -115,6 +168,6 @@ class DryRunCamera(Camera):
         self.last_curl = self.curl("/vlm/query", {"question": question})
         return {"question": question, "answer": None, "dry_run": True}
 
-    def zoom_on(self, target, pick="all"):
+    def zoom_on(self, target, pick="all", on_event=None):
         self.last_curl = self.curl("/zoom_on", {"target": target, "pick": pick})
         return {"target": target, "found": 1, "moved": True, "dry_run": True}
