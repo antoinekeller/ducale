@@ -30,9 +30,9 @@ checked in the code; otherwise it is a guess and says so.
   446 ms instead of 71 ms. New `int8_kernels.py` (fused int8 GEMV for 1 to 8 tokens, vectorised dequantise for more, compiled with
   nvcc on first use) measured on the Jetson: token 446 -> 72 ms, short question 5.9 -> 1.1 s, prompt prefill 506 -> 190 ms, memory
   2.95 -> 2.72 GB. After deploying, check `describe the scene` in `ducale` (expect about 3 s: 1.8 s encoding + 1.1 s question).
-  Still to do: **show how the time splits** (the API answer should return `encode_ms`, `query_ms`, and the snapshot time; `ducale`
-  shows them under the answer, e.g. `encode 1.8 s · query 1.1 s`, and in the `--log` event); decode is now limited by PyTorch's
-  kernel launches (about 700 per token, 72 ms in bf16 and in int8 alike): CUDA graphs on the decode step could roughly halve it.
+  Done in the code, needs `scripts/deploy.sh ai vision ducale`: **the time split** (`ducale` shows `snapshot · encode · query · total`
+  under the answer) and **a CUDA graph on the decode step** (`decode_graph.py`, on by default, `--no-cuda-graph` to turn off).
+  Measured on the Jetson: token 72 -> 45 ms, short question 1.1 -> 0.79 s, answers identical to the version without the graph.
 - **moondream2 on TensorRT: done as an experiment, no gain (docs/tensorrt.md).** bf16 TensorRT engines (validated: same outputs as
   PyTorch within bf16 noise) are not faster than PyTorch bf16 on the Orin Nano and use more memory (5.1 vs 4.2 GB): vision is
   compute-bound, decode is bandwidth-bound. Left to try: TensorRT with weight-only int8 (only if it runs a fused dequantise

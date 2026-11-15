@@ -125,3 +125,17 @@ more than calibration (SmoothQuant-style rescaling of the outlier channels, or q
 The quoted 3x to 10x from INT8 is for convolutional networks, whose activations have no such outliers.
 
 Decode does not need it: it is bound by kernel launches and weight bytes, and the weight-only int8 GEMV already halves the bytes.
+
+## CUDA graph on the decode step (int8 path, Jetson, 3 images, greedy)
+
+`decode_graph.py` captures `_decode_one_tok` once and replays it: same kernels, one launch per token instead of about 700.
+
+| | without graph | with graph |
+|---|---|---|
+| decode token (median) | 72 ms | 45 ms |
+| short question (median) | 1.1 s | 0.79 s |
+| memory steady | 2.72 GB | 2.74 GB |
+| greedy answers | | identical to the run without the graph |
+
+Capture happens at the first decode (the server's warm-up query). Anything not matching the static shapes, or a capture
+failure, decodes eagerly as before.
