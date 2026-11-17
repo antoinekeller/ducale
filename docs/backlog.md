@@ -69,6 +69,22 @@ Interface
 - **Confirmation before irreversible actions**, built on the existing clarification step.
 - **Voice input**: a local speech-to-text model (e.g. Whisper small) in front of the same pipeline.
 
+Flight
+- **Orbit around a GPS position (`orbit` tool; the MAVLink side was tried in SITL, nothing in ducale yet).** One command,
+  `MAV_CMD_DO_ORBIT` (34) as `COMMAND_INT` (frame GLOBAL): radius in m (positive clockwise, negative counter-clockwise), speed m/s,
+  yaw behaviour 0 (nose to the centre), NaN, centre lat/lon (x1e7), altitude AMSL. Tested on PX4 SITL (x500, vehicle hovering at
+  2.5 m, centre = its own position, radius 5, speed 2): acknowledged (result 0); the heartbeat reports POSCTL with the orbit
+  sub-mode (main 3, sub 1), not plain Position; it flew out to the circle in about 3 s, then held 5.1-5.35 m from the centre, 1.9-2.15
+  m/s and the altitude within 2 cm; `DO_SET_MODE` AUTO/LOITER (what hold sends) stopped it, back to main 4, sub 3, speed 0.
+  Facts to design with: it never ends by itself (so "N laps" or "for N seconds" is ducale's job: a lap is `2*pi*radius/speed`, then
+  hold); needs a flying vehicle and a GPS fix; the vehicle goes to the circle from wherever it is (a far centre is a long approach);
+  PX4 clamps radius and speed (limits not measured); radius is within about 0.3 m of the request.
+  To do: a tool `orbit` (radius, speed, direction, centre = here or a GPS point, duration or laps) in `ducale/tools/flight.py`;
+  the gate (airborne, radius and speed in range, a time limit so it cannot orbit forever); `link.orbit()` and a wait that checks
+  distance to the centre; the end by hold; then the dataset ("circle around here", "orbit 10 m radius", "fais un cercle de 5 m")
+  and a retrain (do it in the same v11 as the `rtl`/`rth` fix). Not tested yet: negative radius, a far centre, other yaw behaviours,
+  the real drone. The test script was a throwaway on the GCS port 14550 with system id 254, so ducale's own link on 14540 was untouched.
+
 Perception
 - **Object tracking / following** ("follow the person in red"): a light tracker feeding velocity commands, with the VLM re-detecting
   every N seconds. `zoom_on` only finds the object once today.
