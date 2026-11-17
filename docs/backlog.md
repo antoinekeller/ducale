@@ -5,6 +5,16 @@ checked in the code; otherwise it is a guess and says so.
 
 ## Bugs
 
+- **BIG: typing `rtl` or `rth` is understood as `rotate 180`, not return to launch.** Seen with Qwen v10 (the Jetson's model).
+  Both are the standard abbreviations for return to launch/home and must give `rtl`. Not reproduced here and the cause is not
+  checked; leads: `models/generate_dataset.py` lists "rtl" among the `rtl` phrases (line 216) but `rth` is not there, and
+  docs/llm-training.md already records `rtl` at 30 % on the frozen set (3 of 10) and calls the gaps lexical ("bare `rtl`"), so
+  the model may never have seen the bare words often enough next to the rotate phrases (180 turn, "turn around"). To do: first
+  reproduce with v10 on thor or the laptop (`rtl`, `rth`, `RTL`, `RTH`, "rtl please"); add `rth`, `RTL`/`RTH` in capitals, "rtl now",
+  French ("rtl", "rth", "retour base") to the dataset with many repeats; add the bare words to the frozen test set; retrain (v11)
+  and check they give `rtl` while "turn around" and "rotate 180" still give `rot 180`. A cheap safety net meanwhile: a fixed
+  alias in `ducale` for exactly `rtl`/`rth` (any case) that skips the model (decision for the user: it changes nothing else but
+  bypasses the model for those two words).
 - **Weak command kinds in Qwen v10** (frozen set, docs/llm-training.md): `arm` 0 %, `rtl` 0 %, `takeoff` 67 %. Cause not checked in
   the data generator (to look at: how those prompts are phrased in the data versus the frozen set, and whether they collide with
   another tool). Candidate for a v11. "Look up/down" is still not covered (there is no gimbal tool).
