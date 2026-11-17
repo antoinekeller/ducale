@@ -77,6 +77,22 @@ Perception
 - **Cheaper VLM use**: fewer crops (see Improvements), cache answers while the view is unchanged, a tiny detector running all the
   time and the VLM only on demand.
 
+Architecture
+- **An MCP server for the drone (idea, not started).** Expose ducale's tools (`ducale/registry.py`: name, summary, typed args) as a
+  Model Context Protocol server (official Python SDK, `ducale/mcp_server.py`, stdio or local HTTP), so any model can drive the drone
+  through the same safety gate and executor. Mapping: `tools/list` from `TOOLS`; `tools/call` through validation, gate and executor;
+  telemetry (`q`) and the camera as resources; `Tool.stages` as progress notifications; Esc/hold as cancellation; manual-mode
+  confirmation as an elicitation. Estimated at 150-250 lines, the registry does most of the work.
+  Order: (1) the server, tested with a fake link; (2) an adapter so the current Qwen keeps working as the front end (sentence ->
+  compact commands -> MCP calls), nothing retrained; (3) later a large-model client (e.g. Claude, on the laptop or the ground side, needs a
+  link) for open-ended requests ("inspect the room and tell me what is on the table"); (4) only if wanted, Qwen as a real tool-calling
+  client, which needs a retrain on the dataset re-rendered as JSON tool calls (a 0.5B model will not read a long tool list reliably in
+  the prompt).
+  Rules to keep: the safety gate lives in the server and never trusts the client; the gate checks plans on a predicted state, so the
+  server must keep that state per session and check each call against it and against the real vehicle; flight actions need confirmation
+  in manual mode; local or USB link only (no open network port); `hold` and `rtl` always available and offline, whatever model is
+  connected. Fix the `rtl`/`rth` bug (see Bugs) first: that path must be reliable under any brain.
+
 Reliability and safety (before real flights)
 - **Opt-in SITL rehearsal**: replay a list of sentences and record what the vehicle did, to catch regressions earlier (the scripted
   tests were removed by choice, so it must stay optional and never command an armed or flying vehicle).
