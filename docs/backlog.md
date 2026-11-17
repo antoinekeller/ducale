@@ -120,6 +120,29 @@ Models
   negative cases that must be refused. Retrain v10 first (see Bugs), then measure against this set.
 - **Compare a larger text model (about 1.5B)** with the 0.5B on the same frozen set. The Jetson's memory is the limit: measure first.
 
+Communication
+- **A YouTube video of the project (some day).** Idea: show how simple bricks ("describe the scene", "go forward 10 m", "zoom on the
+  laptop") compose into a real mission ("take off, find a person in the scene, then orbit around them"). Suggestions so far:
+  - *Shape:* hook with the final mission running (30 s), then rebuild it brick by brick: one sentence, one tool, one visible
+    effect each, in the order ask_vlm -> zoom_on -> move -> turn -> orbit; then chain them in one sentence; end on the full
+    mission on the real drone. A last act on what makes it possible: the registry, the small fine-tuned Qwen (0.5B, on the
+    Jetson, offline), the safety gate.
+  - *The plan view is the star:* the six-step zoom, the "safety ok" line, the curl under each step show the machinery without
+    talking about it. Show the gate refusing something ("go forward 100 m", "take off" while flying) and the hold on Esc.
+  - *Be honest on camera:* a failure left in (the `rtl` mis-read once it is fixed, a missed detection, "A completely black image")
+    makes the video more believable than a clean run.
+  - *Picture:* split screen of the terminal UI, the drone camera and Gazebo (or the real drone from outside); timings on screen
+    (encode 1.9 s, question 0.8 s, token 45 ms) for the Jetson-offline point; subtitles in English and French since the prompts are both.
+  - *First do it all in SITL*, then the real drone once the mission is reliable; keep the SITL take as a fallback.
+  - *Technical gap for the headline mission:* "find a person then orbit around them" needs a position for the person, and the
+    camera only gives pixels. Options to decide: yaw until the person is centred then orbit a point a fixed distance ahead; or
+    estimate the ground position from the box, the camera field of view, the altitude and the heading (flat ground assumed,
+    unchecked here); or move above the person first and orbit "here". Needs the `orbit` tool (Flight, above) and a new brick
+    ("go to what you see" / "face the person").
+  - *Before publishing:* check with the company what may be shown (project name, code, models, location, people in frame), and
+    the local rules for filming a drone flight; keep faces and plates out of the real-drone footage.
+  - *Possible titles:* "Talking to a drone: from one sentence to a mission", "A 0.5B model flying a drone, offline".
+
 Tooling
 - **A Jetson benchmark script** that prints Qwen load time, first-query time and steady-state times, to answer the slow-load and
   first-encode questions with numbers.
