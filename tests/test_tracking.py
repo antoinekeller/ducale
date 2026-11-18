@@ -138,7 +138,7 @@ class Tracking(unittest.TestCase):
     def test_the_plan_has_four_steps_the_last_one_starts_following(self):
         events = self.run_line("track")
         plan = next(e for e in events if type(e).__name__ == "Plan")
-        self.assertEqual(plan.steps, ["grab and encode the camera image", "detect 'the square' in it", "zoom the camera on 'the square'",
+        self.assertEqual(plan.steps, ["grab and encode the current view", "detect 'the square' in it", "zoom the camera on 'the square'",
                                       "start tracking 'the square'"])
         done = [e for e in events if isinstance(e, StepFinished)]
         self.assertEqual(len(done), 4)

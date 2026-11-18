@@ -5,9 +5,9 @@
 ```
 > zoom sur les fleurs
   model: zoomon the flowers
-  plan: grab and encode the camera image -> detect 'the flowers' in it -> zoom the camera on 'the flowers'
-  [1/3] grab and encode the camera image ... encoded in 1.8 s
-      $ curl -X POST http://127.0.0.1:8080/vlm/encode -d '{"source":"full"}'
+  plan: grab and encode the current view -> detect 'the flowers' in it -> zoom the camera on 'the flowers'
+  [1/3] grab and encode the current view ... encoded in 1.8 s
+      $ curl -X POST http://127.0.0.1:8080/vlm/encode -d '{"source":"view"}'
   [2/3] detect 'the flowers' in it ... found 2 'flowers'
   [3/3] zoom the camera on 'the flowers' ... zoomed on 'flowers' (zoom x4.075)
 ```
@@ -214,12 +214,12 @@ The camera steps call `ducale/camera.py`: `POST /view {"zoom": 2}` (then wait fo
 **`zoom on X` is a plan of three steps**, not one call, so every stage shows its own status, time and request:
 
 ```
-✓ 1  grab and encode the camera image   encoded in 1.8 s
+✓ 1  grab and encode the current view   encoded in 1.8 s
 ✓ 2  detect 'the girl' in it            found 1 'girl'
 ✓ 3  zoom the camera on 'the girl'      zoomed on 'girl' (zoom x4.602)
 ```
 
-`ducale` uses the camera API's parts: `/vlm/encode`, `/vlm/detect` on the encoded `image_id`, and `POST /view` on the first detection; the box
+`ducale` uses the camera API's parts: `/vlm/encode` of **what the video stream shows now** (`"source": "view"`: the streamed crop, scaled to 1280x720; so only what is in the current view can be found, `zoom out` first to search the whole scene, and a zoomed view gives the VLM more detail), `/vlm/detect` on the encoded `image_id` (the boxes come back in 4K source pixels whatever was encoded), and `POST /view` on the first detection; the box
 and view rule is in `ducale/zoom.py` (a test keeps it equal to the vision API's). It does **not** refine the position with a second
 detection on a closer view (the API's one-call `POST /zoom_on` does so only with `"refine": true`): the first detection is used. `pick` is always `all` (the box
 that encloses every match). Nothing found stops the plan at step 2 and the view is not moved. A tool declares such a split with
@@ -230,7 +230,7 @@ that encloses every match). Nothing found stops the plan at step 2 and the view 
 `track X` is the zoom plan plus a fourth step, and then the camera crop keeps following the object (`ducale/tracking.py`):
 
 ```
-✓ 1  grab and encode the camera image    encoded in 1.9 s
+✓ 1  grab and encode the current view    encoded in 1.9 s
 ✓ 2  detect 'the car' in it              found 2 'car', following the largest
 ✓ 3  zoom the camera on 'the car'        zoomed on 'car' (zoom x3.1)
 ✓ 4  start tracking 'the car'            following 'car' with csrt (caught up on 14 pictures); the camera crop now moves with it
@@ -257,7 +257,7 @@ to the install, where only `ducale` sees it (the old vlm-server.py and other pro
 `pip3 install --target ~/drone-ai/pylib --no-deps opencv-contrib-python-headless` (`--no-deps`: use the system numpy). `ducale/tracking.py` imports from
 `~/drone-ai/pylib` first when it holds `cv2` (or the folder named in `DUCALE_OPENCV`).
 
-Questions about the image go to the VLM (Moondream2) with `POST /vlm/query {"question": "...", "source": "view"}` (the picture is **what the video stream shows right now**, the streamed crop, not the whole field of view: zoom in and the VLM sees more detail of what you see; `zoom_on` and `track` still search the whole field of view), which the camera API on port 8080
+Questions about the image go to the VLM (Moondream2) with `POST /vlm/query {"question": "...", "source": "view"}` (the picture is **what the video stream shows right now**, the streamed crop, not the whole field of view: zoom in and the VLM sees more detail of what you see; ``zoom_on` and `track` encode the current view too), which the camera API on port 8080
 already forwards to the vision API: "describe the scene", "what is the man doing?", "how many cars are there?" become
 `vlm QUESTION` (`ask_vlm`; models up to v11 wrote `see QUESTION`, which is still read), and the step's result is the VLM's answer, one short sentence. The question is always English, like a
 `zoomon` target (French prompts are translated by the model). It needs the camera API and the VLM, not the drone. For the

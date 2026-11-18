@@ -70,10 +70,10 @@ class Events(unittest.TestCase):
     def test_the_events_carry_the_data_a_front_end_needs(self):
         got = list(agent().handle("chain"))
         self.assertEqual((got[0].text, got[1].raw), ("chain", "takeoff;zoomon the tree"))
-        self.assertEqual(got[2].steps, ["take off (default altitude)", "grab and encode the camera image",
+        self.assertEqual(got[2].steps, ["take off (default altitude)", "grab and encode the current view",
                                         "detect 'the tree' in it", "zoom the camera on 'the tree'"])
         self.assertEqual((got[3].index, got[3].total, got[3].text), (1, 4, "take off (default altitude)"))
-        self.assertEqual((got[5].index, got[5].total, got[5].text), (2, 4, "grab and encode the camera image"))
+        self.assertEqual((got[5].index, got[5].total, got[5].text), (2, 4, "grab and encode the current view"))
         self.assertIn("dry run", got[6].result)
 
     def test_nothing_runs_when_the_gate_the_model_or_camera_only_mode_says_no(self):

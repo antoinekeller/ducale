@@ -82,7 +82,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(text, r"understood · \d+ ms  zoomon the flowers")
         self.assertIn("✓ safety ok", text)
         self.assertIn("✓ safety ok", text)
-        for i, line in enumerate(("grab and encode the camera image", "detect 'the flowers' in it",
+        for i, line in enumerate(("grab and encode the current view", "detect 'the flowers' in it",
                                   "zoom the camera on 'the flowers'"), 1):
             self.assertIn(f"✓ {i}  {line}", text)                  # the zoom is a plan of three steps, each with its own result
         self.assertIn("dry run, not sent", text)
@@ -94,7 +94,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             await submit(app, pilot, "chain")
             text = app.transcript()
         self.assertIn("✓ 1  take off (default altitude)", text)
-        self.assertIn("✓ 2  grab and encode the camera image", text)
+        self.assertIn("✓ 2  grab and encode the current view", text)
         self.assertIn("✓ 4  zoom the camera on 'the tree'", text)
         self.assertIn("↳ COMMAND_LONG MAV_CMD_COMPONENT_ARM_DISARM", text)      # the link's message, not printed over the screen
 

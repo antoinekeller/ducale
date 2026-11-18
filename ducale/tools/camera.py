@@ -59,7 +59,7 @@ def _cam(fn, *args):
 
 
 def _zoom_stages(a, tracking=False):
-    """The stages of zoom_on (encode the frame, detect the target, zoom on it): the camera API's POST /zoom_on does the same in one call (and
+    """The stages of zoom_on (encode what the stream shows, detect the target, zoom on it): the camera API's POST /zoom_on does the same in one call (and
     refines the position with a second pass, which ducale does not); here every part is a request and a step (the geometry is in
     ducale/zoom.py). With tracking=True it is the plan of `track`: the same three steps (on the largest match, not on every match), then
     a fourth that starts following the object (ducale/tracking.py); a recorder takes pictures from before the encode request so that the
@@ -79,7 +79,7 @@ def _zoom_stages(a, tracking=False):
             ex.recorder = Recorder(cam).start()
             st["recorder"] = ex.recorder
         st["t_encode"] = time.time()
-        res = _cam(cam.encode, "full")
+        res = _cam(cam.encode, "view")                           # what the video stream shows now, not the whole field of view
         st["image_id"] = res["image_id"]
         t = (res.get("timings_s") or {}).get("encode")
         return shown(ex, res, f"encoded in {t:.1f} s" if isinstance(t, (int, float)) else "encoded")
@@ -120,7 +120,7 @@ def _zoom_stages(a, tracking=False):
         ex.tracking, ex.recorder = follower, None
         return f"following '{st['noun']}' with {name} (caught up on {caught} pictures); the camera crop now moves with it"
 
-    stages = [("grab and encode the camera image", grab), (f"detect '{target}' in it", detect),
+    stages = [("grab and encode the current view", grab), (f"detect '{target}' in it", detect),
               (f"zoom the camera on '{target}'", zoom)]
     if tracking:
         stages.append((f"start tracking '{target}'", follow))

@@ -34,6 +34,7 @@ class Api(BaseHTTPRequestHandler):
     fail = set()              # paths that answer 502
     sloppy = (120.0, -60.0)   # the first pass is off by this much
     hide = False              # nothing is there
+    view = (1920.0, 1080.0, 1.0)   # (cx, cy, zoom) of what the video stream shows
 
     def log_message(self, *a):
         pass
@@ -56,7 +57,7 @@ class Api(BaseHTTPRequestHandler):
         if self.path == "/vlm/encode":
             n = sum(1 for p, _ in Api.log if p == "/vlm/encode")
             src = body["source"]
-            cx, cy, z = (1920.0, 1080.0, 1.0) if src == "full" else (src["cx"], src["cy"], src["zoom"])
+            cx, cy, z = Api.view if src == "view" else (1920.0, 1080.0, 1.0) if src == "full" else (src["cx"], src["cy"], src["zoom"])
             w, h = 3840 / z, 2160 / z
             Api.rects = getattr(Api, "rects", {})
             Api.rects[n] = (cx - w / 2, cy - h / 2, w, h)
@@ -94,7 +95,7 @@ class ZoomPlan(unittest.TestCase):
         cls.srv.server_close()
 
     def setUp(self):
-        Api.log, Api.fail, Api.hide, Api.rects = [], set(), False, {}
+        Api.log, Api.fail, Api.hide, Api.rects, Api.view = [], set(), False, {}, (1920.0, 1080.0, 1.0)
 
     def run_plan(self):
         link = DryRunLink()
@@ -106,7 +107,7 @@ class ZoomPlan(unittest.TestCase):
     def test_the_plan_has_three_steps_and_each_one_reports(self):
         events = self.run_plan()
         plan = next(e for e in events if type(e).__name__ == "Plan")
-        self.assertEqual(plan.steps, ["grab and encode the camera image", "detect 'the box' in it", "zoom the camera on 'the box'"])
+        self.assertEqual(plan.steps, ["grab and encode the current view", "detect 'the box' in it", "zoom the camera on 'the box'"])
         done = [e for e in events if isinstance(e, StepFinished)]
         self.assertEqual([e.index for e in done], [1, 2, 3])
         self.assertTrue(all(e.total == 3 for e in done))
@@ -119,7 +120,7 @@ class ZoomPlan(unittest.TestCase):
         self.run_plan()
         self.assertEqual([p for p, _ in Api.log], ["/vlm/encode", "/vlm/detect", "/view"])
         encode, detect, view = (b for _, b in Api.log)
-        self.assertEqual(encode["source"], "full")
+        self.assertEqual(encode["source"], "view")                         # what the stream shows, not the whole field of view
         self.assertEqual(detect["image_id"], 1)
         self.assertEqual(view["duration"], 2.0)
 
@@ -132,6 +133,21 @@ class ZoomPlan(unittest.TestCase):
         self.assertAlmostEqual(view["cy"], tcy, delta=2)
         w = zm.SRC_W / view["zoom"]
         self.assertGreaterEqual(w, (TRUTH[2] - TRUTH[0]) * zm.PADDING * 0.99)       # the box, with its margin, fits the window
+
+    def test_a_zoomed_stream_is_what_is_encoded_and_the_view_still_lands_on_the_object(self):
+        Api.view = (2550.0, 875.0, 3.0)                                   # the stream is zoomed x3 and shows the object
+        self.run_plan()
+        self.assertEqual(Api.log[0][1]["source"], "view")
+        view = self.views()[0]
+        self.assertAlmostEqual(view["cx"], (TRUTH[0] + TRUTH[2]) / 2 + Api.sloppy[0], delta=2)     # boxes are in source pixels whatever was encoded
+        self.assertAlmostEqual(view["cy"], (TRUTH[1] + TRUTH[3]) / 2 + Api.sloppy[1], delta=2)
+
+    def test_an_object_outside_the_current_view_is_not_found(self):
+        Api.view = (600.0, 400.0, 3.0)                                    # the stream looks elsewhere
+        events = self.run_plan()
+        failed = [e for e in events if isinstance(e, StepFailed)]
+        self.assertEqual(failed[0].index, 2)
+        self.assertEqual(self.views(), [])
 
     def test_nothing_found_stops_after_step_two_and_never_moves_the_view(self):
         Api.hide = True
