@@ -588,17 +588,16 @@ def gen_zoom_on(rng, lang, pool):
 
 # Localize (localize, compact `localize the person`): the GPS position of something the camera sees, computed from the picture (flat ground). Always
 # about an object ("the person", "the car"): the drone's own position is `q gps` ("where am I?"). French "de" + article is contracted (fr_de).
-T_LOCALIZE = {
-    "en": ["localize {t}", "localise {t}", "locate {t}", "geolocate {t}", "guess the position of {t}", "guess {t} position", "estimate the position of {t}",
-           "estimate where {t} is on the ground", "what is the GPS position of {t}", "what are the GPS coordinates of {t}", "what is {t} GPS",
-           "give me the GPS of {t}", "give me the coordinates of {t}", "get the lat/lon of {t}", "find {t} and give me its GPS position",
-           "find {t} and tell me its coordinates", "compute the position of {t}", "where is {t} on the map", "work out where {t} is",
-           "what is the GPS location of {t}"],
+T_LOCALIZE = {   # only words that mean a position on the map: "locate X" (zoom_on has "locate X and zoom on it") and "where is X" (a question for the VLM) are out
+    "en": ["localize {t}", "localise {t}", "geolocate {t}", "guess the position of {t}", "guess {t} position", "estimate the position of {t}",
+           "what is the GPS position of {t}", "what are the GPS coordinates of {t}", "what is {t} GPS", "give me the GPS of {t}",
+           "give me the coordinates of {t}", "get the lat/lon of {t}", "find {t} and give me its GPS position",
+           "find {t} and tell me its coordinates", "compute the position of {t}", "what is the GPS location of {t}",
+           "what is {t} position on the map", "give me the latitude and longitude of {t}"],
     "fr": ["localise {t}", "géolocalise {t}", "devine la position {dt}", "estime la position {dt}", "quelle est la position GPS {dt} ?",
            "quelles sont les coordonnées GPS {dt} ?", "donne-moi le GPS {dt}", "donne la position {dt}", "trouve {t} et donne-moi sa position GPS",
-           "calcule la position {dt}", "où est {t} sur la carte ?", "où se trouve {t} ?", "estime où est {t} sur le sol",
-           "quelles sont les coordonnées {dt} ?", "trouve {t} et dis-moi ses coordonnées", "quelle est la localisation GPS {dt} ?",
-           "c'est quoi le GPS {dt} ?", "donne-moi la latitude et la longitude {dt}"],
+           "calcule la position {dt}", "quelles sont les coordonnées {dt} ?", "trouve {t} et dis-moi ses coordonnées",
+           "quelle est la localisation GPS {dt} ?", "c'est quoi le GPS {dt} ?", "donne-moi la latitude et la longitude {dt}"],
 }
 
 
@@ -672,7 +671,15 @@ MOVER_COLORS = [("red", "rouge"), ("blue", "bleu"), ("green", "vert"), ("white",
 
 
 def track_target(rng, lang, pool):
-    """-> (text for the prompt, English label 'the ...'). 60 % a mover (split train / test by index), else any zoom_on noun."""
+    """-> (text for the prompt, English label 'the ...'), never the drone (`q gps` is the drone's own position; `track the drone` is what "follow me" must not become)."""
+    while True:
+        text, label = _track_target(rng, lang, pool)
+        if "drone" not in label.split()[-1]:
+            return text, label
+
+
+def _track_target(rng, lang, pool):
+    """60 % a mover (split train / test by index), else any zoom_on noun."""
     global _TAG
     if rng.random() < 0.6:
         idx = [i for i in range(len(MOVERS)) if (i % 4 == 3) == (pool == "test")]
@@ -995,9 +1002,9 @@ QUERY_KEYS = list(T_QUERY)
 SINGLE = [(gen_move, 12), (gen_move_verb, 12), (gen_move2, 5), (gen_takeoff, 6), (gen_alt, 6), (gen_speed, 5),
           (gen_rotate, 8), (gen_look, 3), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
           (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12), (gen_see, 18),
-          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 10)]
+          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 7)]
 CHAINABLE = [(gen_move, 3), (gen_move_verb, 3), (gen_takeoff, 2), (gen_alt, 2), (gen_speed, 1), (gen_rotate, 3),
-             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 2)]
+             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 1)]
 JOIN = {"en": [" then ", " and then ", ", then ", " and ", ". Then ", ", after that "],
         "fr": [" puis ", " et ensuite ", ", puis ", " et ", ". Ensuite ", ", après "]}
 

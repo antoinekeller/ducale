@@ -215,3 +215,23 @@ class Localize(unittest.TestCase):
         calls = [[c["fn"] for c in r["label"]["calls"]] for r in rows]
         self.assertGreater(sum(c == ["localize"] for c in calls), 30)
         self.assertGreater(sum("localize" in c and len(c) > 1 for c in calls), 2)
+
+
+class NoCollisions(unittest.TestCase):
+    """The first v13 lost 25 points on zoom_on and 14 on query because of these: the new tools' prompts must not look like the old tools'."""
+
+    def test_localize_never_says_locate_or_where_is_and_never_targets_the_drone(self):
+        for lang in ("en", "fr"):
+            for tpl in g.T_LOCALIZE[lang]:
+                low = tpl.lower()
+                self.assertFalse(low.startswith("locate "), tpl)               # zoom_on: "locate X and zoom on it"
+                self.assertNotIn("where is", low, tpl)                         # a question for the VLM
+                self.assertNotIn("où est", low, tpl)
+                self.assertNotIn("où se trouve", low, tpl)
+        rng = random.Random(41)
+        for fn in (g.gen_localize, g.gen_track):
+            for lang in ("en", "fr"):
+                for pool in ("train", "test"):
+                    for _ in range(300):
+                        text, calls = fn(rng, lang, pool)
+                        self.assertNotIn("drone", calls[0]["args"]["target"].split()[-1], text)
