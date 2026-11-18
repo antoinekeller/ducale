@@ -288,6 +288,10 @@ The chain: the pixel where the object touches the ground (the middle of the bott
 autopilot's roll, pitch and heading (`ATTITUDE`) -> the intersection of the ray with the ground, `height / (down part of the ray)` along it, where the height is the height above home -> latitude and
 longitude from the drone's GNSS position. The pose is read when the picture is taken, not when the VLM answers. Several matches: the nearest first, up to four more.
 
+Which pixel: the object's **feet** (`"object_point": "bottom"` in `camera_model.json`), not the middle of its box: a ray through the middle of a 1.7 m person meets the ground plane about 1.7 m too
+far (18 m away, 10 m up); `"center"` switches to the middle. To check the chain against the simulator or the vehicle without sending anything: `.venv/bin/python tools/geolocate/check_live.py` (reads the position and
+attitude on UDP 14550, prints where the image centre and a few pixels meet the ground; tilt or turn the vehicle and watch).
+
 Assumptions, which you should know when you read a number: **the ground is flat and at the height of the home point; the object stands on it** (a roof, a hill or a slope gives a wrong answer);
 the camera is 20° down, as measured by hand (change `mount` in `camera_model.json` if it moves; yaw and roll offsets are there too); the camera's offset from the GNSS antenna is ignored. The uncertainty printed
 is a rough estimate (1.5° on the camera's direction, 2° on its heading, 1.5 m of GNSS, summed in quadrature): about 1.5 to 3 m near the drone, growing fast toward the horizon, because a small angle

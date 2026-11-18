@@ -147,7 +147,8 @@ def _zoom_stages(a, mode="zoom"):
         rows, problems = [], []
         for box in sorted(st["boxes"], key=lambda b: -(b[2] - b[0]) * (b[3] - b[1]))[:5]:      # the five biggest: the nearest, mostly
             try:                                                  # the pixel where it touches the ground: the middle of the box's bottom edge
-                rows.append(geolocate.locate(((box[0] + box[2]) / 2, box[3]), pose, model))
+                y = box[3] if model.get("object_point", "bottom") == "bottom" else (box[1] + box[3]) / 2          # ("center": the middle of the box)
+                rows.append(geolocate.locate(((box[0] + box[2]) / 2, y), pose, model))
             except ValueError as e:
                 problems.append(str(e))
         if not rows:

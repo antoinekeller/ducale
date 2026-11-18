@@ -230,6 +230,22 @@ class Tool(unittest.TestCase):
         self.assertIn("'person':", last)
         self.assertIn("flat ground at the height of home, drone 10.0 m up, camera tilted down 20°", last)
 
+    def test_the_object_point_can_be_the_middle_of_the_box_instead_of_its_feet(self):
+        import json
+        from unittest import mock
+        from ducale.events import StepFinished
+        p = pose(heading=30.0)
+        box = self.box_around(18.0, -2.5, p)                                        # 300 px tall: the middle is 150 px above the feet
+        feet = [e for e in self.run_plan(FakeCamera([box])) if isinstance(e, StepFinished)][-1].result
+        model = json.loads(json.dumps(MODEL))
+        model["object_point"] = "center"
+        with mock.patch.object(g, "load_model", return_value=model):
+            middle = [e for e in self.run_plan(FakeCamera([box])) if isinstance(e, StepFinished)][-1].result
+        import re
+        d = lambda t: float(re.search(r"\(([\d.]+) m away", t).group(1))
+        self.assertAlmostEqual(d(feet), math.hypot(18.0, 2.5), delta=0.1)
+        self.assertGreater(d(middle), d(feet) + 0.5)                                # the ray through the middle of the body lands farther
+
     def test_the_nearest_of_several_is_first_and_the_camera_never_moves(self):
         from ducale.events import StepFinished
         p = pose(heading=30.0)

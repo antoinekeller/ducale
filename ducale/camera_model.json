@@ -36,5 +36,7 @@
     "yaw_deg": 0.0,
     "roll_deg": 0.0,
     "comment": "pitch_down_deg: the optical axis points this far BELOW the drone's nose (20 = tilted 20 degrees downwards, as said by the user); yaw_deg: positive = to the right of the nose; roll_deg: the camera turned about its own optical axis, positive = clockwise seen from behind it. The virtual gimbal of the video service is a software crop: it does not move the camera, so it does not change these."
-  }
+  },
+  "object_point": "bottom",
+  "object_point_comment": "Which pixel of the object's box is intersected with the ground: \"bottom\" = the middle of its bottom edge (where it touches the ground: right for something that stands on it), \"center\" = the middle of the box (a ray through the middle of a 1.7 m person meets the ground about 1.7 m too far at 18 m from 10 m up)."
 }
