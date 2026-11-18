@@ -14,7 +14,7 @@ Model **fisheye k1,k2** (OpenCV `cv2.fisheye`, 6 parameters: fx, fy, cx, cy, k1,
 | cx, cy | 1844.7, 1031.1 px (the image centre is 1919.5, 1079.5) |
 | k1, k2 | 0.3447, 0.0433 |
 | reprojection error | 0.58 px on the frames, 0.62 px on frames left out |
-| field of view | about 107 degrees across the width at the principal point's axis, about 115 at the image's edge |
+| field of view | about 112 degrees horizontal, 75 vertical (from the model's rays at the image edges; the model is extrapolated near the corners) |
 
 `K = [[1431.39, 0, 1844.65], [0, 1432.23, 1031.09], [0, 0, 1]]`. For the 1280 x 720 stream (zoom 1) the same camera is
 `[[477.13, 0, 614.55], [0, 477.41, 343.36], [0, 0, 1]]`. For any other zoom window, take the crop `(left, top, width)` of the 3840 x 2160
