@@ -22,7 +22,7 @@ checked in the code; otherwise it is a guess and says so.
 ## Improvements
 
 - **A more detailed plan for a VLM step: done for `zoom_on`, needs `scripts/deploy.sh ducale` only (no Jetson service change).** `zoom on X`
-  is now a plan of six steps (encode, detect, fly wide, encode closer, detect again, zoom), each a request to the camera API's existing
+  is now a plan of three steps (encode, detect, zoom on the first detection; the refinement pass was dropped by choice), each a request to the camera API's existing
   endpoints (docs/ducale.md). Not run against the real Jetson yet. Left: the same kind of split for `ask_vlm` (snapshot + encode,
   question), and a "found N" result that names every object when there are several.
 - **Questions to the VLM** ("describe the scene", "what is the man doing?", "how many cushions are there?"). Done in the code:
@@ -136,7 +136,7 @@ Communication
     effect each, in the order ask_vlm -> zoom_on -> move -> turn -> orbit; then chain them in one sentence; end on the full
     mission on the real drone. A last act on what makes it possible: the registry, the small fine-tuned Qwen (0.5B, on the
     Jetson, offline), the safety gate.
-  - *The plan view is the star:* the six-step zoom, the "safety ok" line, the curl under each step show the machinery without
+  - *The plan view is the star:* the three-step zoom, the "safety ok" line, the curl under each step show the machinery without
     talking about it. Show the gate refusing something ("go forward 100 m", "take off" while flying) and the hold on Esc.
   - *Be honest on camera:* a failure left in (the `rtl` mis-read once it is fixed, a missed detection, "A completely black image")
     makes the video more believable than a clean run.

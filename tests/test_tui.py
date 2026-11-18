@@ -82,10 +82,9 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(text, r"understood · \d+ ms  zoomon the flowers")
         self.assertIn("✓ safety ok", text)
         self.assertIn("✓ safety ok", text)
-        for i, line in enumerate(("grab and encode the camera image", "detect 'the flowers' in it", "move the camera to a wider view",
-                                  "encode the closer view", "detect 'the flowers' again in the closer view",
+        for i, line in enumerate(("grab and encode the camera image", "detect 'the flowers' in it",
                                   "zoom the camera on 'the flowers'"), 1):
-            self.assertIn(f"✓ {i}  {line}", text)                  # the zoom is a plan of six steps, each with its own result
+            self.assertIn(f"✓ {i}  {line}", text)                  # the zoom is a plan of three steps, each with its own result
         self.assertIn("dry run, not sent", text)
         self.assertIn("$ curl -X POST http://127.0.0.1:8080/vlm/encode", text)
 
@@ -96,7 +95,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             text = app.transcript()
         self.assertIn("✓ 1  take off (default altitude)", text)
         self.assertIn("✓ 2  grab and encode the camera image", text)
-        self.assertIn("✓ 7  zoom the camera on 'the tree'", text)
+        self.assertIn("✓ 4  zoom the camera on 'the tree'", text)
         self.assertIn("↳ COMMAND_LONG MAV_CMD_COMPONENT_ARM_DISARM", text)      # the link's message, not printed over the screen
 
     async def test_rejections_are_explained_and_nothing_is_sent(self):
@@ -213,7 +212,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             log.close()
             with open(path) as f:
                 kinds = [json.loads(l)["kind"] for l in f]
-        self.assertEqual(kinds, ["prompt", "model_output", "plan"] + ["step_started", "step_finished"] * 6)
+        self.assertEqual(kinds, ["prompt", "model_output", "plan"] + ["step_started", "step_finished"] * 3)
 
     async def test_ctrl_d_leaves_on_an_empty_line_like_a_shell(self):
         app, _ = make_app()

@@ -48,8 +48,8 @@ MAVLink goes to PX4 (UDP 14540 for the simulator, `tcp:127.0.0.1:5760` on the Je
 |---|---|---|
 | zoom x2 | `zoom 2` | `POST /view {"zoom": 2}`, then waits for the 2 s zoom animation. Range x1 to x6 |
 | zoom out | `zoom 1` | `POST /view {"zoom": 1}` |
-| zoom sur les fleurs | `zoomon the flowers` | a plan of **six steps**, each one request: `POST /vlm/encode {"source": "full"}`; `POST /vlm/detect {"target": "the flowers", "image_id": N}`; `POST /view {cx, cy, zoom, duration}` to a wider window; `POST /vlm/encode {"source": {cx, cy, zoom}}` for the closer view; `POST /vlm/detect` on it; `POST /view` to the final window (then waits for the animation). Nothing found: the plan stops at step 2 and the view does not move. A VLM failure in the closer view (steps 4 and 5) keeps the first position. The target is always English. The camera API's one-call `POST /zoom_on` does the same and is still there |
-| zoom on the painting | `zoomon the painting` | same six steps; step 2 says `found 3 'painting'` |
+| zoom sur les fleurs | `zoomon the flowers` | a plan of **three steps**, each one request: `POST /vlm/encode {"source": "full"}`; `POST /vlm/detect {"target": "the flowers", "image_id": N}`; `POST /view {cx, cy, zoom, duration}` on the first detection (then waits for the animation). No second pass to refine the position. Nothing found: the plan stops at step 2 and the view does not move. The target is always English. The camera API's one-call `POST /zoom_on` (which does refine) is still there |
+| zoom on the painting | `zoomon the painting` | same three steps; step 2 says `found 3 'painting'` |
 | zoom on USB | `zoomon the USB` | same; any casing is fine |
 | describe the scene | `see describe the scene` | `POST /vlm/query {"question": "describe the scene"}` (Moondream2); the answer, one short sentence, is the step's result |
 | what is the man doing? | `see what is the man doing` | same |

@@ -16,7 +16,6 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 from ducale import zoom as zm
 from ducale.agent import Agent
 from ducale.camera import Camera
-from ducale.errors import CameraError
 from ducale.events import StepFailed, StepFinished, StepStarted
 from ducale.executor import Executor
 from ducale.link import DryRunLink
@@ -104,34 +103,35 @@ class ZoomPlan(unittest.TestCase):
     def views(self):
         return [b for p, b in Api.log if p == "/view"]
 
-    def test_the_plan_has_six_steps_and_each_one_reports(self):
+    def test_the_plan_has_three_steps_and_each_one_reports(self):
         events = self.run_plan()
         plan = next(e for e in events if type(e).__name__ == "Plan")
-        self.assertEqual(plan.steps, ["grab and encode the camera image", "detect 'the box' in it", "move the camera to a wider view",
-                                      "encode the closer view", "detect 'the box' again in the closer view",
-                                      "zoom the camera on 'the box'"])
+        self.assertEqual(plan.steps, ["grab and encode the camera image", "detect 'the box' in it", "zoom the camera on 'the box'"])
         done = [e for e in events if isinstance(e, StepFinished)]
-        self.assertEqual([e.index for e in done], [1, 2, 3, 4, 5, 6])
-        self.assertTrue(all(e.total == 6 for e in done))
+        self.assertEqual([e.index for e in done], [1, 2, 3])
+        self.assertTrue(all(e.total == 3 for e in done))
         self.assertIn("encoded in 1.8 s", done[0].result)
         self.assertIn("found 1 'box'", done[1].result)
-        self.assertIn("position refined", done[4].result)
-        self.assertIn("zoomed on 'box'", done[5].result)
+        self.assertIn("zoomed on 'box'", done[2].result)
         self.assertIn("$ curl -X POST", done[1].result)
 
-    def test_the_final_view_is_centred_on_the_true_object_not_the_sloppy_first_box(self):
+    def test_one_encode_one_detect_one_move_and_no_second_pass(self):
         self.run_plan()
-        coarse, final = self.views()
-        tcx, tcy = (TRUTH[0] + TRUTH[2]) / 2, (TRUTH[1] + TRUTH[3]) / 2
-        self.assertAlmostEqual(final["cx"], tcx, delta=2)
-        self.assertAlmostEqual(final["cy"], tcy, delta=2)
-        self.assertLess(coarse["zoom"], final["zoom"])                     # the first move goes to a wider window
-        self.assertGreater(coarse["duration"], 1.8 + 1.2 + zm.REFINE_OVERHEAD)   # and outlasts the second pass
-        self.assertEqual(final["duration"], 2.0)
-        encodes = [b for p, b in Api.log if p == "/vlm/encode"]
-        self.assertEqual(encodes[0]["source"], "full")
-        self.assertEqual(set(encodes[1]["source"]), {"cx", "cy", "zoom"})    # the closer view is a window of the source
-        self.assertEqual([b["image_id"] for p, b in Api.log if p == "/vlm/detect"], [1, 2])
+        self.assertEqual([p for p, _ in Api.log], ["/vlm/encode", "/vlm/detect", "/view"])
+        encode, detect, view = (b for _, b in Api.log)
+        self.assertEqual(encode["source"], "full")
+        self.assertEqual(detect["image_id"], 1)
+        self.assertEqual(view["duration"], 2.0)
+
+    def test_the_view_is_centred_on_the_first_detection_and_fits_it(self):
+        self.run_plan()
+        view = self.views()[0]
+        tcx = (TRUTH[0] + TRUTH[2]) / 2 + Api.sloppy[0]                  # the first pass is what is used
+        tcy = (TRUTH[1] + TRUTH[3]) / 2 + Api.sloppy[1]
+        self.assertAlmostEqual(view["cx"], tcx, delta=2)
+        self.assertAlmostEqual(view["cy"], tcy, delta=2)
+        w = zm.SRC_W / view["zoom"]
+        self.assertGreaterEqual(w, (TRUTH[2] - TRUTH[0]) * zm.PADDING * 0.99)       # the box, with its margin, fits the window
 
     def test_nothing_found_stops_after_step_two_and_never_moves_the_view(self):
         Api.hide = True
@@ -140,34 +140,6 @@ class ZoomPlan(unittest.TestCase):
         self.assertEqual((failed[0].index, failed[0].error), (2, "no 'box' found: the view was not moved"))
         self.assertEqual(self.views(), [])
         self.assertEqual([e.index for e in events if isinstance(e, StepStarted)], [1, 2])
-
-    def test_a_vlm_failure_in_the_closer_view_keeps_the_first_box_and_still_zooms(self):
-        Api.fail = {"detect2"}
-        events = self.run_plan()
-        self.assertFalse([e for e in events if isinstance(e, StepFailed)])
-        done = [e for e in events if isinstance(e, StepFinished)]
-        self.assertIn("skipped, the first position is kept", done[4].result)
-        tcx = (TRUTH[0] + TRUTH[2]) / 2
-        self.assertAlmostEqual(self.views()[-1]["cx"], tcx + Api.sloppy[0], delta=2)
-
-    def test_the_closer_view_failing_to_encode_also_keeps_the_first_box(self):
-        orig = Api.do_POST
-
-        def post(handler):
-            if handler.path == "/vlm/encode" and any(p == "/vlm/encode" for p, _ in Api.log):
-                handler.rfile.read(int(handler.headers.get("Content-Length") or 0))
-                return handler._send(502, {"error": "vlm gone"})
-            return orig(handler)
-        Api.do_POST = post
-        try:
-            events = self.run_plan()
-        finally:
-            Api.do_POST = orig
-        self.assertFalse([e for e in events if isinstance(e, StepFailed)])
-        done = [e for e in events if isinstance(e, StepFinished)]
-        self.assertIn("skipped", done[3].result)
-        self.assertEqual(done[4].result, "skipped")
-        self.assertEqual(len(self.views()), 2)
 
     def test_the_camera_being_down_fails_the_first_step_with_the_reason(self):
         link = DryRunLink()
@@ -183,7 +155,7 @@ class ZoomPlan(unittest.TestCase):
 
 
 class SameGeometryAsTheVisionApi(unittest.TestCase):
-    def test_view_pick_refine_and_timing_rules_match(self):
+    def test_view_and_pick_rules_match(self):
         rnd = random.Random(7)
         for _ in range(300):
             boxes = []
@@ -191,16 +163,10 @@ class SameGeometryAsTheVisionApi(unittest.TestCase):
                 x0, y0 = rnd.uniform(0, 3500), rnd.uniform(0, 1900)
                 boxes.append((x0, y0, x0 + rnd.uniform(1, 900), y0 + rnd.uniform(1, 600)))
             self.assertEqual(zm.enclosing(boxes), va.pick_box(boxes, "all"))
-            box = boxes[0]
-            self.assertEqual(zm.view_for_box(box, 1.6), va.view_for_box(box, 1.6))
-            self.assertEqual(zm.wide_view_for_box(box),
-                             va.view_for_box(box, max(1.6 * 1.8, va.REFINE_CONTEXT)))
-            second = [(b[0] + rnd.uniform(-50, 50), b[1] + rnd.uniform(-50, 50), b[2], b[3]) for b in boxes]
-            self.assertEqual(zm.refine_choice(box, second), va.refine_choice(box, second, "all"))
-            t = {"encode": rnd.uniform(0.5, 4), "detect": rnd.uniform(0.2, 3)}
-            self.assertEqual(zm.coarse_move_duration(t, 2.0), va.coarse_move_duration(t, 2.0))
-        for name in ("SRC_W", "SRC_H", "ZOOM_MIN", "ZOOM_MAX", "REFINE_CONTEXT", "REFINE_OVERHEAD", "COARSE_MARGIN"):
+            self.assertEqual(zm.view_for_box(boxes[0], 1.6), va.view_for_box(boxes[0], 1.6))
+        for name in ("SRC_W", "SRC_H", "ZOOM_MIN", "ZOOM_MAX"):
             self.assertEqual(getattr(zm, name), getattr(va, name), name)
+        self.assertEqual(zm.PADDING, 1.6)                                 # the vision API's default padding
 
 
 if __name__ == "__main__":
