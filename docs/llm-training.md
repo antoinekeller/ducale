@@ -89,7 +89,13 @@ from different versions are **not strictly comparable**.
 | v8 | 87.2 % | 16 templates per call, 116 nouns, odd sentence shapes moved into train |
 | **v9** (deployed) | **86.9 %** | 114 English-only nouns for copying, wider refusal phrasings |
 | **v10** (on the laptop, not yet on the Jetson) | **88.3 %** | `look left/right/behind` is a turn; the `vlm QUESTION` tool (about 90 free questions, EN and FR, `ask_vlm`) |
-| **v11** (trained, on thor and the laptop, not yet on the Jetson) | **89.0 %** | `track` / `untrack` (EN and FR, mostly things that move), many contexts for `rtl` / `rth` (v10 read them as `rotate 180`) |
+| v11 (on the Jetson until v12 is deployed) | 89.0 % | `track` / `untrack` (EN and FR, mostly things that move), many contexts for `rtl` / `rth` (v10 read them as `rotate 180`) |
+| **v12** (trained, on thor and the laptop, not yet on the Jetson) | **88.5 %** | the VLM question is written `vlm QUESTION` (v10 and v11 wrote `see QUESTION`); same data otherwise |
+
+v12 (the same data as v11 with `vlm` instead of `see`, 4 minutes on thor): frozen set 88.5 % (v11 89.0 %: a run-to-run difference of that size is noise; `zoom_on` 83.9 % against 90.8 % is
+6 rows of 87), v12's own test set 87.0 %, `rtl` 100 % on both, `track` 87.0 % (v11 92.8 %), `untrack` 100 %, `ask_vlm` 68.2 % (v11 62.5 %). By hand every question is a `vlm ...` call
+("describe the scene", "what is the man doing?", "est-ce que la porte est ouverte ?" -> `vlm is the door open`) and the chain that v10 got wrong now works: "find the person and tell me
+what he is wearing" -> `zoomon the person;vlm what is he wearing`. `rtl` / `rth`, tracking and "turn around" behave as in v11, and "follow me" still gives `track the drone`.
 
 v11 (`scripts/thor.sh train qwen05_v11`, 4 minutes on the RTX 4090, 24000 train rows): frozen set 89.0 % against v10's 88.3 %; `rtl` 100 % (10 of 10, it was 30 %);
 on the v11 test set (n = 1000) 87.0 %, `track` 92.8 % (64 of 69), `untrack` 100 % (15 of 15), `ask_vlm` 62.5 % (the same paraphrase effect as v10). By hand:
