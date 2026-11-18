@@ -398,3 +398,20 @@ class Tui(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(DucaleApp is None, "textual not installed")
+class TuiTracking(unittest.IsolatedAsyncioTestCase):
+    async def test_the_status_bar_and_the_transcript_show_that_the_camera_follows_something(self):
+        import asyncio
+        app, link = make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await asyncio.to_thread(app.executor.track_event, {"kind": "started", "target": "the car", "text": "tracking 'the car' with csrt"})
+            await pilot.pause(0.3)
+            self.assertIn("tracking the car", str(app.query_one("#status", Static).render()))
+            notes = lambda: "\n".join(str(w.render()) for w in app.query(".note"))      # status lines are not part of a turn
+            self.assertIn("tracking 'the car' with csrt", notes())
+            await asyncio.to_thread(app.executor.track_event, {"kind": "lost", "target": "the car", "text": "lost 'the car' (no match)"})
+            await pilot.pause(0.3)
+            self.assertNotIn("tracking the car", str(app.query_one("#status", Static).render()))
+            self.assertIn("lost 'the car'", notes())

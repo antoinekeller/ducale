@@ -18,7 +18,31 @@ class Executor:
         self.camera = camera
         self.speed = -1.0  # -1: autopilot default cruise speed
         self.on_progress = None          # called with the vehicle state on every poll while a step waits (runs in the step's thread)
+        self.tracking = None             # the running ducale.tracking.Follower, when the camera is following an object
+        self.recorder = None             # the frame recorder of a tracking plan that is being built
+        self.on_track = None             # called with {"kind": started|lost|stopped|error, "text", "target"} from the tracker's thread
         self._stop = threading.Event()
+
+    def track_event(self, info):
+        """The tracker says something (it started, lost the object, stopped, failed); a tracker that ended is forgotten."""
+        if info.get("kind") in ("lost", "error", "stopped") and self.tracking is not None and self.tracking.target == info.get("target"):
+            self.tracking = None
+        if self.on_track:
+            try:
+                self.on_track(info)
+            except Exception:
+                pass
+
+    def stop_tracking(self, reason="stopped"):
+        """Stop following (any camera command that moves the view does this first). Returns the target that was followed, or None."""
+        rec, self.recorder = self.recorder, None
+        if rec is not None:
+            rec.stop()
+        follower, self.tracking = self.tracking, None
+        if follower is None:
+            return None
+        follower.stop(reason)
+        return follower.target
 
     def stop(self):
         """Ask the step that is waiting (from any thread) to give up; the agent then holds the vehicle."""

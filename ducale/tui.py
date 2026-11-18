@@ -190,6 +190,7 @@ class DucaleApp(App):
         if hasattr(agent.link, "echo"):
             agent.link.echo = False              # the simulated link prints; the screen shows its messages under the step
         self.executor.on_progress = self._progress
+        self.executor.on_track = self._track_event
 
     @property
     def link(self):
@@ -402,6 +403,7 @@ class DucaleApp(App):
             self._answer.set()
 
     def on_unmount(self):
+        self.executor.stop_tracking("ducale closed")
         self._ok = False
         self._answer.set()                       # never leave the worker waiting for a key that cannot come
 
@@ -512,6 +514,15 @@ class DucaleApp(App):
         return widget
 
     # -- status bar
+    def _track_event(self, info):
+        """Called from the tracker's thread: the camera started or stopped following an object, or lost it."""
+        self.call_from_thread(self._show_track, info)
+
+    def _show_track(self, info):
+        kind = info.get("kind")
+        self._event("ok" if kind in ("started", "stopped") else "warn", "tracking", info.get("text", ""))
+        self._merge_status({"tracking": info.get("target") if kind == "started" else None})
+
     def _progress(self, state):
         """Called from the step's thread on every poll: show live telemetry, at most about twice a second."""
         now = time.monotonic()
@@ -570,6 +581,8 @@ class DucaleApp(App):
         else:
             zoom = self.info.get("zoom")
             parts += [f"zoom x{zoom:g}" if zoom else "zoom ?", f"VLM {self.info.get('vlm', '?')}"]
+            if self.info.get("tracking"):
+                parts.append(f"tracking {self.info['tracking']}")
         return " │ ".join(parts)
 
 

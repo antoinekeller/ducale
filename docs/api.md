@@ -50,6 +50,8 @@ MAVLink goes to PX4 (UDP 14540 for the simulator, `tcp:127.0.0.1:5760` on the Je
 | zoom out | `zoom 1` | `POST /view {"zoom": 1}` |
 | zoom sur les fleurs | `zoomon the flowers` | a plan of **three steps**, each one request: `POST /vlm/encode {"source": "full"}`; `POST /vlm/detect {"target": "the flowers", "image_id": N}`; `POST /view {cx, cy, zoom, duration}` on the first detection (then waits for the animation). No second pass to refine the position. Nothing found: the plan stops at step 2 and the view does not move. The target is always English. The camera API's one-call `POST /zoom_on` does the same (it refines only with `"refine": true`) |
 | zoom on the painting | `zoomon the painting` | same three steps; step 2 says `found 3 'painting'` |
+| suis la voiture | `track the car` | the three zoom steps (on the **largest** match), then a fourth that starts an OpenCV tracker on `GET /snapshot` pictures and steers the crop with `POST /view {cx, cy, zoom, duration}` about 6 times a second until `untrack`, another view command, or the object is lost (docs/ducale.md). Moves the camera crop, not the drone |
+| stop tracking | `untrack` | stops it; says so when nothing was tracked |
 | zoom on USB | `zoomon the USB` | same; any casing is fine |
 | describe the scene | `see describe the scene` | `POST /vlm/query {"question": "describe the scene"}` (Moondream2); the answer, one short sentence, is the step's result |
 | what is the man doing? | `see what is the man doing` | same |

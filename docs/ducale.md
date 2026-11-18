@@ -169,6 +169,8 @@ GPS coordinate is about 1 m.
 | `speed S` | `set_speed` | set the speed, m/s |
 | `zoom N` | `zoom` | camera zoom level; 1 = the whole sensor; "zoom out" is `zoom 1`; the range is the camera API's, x1 to x6 |
 | `zoomon TARGET` | `zoom_on` | find TARGET with the VLM and zoom on it; TARGET is an **English** noun phrase, always `the ...`; French prompts are translated by the model. Nothing found: the camera view is not moved |
+| `track TARGET` | `track` | find TARGET with the VLM, zoom on it, and keep the camera crop on it as it moves; TARGET is an **English** noun phrase, always `the ...` (French prompts are translated by the model). Follows the largest match with an OpenCV tracker until `untrack`, another camera command, or the object is lost. It moves the camera crop only, never the drone |
+| `untrack` | `stop_track` | stop following the tracked object; Does nothing if nothing is being tracked. The camera stays where it is |
 | `see QUESTION` | `ask_vlm` | ask the VLM a question about what the camera sees; QUESTION is **English** (the VLM is English only; French prompts are translated by the model); the answer is one short sentence about the live image. Not for the drone's own state: that is `q` |
 | `q WHAT` | `query` | ask the autopilot; WHAT is one of `gps`, `altitude`, `battery`, `speed`, `heading`, `flight_mode`, `home_distance`, `armed`; answered from telemetry |
 | `ask WHAT` | `clarify` | the model needs more: nothing is executed; WHAT is one of `distance`, `angle`, `altitude`, `speed`, `target`, `zoom`, `ambiguous` |
@@ -222,6 +224,35 @@ and view rule is in `ducale/zoom.py` (a test keeps it equal to the vision API's)
 detection on a closer view (the API's one-call `POST /zoom_on` does so only with `"refine": true`): the first detection is used. `pick` is always `all` (the box
 that encloses every match). Nothing found stops the plan at step 2 and the view is not moved. A tool declares such a split with
 `Tool.stages` (`ducale/registry.py`): `zoom_on` is the only one.
+
+### Tracking: `track the person`, `suis la voiture`, `untrack`
+
+`track X` is the zoom plan plus a fourth step, and then the camera crop keeps following the object (`ducale/tracking.py`):
+
+```
+✓ 1  grab and encode the camera image    encoded in 1.9 s
+✓ 2  detect 'the car' in it              found 2 'car', following the largest
+✓ 3  zoom the camera on 'the car'        zoomed on 'car' (zoom x3.1)
+✓ 4  start tracking 'the car'            following 'car' with csrt (caught up on 14 pictures); the camera crop now moves with it
+```
+
+How it works. The camera shows a window of the 3840 x 2160 frame; `GET /snapshot` at zoom 1 gives the **whole** field of view (1280 x 720)
+whatever the window is, so the object is always in that picture and the crop can chase it. An OpenCV tracker (CSRT; KCF or MIL when CSRT is
+not in the build; `DUCALE_TRACKER=kcf` picks one) is initialised on the box the VLM found (the largest match) and runs on those snapshots; the crop
+is sent after the object with `POST /view` (smoothed, with a dead zone of 4 % of the crop so it does not jitter, 0.4 s animations; the zoom
+stays what step 3 chose). Three details:
+
+- **The VLM is slow, the object moves.** Encode and detect take 2 to 3 s; by then the box is where the object *was*. A recorder takes snapshots from
+  before the encode request; the tracker starts on the one that matches the picture the VLM saw and runs through the later ones to catch up
+  with now ("caught up on 14 pictures"). Step 4 therefore takes a moment.
+- **Lost.** OpenCV trackers keep answering "found" when they drift onto the background, so the picture inside the box is also compared with
+  the object's own (correlation); 12 misses in a row (about 1.5 s) ends the tracking with a note, and the camera stays where it is.
+- **It moves the camera crop only, never the drone.**
+
+It ends with `untrack` ("stop tracking", "arrête le suivi"), with any other camera command that moves the view (`zoom`, `zoom_on`, a new `track`),
+when the object is lost, and when `ducale` closes. `ask_vlm` and the flight commands do not stop it. The status bar shows `tracking the car`,
+and the terminal (or the plain prompt) says when it starts, stops or loses the object. Needs OpenCV for the Jetson's python3: `ducale` checks
+before the VLM's seconds and says so (`sudo apt install python3-opencv`; contrib for CSRT/KCF, else MIL).
 
 Questions about the image go to the VLM (Moondream2) with `POST /vlm/query {"question": "..."}`, which the camera API on port 8080
 already forwards to the vision API: "describe the scene", "what is the man doing?", "how many cars are there?" become

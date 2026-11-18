@@ -160,6 +160,8 @@ def main():
     if model:
         atexit.register(model.close)
     agent = Agent(model, link, Executor(link, camera), lim)
+    agent.ex.on_track = lambda info: print(f"  [tracking] {info['text']}")          # the tracker speaks from its own thread
+    atexit.register(agent.ex.stop_tracking, "ducale closed")
     agent.manual = a.manual
     log = EventLog(a.log) if a.log else None
     hist = os.path.expanduser("~/.ducale_history")

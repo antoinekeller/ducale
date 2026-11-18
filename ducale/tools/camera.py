@@ -1,8 +1,9 @@
 """Camera tools: the Jetson's video API. They need no vehicle and no GPS fix."""
 import re
+import time
 
 from .. import zoom as zm
-from ..compact import numbers, text
+from ..compact import noargs, numbers, text
 from ..errors import CameraError, ExecError
 from ..registry import Arg, Tool, register
 
@@ -19,6 +20,7 @@ def _zoom_check(sim, a, lim):
 
 def _zoom_run(ex, level):
     cam = ex.require_camera()
+    ex.stop_tracking("another camera command")
     try:
         got = cam.set_zoom(level)
     except CameraError as e:
@@ -36,6 +38,7 @@ def _zoom_on_check(sim, a, lim):
 
 def _zoom_on_run(ex, target):
     cam = ex.require_camera()
+    ex.stop_tracking("another camera command")
     try:
         res = cam.zoom_on(target)
     except CameraError as e:
@@ -55,10 +58,12 @@ def _cam(fn, *args):
         raise ExecError(str(e)) from None
 
 
-def _zoom_on_stages(a):
-    """zoom_on as a plan of its own: encode the frame, detect the target, zoom on it. The camera API's POST /zoom_on does the same in one
-    call (and refines the position with a second pass, which ducale does not); here every part is a request and a step (the geometry
-    is in ducale/zoom.py)."""
+def _zoom_stages(a, tracking=False):
+    """The stages of zoom_on (encode the frame, detect the target, zoom on it): the camera API's POST /zoom_on does the same in one call (and
+    refines the position with a second pass, which ducale does not); here every part is a request and a step (the geometry is in
+    ducale/zoom.py). With tracking=True it is the plan of `track`: the same three steps (on the largest match, not on every match), then
+    a fourth that starts following the object (ducale/tracking.py); a recorder takes pictures from before the encode request so that the
+    tracker can catch up with the object, which moved while the VLM was working."""
     target = a["target"]
 
     def shown(ex, res, text):
@@ -66,7 +71,15 @@ def _zoom_on_stages(a):
         return f"{'dry run, not sent' if res.get('dry_run') else text}\n      $ {ex.camera.last_curl}"
 
     def grab(ex, st):
-        res = _cam(ex.require_camera().encode, "full")
+        cam = ex.require_camera()
+        ex.stop_tracking("another camera command")                # the view is about to move: anything following must let go
+        if tracking and not cam.is_dry_run:
+            from ..tracking import Recorder, cv
+            cv()                                                  # fail now, with a clear message, not after the VLM's seconds
+            ex.recorder = Recorder(cam).start()
+            st["recorder"] = ex.recorder
+        st["t_encode"] = time.time()
+        res = _cam(cam.encode, "full")
         st["image_id"] = res["image_id"]
         t = (res.get("timings_s") or {}).get("encode")
         return shown(ex, res, f"encoded in {t:.1f} s" if isinstance(t, (int, float)) else "encoded")
@@ -76,9 +89,16 @@ def _zoom_on_stages(a):
         boxes = [(b["x0"], b["y0"], b["x1"], b["y1"]) for b in res.get("boxes", [])]
         st["noun"] = res.get("target", target)
         if not boxes:
+            ex.stop_tracking("nothing found")                     # the recorder of a track plan is of no use any more
             raise ExecError(f"no '{st['noun']}' found: the view was not moved")
-        st["final"] = zm.view_for_box(zm.enclosing(boxes))      # every match, in one box
-        return shown(ex, res, f"found {len(boxes)} '{st['noun']}'")
+        if tracking:                                              # one object to follow: the biggest match
+            st["box"] = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+            note = f", following the largest" if len(boxes) > 1 else ""
+        else:
+            st["box"] = zm.enclosing(boxes)                       # every match, in one box
+            note = ""
+        st["final"] = zm.view_for_box(st["box"])
+        return shown(ex, res, f"found {len(boxes)} '{st['noun']}'{note}")
 
     def zoom(ex, st):
         cam = ex.require_camera()
@@ -86,8 +106,46 @@ def _zoom_on_stages(a):
         _cam(cam.settle)
         return shown(ex, res, f"zoomed on '{st['noun']}' (zoom x{st['final'][2]:.3f})")
 
-    return [("grab and encode the camera image", grab), (f"detect '{target}' in it", detect),
-            (f"zoom the camera on '{target}'", zoom)]
+    def follow(ex, st):
+        cam = ex.require_camera()
+        if cam.is_dry_run:
+            return f"dry run, not sent\n      (the camera would follow '{st['noun']}' with an OpenCV tracker)"
+        from ..tracking import start_following
+        try:
+            follower, name, caught = start_following(cam, st["recorder"], st["noun"], st["box"], st["t_encode"], st["final"][2],
+                                                     st["final"][:2], ex.track_event)
+        except RuntimeError as e:
+            ex.stop_tracking("could not start")
+            raise ExecError(str(e)) from None
+        ex.tracking, ex.recorder = follower, None
+        return f"following '{st['noun']}' with {name} (caught up on {caught} pictures); the camera crop now moves with it"
+
+    stages = [("grab and encode the camera image", grab), (f"detect '{target}' in it", detect),
+              (f"zoom the camera on '{target}'", zoom)]
+    if tracking:
+        stages.append((f"start tracking '{target}'", follow))
+    return stages
+
+
+def _zoom_on_stages(a):
+    return _zoom_stages(a)
+
+
+def _track_stages(a):
+    return _zoom_stages(a, tracking=True)
+
+
+def _track_run(ex, target):
+    """track outside a plan (a call made by hand): the same stages, one after the other."""
+    state, out = {}, []
+    for _, run in _track_stages({"target": target}):
+        out.append(run(ex, state))
+    return out[-1]
+
+
+def _stop_track_run(ex):
+    target = ex.stop_tracking("asked to stop")
+    return f"stopped tracking '{target}'" if target else "was not tracking anything"
 
 
 def _ask_vlm_check(sim, a, lim):
@@ -134,6 +192,18 @@ register(Tool("zoom_on", "camera", "find TARGET with the VLM and zoom on it", (A
               notes="TARGET is an **English** noun phrase, always `the ...`; French prompts are translated by the model. "
                     "Nothing found: the camera view is not moved",
               examples=(("zoom on the shoes", "zoomon the shoes"), ("zoom sur les fleurs", "zoomon the flowers"))))
+register(Tool("track", "camera", "find TARGET with the VLM, zoom on it, and keep the camera crop on it as it moves", (Arg("target", str),),
+              text("track", "track", "target", "track TARGET"), lambda a: f"track '{a['target']}' with the camera",
+              run=_track_run, check=_zoom_on_check, stages=_track_stages,
+              notes="TARGET is an **English** noun phrase, always `the ...` (French prompts are translated by the model). Follows the "
+                    "largest match with an OpenCV tracker until `untrack`, another camera command, or the object is lost. It moves the "
+                    "camera crop only, never the drone",
+              examples=(("track the person", "track the person"), ("suis la voiture", "track the car"),
+                        ("follow the bike", "track the bike"))))
+register(Tool("stop_track", "camera", "stop following the tracked object", (),
+              noargs("untrack"), lambda a: "stop tracking", run=_stop_track_run,
+              notes="Does nothing if nothing is being tracked. The camera stays where it is",
+              examples=(("stop tracking", "untrack"), ("arrête le suivi", "untrack"))))
 register(Tool("ask_vlm", "camera", "ask the VLM a question about what the camera sees", (Arg("question", str),),
               text("see", "ask_vlm", "question", "see QUESTION"), lambda a: f"vlm query: {a['question']}",
               run=_ask_vlm_run, check=_ask_vlm_check,
