@@ -91,7 +91,18 @@ from different versions are **not strictly comparable**.
 | **v10** (on the laptop, not yet on the Jetson) | **88.3 %** | `look left/right/behind` is a turn; the `vlm QUESTION` tool (about 90 free questions, EN and FR, `ask_vlm`) |
 | v11 (on the Jetson until v12 is deployed) | 89.0 % | `track` / `untrack` (EN and FR, mostly things that move), many contexts for `rtl` / `rth` (v10 read them as `rotate 180`) |
 | v12 | 88.5 % | the VLM question is written `vlm QUESTION` (v10 and v11 wrote `see QUESTION`); same data otherwise |
-| **v13** (trained, on thor and the laptop, not deployed) | **88.3 %** | `localize TARGET` (EN and FR: "localize the person", "what is the person GPS", "donne la position GPS de la voiture") |
+| v13 | 88.3 % | `localize TARGET` (EN and FR: "localize the person", "what is the person GPS", "donne la position GPS de la voiture") |
+| **v14** (trained, on thor and the laptop, not deployed) | **89.2 %** | fixes v13's confusions: the drone's own position, `zoom_on` sentences, "follow me" is a refusal, `follow the car` is `track` |
+
+v14 (4 minutes on thor; the data changes are `tests/test_llm_dataset.py::V14` and `FollowIsTracking`): frozen set **89.2 %**, the best of v11 to v14 (89.0, 88.5, 88.3), with `zoom_on` 88.5 % (v13 77.0 %), `query` 97.5 %, `refuse` 84.1 %,
+`clarify` 86.7 %, `chain` 84.4 %, `rtl` 100 %; its own test set 86.5 % (`localize` 91.7 %, `track` 90.6 %, `untrack` 100 %, `ask_vlm` 64.0 %). What was done, one confusion at a time: the drone's own position had 6 and 5
+phrasings and now has about 30 per language ("quelle est la position du drone ?" -> `q gps`); the zoom sentences v13 took for other tools ("locate X and zoom on it", "look closely at X", "repère X et zoome dessus")
+have a generator of their own that draws them more often (`gen_zoom_on_confusable`) and more phrasings; "follow me", "suis-moi", "viens avec moi" are refusals (`no scope`); and the old clarification rows "follow that car" /
+"suis cette voiture" (-> `ask target`) are gone, because following an object is `track` now: the first v14 run still had them and answered `ask target` to "follow the car" and "suis la voiture". By hand, all of these are right:
+`q gps` for every phrasing of the drone's own position, `no scope` for "follow me", `zoomon` for "locate the truck and zoom on it" / "look closely at the cottage" / "regarde de près le camion garé" / "take a close look at the sofa",
+`track` for "suis la voiture" / "follow the car", `localize` for the five localize sentences, `vlm` for the questions, "turn around" -> `rot 180`, `rtl` / `rth` -> `rtl`. Still weak: `arm` 0 of 18 ("get ready to fly" is read as `takeoff`) and
+`takeoff` 66.7 % (it moves between 67 % and 90 % from one training to the next, so it is noise as much as data), `ask_vlm` exact match 64 % (paraphrases of the question), "where is the person?" gives `localize the person`
+(arguably right), and novel rare nouns are sometimes translated wrongly in French ("cycliste" -> `bicycle`).
 
 v13 (`localize` added, 4 minutes on thor): frozen set 88.3 % (v12 88.5 %), `rtl` 100 %, `takeoff` 89.6 % (it was 66.7 %), `query` 95.0 %, but `zoom_on` 77.0 % (v12 83.9 %, v11 90.8 %). v13's own test set 83.4 %
 (`localize` 94.4 %, `track` 91.7 %, `untrack` 100 %, `ask_vlm` 64.0 %; the test sets differ between versions, so these are not comparable with v12's). **The first v13 run was worse (84.2 %, `zoom_on` 59.8 %, `query` 83.8 %)
