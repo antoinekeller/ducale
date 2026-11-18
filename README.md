@@ -36,9 +36,28 @@ ducale/            the product: command language, safety gate, executor, MAVLink
 models/            the drone-command model: dataset generator, LoRA training, evaluation, frozen test set
 platform/jetson/   what is deployed on the Jetson: camera/RTSP, VLM + LLM server, vision API, mavlink-router, network
 scripts/           deploy.sh + manifest.sh (laptop to Jetson), thor.sh (laptop to the training box)
+tools/calibration/ camera calibration: the checkerboard, the estimation, the result (intrinsics_3840x2160.json)
 tests/             offline tests, no hardware needed
-docs/              architecture, api, ducale, testing, drone-ai, llm-training, zoom-api, vision-api, network
+docs/              architecture, api, ducale, testing, drone-ai, llm-training, zoom-api, vision-api, network, calibration
 ```
+
+## Camera calibration
+
+Intrinsics of the Jetson's camera at **3840 x 2160, no zoom, no crop** (measured 2026-11-18 with a checkerboard on a screen,
+35 frames). Model: OpenCV **fisheye k1,k2** (6 parameters). Details, how the model was chosen and the limits: `docs/calibration.md`;
+machine-readable: `tools/calibration/intrinsics_3840x2160.json`.
+
+| | |
+|---|---|
+| fx, fy | 1431.4, 1432.2 px (the pixels are square) |
+| cx, cy | 1844.7, 1031.1 px (the image centre is 1919.5, 1079.5) |
+| k1, k2 | 0.3447, 0.0433 (the OpenCV fisheye k3 and k4 are zero) |
+| error | 0.58 px on the frames used, 0.62 px on frames left out |
+| field of view | about 112 degrees horizontal, 75 degrees vertical |
+
+`K = [[1431.39, 0, 1844.65], [0, 1432.23, 1031.09], [0, 0, 1]]`, `D = [0.3447, 0.0433, 0, 0]` (use `cv2.fisheye.*`). For the
+1280 x 720 stream, `K = [[477.13, 0, 614.55], [0, 477.41, 343.36], [0, 0, 1]]`. Valid at the camera's current focus. The distortion in the
+top quarter and at the left and right edges of the image is extrapolated (no corner was seen there); a second recording is in the backlog.
 
 ## Common tasks
 
@@ -64,6 +83,7 @@ The laptop environment is `requirements-dev.txt`.
 | `docs/ducale.md` | the commands, the safety gate, running it on the Jetson, cautions for the real vehicle |
 | `docs/drone-ai.md` | the model server (int8 moondream2; Qwen is loaded by ducale), memory on the Jetson |
 | `docs/llm-training.md` | data, training, results, the frozen test set |
+| `docs/calibration.md` | the camera's intrinsics: result, the models compared, what limits it |
 | `platform/jetson/README.md` | deploying to the Jetson, video streaming, vision API, network, secrets |
 
 The Jetson is a deployment target, not the source of truth: edit here, then deploy.
