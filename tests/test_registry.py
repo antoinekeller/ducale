@@ -39,6 +39,14 @@ class Registry(unittest.TestCase):
                 params = list(inspect.signature(t.run).parameters)[1:]          # first one is the executor
                 self.assertEqual(params, [a.name for a in t.args], f"{t.name}: run() arguments differ from its Args")
 
+    def test_the_vlm_question_is_written_vlm_and_the_old_word_see_is_still_read(self):
+        call = {"fn": "ask_vlm", "args": {"question": "what is the man doing"}}
+        self.assertEqual(encode([call]), "vlm what is the man doing")
+        self.assertEqual(decode("vlm what is the man doing")["calls"], [call])
+        self.assertEqual(decode("see what is the man doing")["calls"], [call])       # what the models up to v11 write
+        self.assertIs(VERBS["see"], VERBS["vlm"])
+        self.assertIn("vlm QUESTION", TOOLS["ask_vlm"].compact.usage)
+
     def test_verbs_are_unique_and_point_back_to_their_tool(self):
         seen = {}
         for t in TOOLS.values():

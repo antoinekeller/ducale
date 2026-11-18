@@ -26,7 +26,7 @@ checked in the code; otherwise it is a guess and says so.
   endpoints (docs/ducale.md). Not run against the real Jetson yet. Left: the same kind of split for `ask_vlm` (snapshot + encode,
   question), and a "found N" result that names every object when there are several.
 - **Questions to the VLM** ("describe the scene", "what is the man doing?", "how many cushions are there?"). Done in the code:
-  the vision API already had `POST /vlm/query`, so the Jetson needs no change; `ducale` has a new tool `ask_vlm` (`see QUESTION`)
+  the vision API already had `POST /vlm/query`, so the Jetson needs no change; `ducale` has a new tool `ask_vlm` (`vlm QUESTION`)
   and the dataset generator makes the questions (`gen_see`, EN and FR, always an English question). Done: trained as Qwen v10 (88.3 % frozen set) and deployed; question rows are 64 % exact match, but most failures are a good
   paraphrase or a French question turned into another question. Later: a longer answer for "describe the scene" (the API takes
   `brief: false`), an answer shown more prominently than a step result, and asking about a window of the view instead of the whole field.

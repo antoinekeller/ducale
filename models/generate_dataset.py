@@ -674,7 +674,7 @@ def gen_untrack(rng, lang, pool):
     return pick(rng, T_UNTRACK[lang], pool), [call("stop_track")]
 
 
-# Questions for the VLM (ask_vlm, compact `see QUESTION`): about the camera image, never the drone's own state (that is `query`).
+# Questions for the VLM (ask_vlm, compact `vlm QUESTION`): about the camera image, never the drone's own state (that is `query`).
 # The question is always English, whatever the language of the prompt: the VLM is English only. Each entry is (prompt, question);
 # {t} is the noun phrase as written in the prompt, {q} the English "the ..." label, {n} / {nq} the bare plural (prompt / English).
 SEE_SCENE = {

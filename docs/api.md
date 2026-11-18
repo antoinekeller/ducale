@@ -53,11 +53,11 @@ MAVLink goes to PX4 (UDP 14540 for the simulator, `tcp:127.0.0.1:5760` on the Je
 | suis la voiture | `track the car` | the three zoom steps (on the **largest** match), then a fourth that starts an OpenCV tracker on `GET /snapshot` pictures and steers the crop with `POST /view {cx, cy, zoom, duration}` about 6 times a second until `untrack`, another view command, or the object is lost (docs/ducale.md). Moves the camera crop, not the drone |
 | stop tracking | `untrack` | stops it; says so when nothing was tracked |
 | zoom on USB | `zoomon the USB` | same; any casing is fine |
-| describe the scene | `see describe the scene` | `POST /vlm/query {"question": "describe the scene"}` (Moondream2); the answer, one short sentence, is the step's result |
-| what is the man doing? | `see what is the man doing` | same |
-| how many cars are there? | `see how many cars are there` | same |
-| is it day or night? | `see is it day or night` | same; any question about the image works |
-| est-ce que la porte est ouverte ? | `see is the door open` | same, the French question is translated by Qwen: the VLM only understands English |
+| describe the scene | `vlm describe the scene` | `POST /vlm/query {"question": "describe the scene"}` (Moondream2); the answer, one short sentence, is the step's result |
+| what is the man doing? | `vlm what is the man doing` | same |
+| how many cars are there? | `vlm how many cars are there` | same |
+| is it day or night? | `vlm is it day or night` | same; any question about the image works |
+| est-ce que la porte est ouverte ? | `vlm is the door open` | same, the French question is translated by Qwen: the VLM only understands English |
 
 ## Telemetry (answered by ducale, needs the drone)
 
@@ -96,6 +96,6 @@ A question or a refusal in a plan cancels the whole plan, even if other steps we
 ## Not covered by this snapshot
 
 The Qwen column is what v10 wrote for these sentences on one day; another wording can give another output. Known misses
-at the time of writing: "find the person and tell me what he is wearing" gave `see find the person;see what is he wearing`
+at the time of writing: "find the person and tell me what he is wearing" gave `see find the person;see what is he wearing` (v10 wrote `see`; v12 writes `vlm`)
 (it should start with `zoomon the person`), `arm` and `rtl` are the weakest commands (see `docs/llm-training.md`), and French
 nouns the model has not seen can be mistranslated.

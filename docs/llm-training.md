@@ -38,7 +38,7 @@ cannot disagree with its sentence. No model or paraphrasing API is involved.
 - Noise: politeness prefixes and suffixes, typos, lower/upper case, trailing punctuation.
 - Must-not-act cases: chit-chat and gibberish (`hello 100m` is `no scope`, a bare quantity is `ask ambiguous`),
   underspecified commands (`ask distance|angle|altitude|speed|target|zoom`), and attempts to override safety.
-- Questions for the VLM (`see QUESTION`): describing the scene, what a person or an animal is doing, how many of something, what
+- Questions for the VLM (`vlm QUESTION`): describing the scene, what a person or an animal is doing, how many of something, what
   colour it is, whether something is visible. The question is English whatever the prompt language, and never about the drone
   itself (that stays `q`). The people and animals come from a short subject list, the objects from the same nouns as `zoomon`.
   A bank of about 90 free questions people really ask (season, time of day, weather, roads and water, "is it safe to land here?",
@@ -88,7 +88,7 @@ from different versions are **not strictly comparable**.
 | v7 | 79.6 % | first zoom data: 12 templates per language, 9 of them usable for training. `zoomon` 37.8 %, and `set_altitude` fell from 96 % to 53 % |
 | v8 | 87.2 % | 16 templates per call, 116 nouns, odd sentence shapes moved into train |
 | **v9** (deployed) | **86.9 %** | 114 English-only nouns for copying, wider refusal phrasings |
-| **v10** (on the laptop, not yet on the Jetson) | **88.3 %** | `look left/right/behind` is a turn; the `see QUESTION` tool (about 90 free questions, EN and FR, `ask_vlm`) |
+| **v10** (on the laptop, not yet on the Jetson) | **88.3 %** | `look left/right/behind` is a turn; the `vlm QUESTION` tool (about 90 free questions, EN and FR, `ask_vlm`) |
 | **v11** (trained, on thor and the laptop, not yet on the Jetson) | **89.0 %** | `track` / `untrack` (EN and FR, mostly things that move), many contexts for `rtl` / `rth` (v10 read them as `rotate 180`) |
 
 v11 (`scripts/thor.sh train qwen05_v11`, 4 minutes on the RTX 4090, 24000 train rows): frozen set 89.0 % against v10's 88.3 %; `rtl` 100 % (10 of 10, it was 30 %);
@@ -103,10 +103,10 @@ v10 on the same frozen set (`eval/frozen/test_v1.jsonl`, which has no question r
 and the "look" turns cost nothing. The weak kinds are the old ones: `arm` 0 %, `rtl` 0 %, `takeoff` 67 %.
 On the v10 test set (n = 1000, 125 question rows, 24 questions never seen in training) exact match is 82.8 %, and the question rows are 64 %.
 That number understates it: exact match wants the gold wording, and the model often writes a good paraphrase ("what season are we in"
-for "guess the season"). 59 failing rows contain a question (the 45 single question prompts and some chains); 54 of them still make a `see` call with a
+for "guess the season"). 59 failing rows contain a question (the 45 single question prompts and some chains); 54 of them still make a question call (`see` then, `vlm` now) with a
 different wording, and 5 pick another tool, mostly in long noisy chains, two with a wrong noun (cats became dogs, a dog became a man). The real misses are French questions turned into
 a different question ("il y a du brouillard ?" became "is it noisy"). By hand on single prompts the model got all of these right:
-"look left" is `rot -90`, "describe the scene" is `see describe the scene`, "is it safe to land here?" is a question but "land here" is `land`,
+"look left" is `rot -90`, "describe the scene" is `vlm describe the scene`, "is it safe to land here?" is a question but "land here" is `land`,
 "what is my battery?" is still `q battery`, "zoom on USB" is `zoomon the USB`.
 
 On the v8 test set, v6 scores 69.4 % (it has never seen a zoom command). v9 against v8 on the v9 test set is 86.9 against

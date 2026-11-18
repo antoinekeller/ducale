@@ -5,7 +5,7 @@ import time
 from .. import zoom as zm
 from ..compact import noargs, numbers, text
 from ..errors import CameraError, ExecError
-from ..registry import Arg, Tool, register
+from ..registry import Arg, Compact, Tool, register
 
 # What the VLM is asked to find: anything the user can name (USB, Eiffel tower, "red 2CV", accents). Only what would break the
 # compact wire format (';' separates calls) or a JSON body (quote, backslash, control characters) is refused.
@@ -204,10 +204,16 @@ register(Tool("stop_track", "camera", "stop following the tracked object", (),
               noargs("untrack"), lambda a: "stop tracking", run=_stop_track_run,
               notes="Does nothing if nothing is being tracked. The camera stays where it is",
               examples=(("stop tracking", "untrack"), ("arrête le suivi", "untrack"))))
+def _vlm_compact():
+    """`vlm QUESTION`. The models up to v11 wrote `see QUESTION`: it is still understood (and never written), so they keep working until retrained."""
+    c = text("vlm", "ask_vlm", "question", "vlm QUESTION")
+    return Compact(("vlm", "see"), c.usage, c.encode, c.decode)
+
+
 register(Tool("ask_vlm", "camera", "ask the VLM a question about what the camera sees", (Arg("question", str),),
-              text("see", "ask_vlm", "question", "see QUESTION"), lambda a: f"vlm query: {a['question']}",
+              _vlm_compact(), lambda a: f"vlm query: {a['question']}",
               run=_ask_vlm_run, check=_ask_vlm_check,
               notes="QUESTION is **English** (the VLM is English only; French prompts are translated by the model); the answer is one "
                     "short sentence about the live image. Not for the drone's own state: that is `q`",
-              examples=(("describe the scene", "see describe the scene"), ("what is the man doing?", "see what is the man doing"),
-                        ("combien y a-t-il de chaises ?", "see how many chairs are there"))))
+              examples=(("describe the scene", "vlm describe the scene"), ("what is the man doing?", "vlm what is the man doing"),
+                        ("combien y a-t-il de chaises ?", "vlm how many chairs are there"))))
