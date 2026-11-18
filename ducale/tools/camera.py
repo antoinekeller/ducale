@@ -70,6 +70,15 @@ def _zoom_stages(a, tracking=False):
         """The step's result line, then the request that was made (a dry run says it did not send it)."""
         return f"{'dry run, not sent' if res.get('dry_run') else text}\n      $ {ex.camera.last_curl}"
 
+    def look(ex, st, source):
+        """Encode a picture of the camera (the current view, or the whole field of view) and remember when, for the tracker's catch-up."""
+        cam = ex.require_camera()
+        st["t_encode"] = time.time()
+        res = _cam(cam.encode, source)
+        st["image_id"] = res["image_id"]
+        t = (res.get("timings_s") or {}).get("encode")
+        return shown(ex, res, f"encoded in {t:.1f} s" if isinstance(t, (int, float)) else "encoded")
+
     def grab(ex, st):
         cam = ex.require_camera()
         ex.stop_tracking("another camera command")                # the view is about to move: anything following must let go
@@ -78,19 +87,22 @@ def _zoom_stages(a, tracking=False):
             cv()                                                  # fail now, with a clear message, not after the VLM's seconds
             ex.recorder = Recorder(cam).start()
             st["recorder"] = ex.recorder
-        st["t_encode"] = time.time()
-        res = _cam(cam.encode, "view")                           # what the video stream shows now, not the whole field of view
-        st["image_id"] = res["image_id"]
-        t = (res.get("timings_s") or {}).get("encode")
-        return shown(ex, res, f"encoded in {t:.1f} s" if isinstance(t, (int, float)) else "encoded")
+        return look(ex, st, "view")                               # what the video stream shows now
 
-    def detect(ex, st):
+    def look_whole(ex, st):
+        return look(ex, st, "full")                               # the whole field of view, without moving the camera
+
+    def detect(ex, st, whole=False):
         res = _cam(ex.require_camera().detect, target, st["image_id"])
         boxes = [(b["x0"], b["y0"], b["x1"], b["y1"]) for b in res.get("boxes", [])]
         st["noun"] = res.get("target", target)
+        if not boxes and not whole:                               # not in what the stream shows: look in the whole field of view
+            st["insert"] = [("look in the whole field of view", look_whole),
+                            (f"detect '{target}' in the whole view", lambda ex, st: detect(ex, st, whole=True))]
+            return f"no '{st['noun']}' in the current view: looking in the whole field of view\n      $ {ex.camera.last_curl}"
         if not boxes:
             ex.stop_tracking("nothing found")                     # the recorder of a track plan is of no use any more
-            raise ExecError(f"no '{st['noun']}' found: the view was not moved")
+            raise ExecError(f"no '{st['noun']}' found, in the current view or in the whole field of view: the view was not moved")
         if tracking:                                              # one object to follow: the biggest match
             st["box"] = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
             note = f", following the largest" if len(boxes) > 1 else ""

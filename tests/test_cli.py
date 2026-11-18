@@ -80,3 +80,15 @@ class Cli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlainPlanChanged(unittest.TestCase):
+    def test_the_plain_prompt_says_which_steps_were_added(self):
+        import contextlib
+        import io
+        from ducale import cli
+        from ducale.events import PlanChanged
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.render(PlanChanged(2, ["look in the whole field of view", "detect 'the beer' in the whole view"]))
+        self.assertEqual(out.getvalue(), "  plan, added: look in the whole field of view -> detect 'the beer' in the whole view\n")

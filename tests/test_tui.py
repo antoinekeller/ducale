@@ -400,6 +400,34 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ElsewhereCamera(DryRunCamera):
+    """The target is not in the current view: the first detection finds nothing, the one on the whole view finds it."""
+
+    def __init__(self):
+        super().__init__()
+        self.asked = 0
+
+    def detect(self, target, image_id):
+        self.asked += 1
+        if self.asked == 1:
+            self.last_curl = self.curl("/vlm/detect", {"target": target, "image_id": image_id})
+            return {"target": "flowers", "found": 0, "boxes": []}
+        return super().detect(target, image_id)
+
+
+@unittest.skipIf(DucaleApp is None, "textual not installed")
+class TuiWholeView(unittest.IsolatedAsyncioTestCase):
+    async def test_the_plan_grows_when_the_target_is_not_in_the_current_view(self):
+        app, link = make_app(camera=ElsewhereCamera())
+        async with app.run_test(size=(120, 40)) as pilot:
+            await submit(app, pilot, "flowers")
+            text = app.transcript()
+        for i, line in enumerate(("grab and encode the current view", "detect 'the flowers' in it", "look in the whole field of view",
+                                  "detect 'the flowers' in the whole view", "zoom the camera on 'the flowers'"), 1):
+            self.assertIn(f"✓ {i}  {line}", text)
+        self.assertIn("looking in the whole field of view", text)
+
+
 @unittest.skipIf(DucaleApp is None, "textual not installed")
 class TuiTracking(unittest.IsolatedAsyncioTestCase):
     async def test_the_status_bar_and_the_transcript_show_that_the_camera_follows_something(self):

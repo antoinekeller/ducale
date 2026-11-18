@@ -59,6 +59,8 @@ class Api(BaseHTTPRequestHandler):
     log = []                     # (time, path, body)
     encode_seconds = 1.0         # the VLM's latency: the object moves meanwhile
     seen_at = None               # where the object was when the encode request arrived (the picture the VLM saw)
+    only_full = False            # the object is outside the current view: only a picture of the whole field of view shows it
+    last_source = None
 
     def log_message(self, *a):
         pass
@@ -89,7 +91,8 @@ class Api(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         Api.log.append((time.time(), self.path, body))
         if self.path == "/vlm/encode":
-            Api.seen_at = (Api.scene.x(), Api.scene.y, Api.scene.visible)
+            Api.last_source = body["source"]
+            Api.seen_at = (Api.scene.x(), Api.scene.y, Api.scene.visible and not (Api.only_full and body["source"] == "view"))
             time.sleep(Api.encode_seconds)
             return self._send(200, {"image_id": 1, "timings_s": {"encode": Api.encode_seconds}})
         if self.path == "/vlm/detect":
@@ -121,7 +124,7 @@ class Tracking(unittest.TestCase):
         cls.srv.server_close()
 
     def setUp(self):
-        Api.scene, Api.log, Api.encode_seconds = Scene(), [], 1.0
+        Api.scene, Api.log, Api.encode_seconds, Api.only_full = Scene(), [], 1.0, False
         self.events = []
         link = DryRunLink()
         self.ex = Executor(link, self.cam)
@@ -203,11 +206,26 @@ class Tracking(unittest.TestCase):
         time.sleep(0.8)
         self.assertEqual(len(self.views()), n)                            # the camera stays where it is
 
+    def test_an_object_outside_the_current_view_is_found_in_the_whole_view_and_followed(self):
+        Api.only_full = True
+        events = self.run_line("track")
+        self.assertFalse([e for e in events if isinstance(e, StepFailed)])
+        self.assertEqual([e.steps for e in events if type(e).__name__ == "PlanChanged"],
+                         [["look in the whole field of view", "detect 'the square' in the whole view"]])
+        self.assertEqual([b["source"] for _, p, b in Api.log if p == "/vlm/encode"], ["view", "full"])
+        done = [e for e in events if isinstance(e, StepFinished)]
+        self.assertEqual(len(done), 6)
+        self.assertIn("following 'square' with", done[5].result)
+        time.sleep(1.5)
+        self.assertGreater(len(self.views()), 3)                          # and the crop is steered after it
+        self.assertGreater(self.views()[-1][1]["cx"], self.views()[0][1]["cx"])
+        self.assertEqual(self.ex.tracking.lost, 0)
+
     def test_nothing_found_stops_the_plan_and_the_recorder(self):
         Api.scene.visible = False
         events = self.run_line("track")
         failed = [e for e in events if isinstance(e, StepFailed)]
-        self.assertEqual(failed[0].index, 2)
+        self.assertEqual(failed[0].index, 4)                              # after the search in the current view and the one in the whole view
         self.assertIsNone(self.ex.recorder)
         self.assertEqual(self.views(), [])
 

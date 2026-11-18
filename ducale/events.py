@@ -83,6 +83,16 @@ class Plan(Event):
 
 
 @dataclass
+class PlanChanged(Event):
+    """A step found it needs more steps (the target is not in the current view: look in the whole one): `steps` are inserted into the plan
+    at `index` (0-based, after the step that just finished); the numbers of the steps after them go up."""
+    kind: ClassVar[str] = "plan_changed"
+    index: int
+    steps: list
+    t: float = field(default_factory=time.time)
+
+
+@dataclass
 class Confirm(Event):
     """Manual mode: the plan has flight actions and waits for the user's OK before anything runs."""
     kind: ClassVar[str] = "confirm"

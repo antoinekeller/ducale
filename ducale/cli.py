@@ -27,7 +27,7 @@ from .agent import Agent
 from .backends import default_model_path, make_model, model_label, whoami
 from .camera import Camera, DryRunCamera
 from .connect import DEFAULT_CAMERAS, DEFAULT_MAVLINK, describe_connections, find_camera, find_drone
-from .events import (Confirm, Declined, EventLog, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan,
+from .events import (Confirm, Declined, EventLog, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, PlanChanged,
                      Problem, Prompt, StepFailed, StepFinished, StepStarted, Unsafe)
 from .executor import Executor
 from .link import DryRunLink, NoLink
@@ -54,6 +54,8 @@ def render(ev):
         print("  REJECTED by safety check:\n    - " + "\n    - ".join(ev.problems))
     elif isinstance(ev, Plan):
         print("  plan: " + " -> ".join(ev.steps))
+    elif isinstance(ev, PlanChanged):
+        print("  plan, added: " + " -> ".join(ev.steps))
     elif isinstance(ev, StepStarted):
         print(f"  [{ev.index}/{ev.total}] {ev.text} ... ", end="", flush=True)
     elif isinstance(ev, StepFinished):

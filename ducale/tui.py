@@ -69,6 +69,8 @@ class TurnView(Static):
         elif isinstance(e, ev.Plan):
             self.plan = [{"text": t, "status": "pending", "result": "", "trace": []} for t in e.steps]
             self.blocks.append(("plan", self.plan))
+        elif isinstance(e, ev.PlanChanged):                    # steps added after the one that just finished: the plan block is the same list
+            self.plan[e.index:e.index] = [{"text": t, "status": "pending", "result": "", "trace": []} for t in e.steps]
         elif isinstance(e, ev.Declined):
             self.blocks.append(("note", "bold yellow", "■ cancelled: nothing was run"))
         elif isinstance(e, ev.StepStarted):

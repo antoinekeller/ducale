@@ -8,7 +8,7 @@ checks camera-only mode and the safety gate, then runs the steps one at a time, 
 each. It knows nothing about the terminal. The only slash command (/quit) is handled by the front ends; any other is answered here.
 """
 from .errors import CameraError, ExecError, LinkError
-from .events import (Confirm, Declined, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, Problem,
+from .events import (Confirm, Declined, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, PlanChanged, Problem,
                      Prompt, StepFailed, StepFinished, StepStarted, Unsafe)
 from .language import parse
 from .registry import TOOLS
@@ -22,6 +22,7 @@ class Agent:
         self.model, self.link, self.ex, self.lim = model, link, executor, limits
         self.manual = False       # manual mode: ask before flight actions (takeoff, land, move, turn...); auto: never ask
         self.confirm = None       # () -> bool, called (and may block) when a plan needs the user's OK; None = decline
+        self._inserted = []       # steps that a running step asked to add right after itself, see _steps
 
     def attach(self, link, camera):
         """Swap what the agent is connected to (a drone or a camera appeared or went away); never while a command runs."""
@@ -43,8 +44,18 @@ class Agent:
                 out.append((describe(c), lambda c=c: self.ex.run(c)))
             else:
                 state = {}
-                out += [(text, lambda fn=fn, state=state: fn(self.ex, state)) for text, fn in tool.stages(c["args"])]
+                out += [(text, self._bind(fn, state)) for text, fn in tool.stages(c["args"])]
         return out
+
+    def _bind(self, fn, state):
+        """A stage as a thunk. A stage may put `state["insert"] = [(plan line, stage), ...]`: those steps are added to the plan right after it."""
+        def run():
+            result = fn(self.ex, state)
+            more = state.pop("insert", None)
+            if more:
+                self._inserted += [(text, self._bind(f, state)) for text, f in more]
+            return result
+        return run
 
     def _slash(self, line):
         yield Notice(COMMANDS)
@@ -85,7 +96,10 @@ class Agent:
             if not (self.confirm and self.confirm()):
                 yield Declined()
                 return
-        for i, (text, thunk) in enumerate(run, 1):
+        i = 0
+        while i < len(run):
+            text, thunk = run[i]
+            i += 1
             yield StepStarted(i, len(run), text)
             try:
                 result = thunk()
@@ -97,3 +111,7 @@ class Agent:
                 yield Interrupted()
                 return
             yield StepFinished(i, len(run), result)
+            if self._inserted:                           # the step added steps (it needs a wider search): they come next
+                extra, self._inserted = self._inserted, []
+                run[i:i] = extra
+                yield PlanChanged(i, [t for t, _ in extra])

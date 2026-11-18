@@ -142,20 +142,47 @@ class ZoomPlan(unittest.TestCase):
         self.assertAlmostEqual(view["cx"], (TRUTH[0] + TRUTH[2]) / 2 + Api.sloppy[0], delta=2)     # boxes are in source pixels whatever was encoded
         self.assertAlmostEqual(view["cy"], (TRUTH[1] + TRUTH[3]) / 2 + Api.sloppy[1], delta=2)
 
-    def test_an_object_outside_the_current_view_is_not_found(self):
+    def test_an_object_outside_the_current_view_is_looked_for_in_the_whole_field_of_view_then_zoomed_on(self):
         Api.view = (600.0, 400.0, 3.0)                                    # the stream looks elsewhere
         events = self.run_plan()
-        failed = [e for e in events if isinstance(e, StepFailed)]
-        self.assertEqual(failed[0].index, 2)
-        self.assertEqual(self.views(), [])
+        self.assertFalse([e for e in events if isinstance(e, StepFailed)])
+        changed = [e for e in events if type(e).__name__ == "PlanChanged"]
+        self.assertEqual(len(changed), 1)
+        self.assertEqual((changed[0].index, changed[0].steps), (2, ["look in the whole field of view", "detect 'the box' in the whole view"]))
+        started = [e for e in events if isinstance(e, StepStarted)]
+        self.assertEqual([e.index for e in started], [1, 2, 3, 4, 5])
+        self.assertEqual([e.total for e in started], [3, 3, 5, 5, 5])      # the total grows when the steps are added
+        self.assertEqual(started[4].text, "zoom the camera on 'the box'")
+        done = [e for e in events if isinstance(e, StepFinished)]
+        self.assertIn("looking in the whole field of view", done[1].result)
+        self.assertEqual([b["source"] for p, b in Api.log if p == "/vlm/encode"], ["view", "full"])
+        views = self.views()
+        self.assertEqual(len(views), 1)                                   # one move: straight to the object, no zoom-out first
+        self.assertAlmostEqual(views[0]["cx"], (TRUTH[0] + TRUTH[2]) / 2, delta=2)       # (the fake is exact on its second picture)
 
-    def test_nothing_found_stops_after_step_two_and_never_moves_the_view(self):
+    def test_an_object_that_is_nowhere_is_reported_after_both_searches_and_the_view_does_not_move(self):
+        Api.view = (600.0, 400.0, 3.0)
         Api.hide = True
         events = self.run_plan()
         failed = [e for e in events if isinstance(e, StepFailed)]
-        self.assertEqual((failed[0].index, failed[0].error), (2, "no 'box' found: the view was not moved"))
+        self.assertEqual(failed[0].index, 4)
+        self.assertIn("in the current view or in the whole field of view", failed[0].error)
         self.assertEqual(self.views(), [])
-        self.assertEqual([e.index for e in events if isinstance(e, StepStarted)], [1, 2])
+
+    def test_an_object_in_the_current_view_keeps_the_plan_at_three_steps(self):
+        Api.view = (2550.0, 875.0, 3.0)
+        events = self.run_plan()
+        self.assertFalse([e for e in events if type(e).__name__ == "PlanChanged"])
+        self.assertEqual(len([e for e in events if isinstance(e, StepFinished)]), 3)
+
+    def test_nothing_found_anywhere_stops_after_the_two_searches_and_never_moves_the_view(self):
+        Api.hide = True
+        events = self.run_plan()
+        failed = [e for e in events if isinstance(e, StepFailed)]
+        self.assertEqual((failed[0].index, failed[0].error),
+                         (4, "no 'box' found, in the current view or in the whole field of view: the view was not moved"))
+        self.assertEqual(self.views(), [])
+        self.assertEqual([e.index for e in events if isinstance(e, StepStarted)], [1, 2, 3, 4])
 
     def test_the_camera_being_down_fails_the_first_step_with_the_reason(self):
         link = DryRunLink()

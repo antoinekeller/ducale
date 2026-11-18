@@ -219,8 +219,21 @@ The camera steps call `ducale/camera.py`: `POST /view {"zoom": 2}` (then wait fo
 ✓ 3  zoom the camera on 'the girl'      zoomed on 'girl' (zoom x4.602)
 ```
 
-`ducale` uses the camera API's parts: `/vlm/encode` of **what the video stream shows now** (`"source": "view"`: the streamed crop, scaled to 1280x720; so only what is in the current view can be found, `zoom out` first to search the whole scene, and a zoomed view gives the VLM more detail), `/vlm/detect` on the encoded `image_id` (the boxes come back in 4K source pixels whatever was encoded), and `POST /view` on the first detection; the box
-and view rule is in `ducale/zoom.py` (a test keeps it equal to the vision API's). It does **not** refine the position with a second
+`ducale` uses the camera API's parts: `/vlm/encode` of **what the video stream shows now** (`"source": "view"`: the streamed crop, scaled to 1280x720; a zoomed view gives the
+VLM more detail), `/vlm/detect` on the encoded `image_id` (the boxes come back in 4K source pixels whatever was encoded), and `POST /view` on the first detection;
+the box and view rule is in `ducale/zoom.py` (a test keeps it equal to the vision API's). **If the target is not in the current view, the plan grows by two steps**
+and looks in the whole field of view, without zooming out first (the camera moves once, straight to the object):
+
+```
+✓ 1  grab and encode the current view          encoded in 2.1 s
+✓ 2  detect 'the beer' in it                   no 'beer' in the current view: looking in the whole field of view
+✓ 3  look in the whole field of view           encoded in 1.9 s          (added)
+✓ 4  detect 'the beer' in the whole view       found 1 'beer'            (added)
+✓ 5  zoom the camera on 'the beer'             zoomed on 'beer' (zoom x6.000)
+```
+
+Not found in either: the plan stops at step 4 and the view is not moved. The `PlanChanged` event carries the added steps (`--log` records it).
+It does **not** refine the position with a second
 detection on a closer view (the API's one-call `POST /zoom_on` does so only with `"refine": true`): the first detection is used. `pick` is always `all` (the box
 that encloses every match). Nothing found stops the plan at step 2 and the view is not moved. A tool declares such a split with
 `Tool.stages` (`ducale/registry.py`): `zoom_on` is the only one.
