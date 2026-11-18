@@ -89,6 +89,7 @@ from different versions are **not strictly comparable**.
 | v8 | 87.2 % | 16 templates per call, 116 nouns, odd sentence shapes moved into train |
 | **v9** (deployed) | **86.9 %** | 114 English-only nouns for copying, wider refusal phrasings |
 | **v10** (on the laptop, not yet on the Jetson) | **88.3 %** | `look left/right/behind` is a turn; the `see QUESTION` tool (about 90 free questions, EN and FR, `ask_vlm`) |
+| v11 (data ready, not trained) | | `track` / `untrack` (EN and FR, mostly things that move), many contexts for `rtl` / `rth` (v10 read them as `rotate 180`) |
 
 v10 on the same frozen set (`eval/frozen/test_v1.jsonl`, which has no question rows): 88.3 % against v9's 86.9 %, so adding the question tool
 and the "look" turns cost nothing. The weak kinds are the old ones: `arm` 0 %, `rtl` 0 %, `takeoff` 67 %.

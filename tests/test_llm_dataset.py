@@ -124,3 +124,62 @@ class FrozenTestSet(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Tracking(unittest.TestCase):
+    def test_track_and_untrack_rows_are_valid_both_languages_and_pools(self):
+        rng = random.Random(11)
+        for lang in ("en", "fr"):
+            for pool in ("train", "test"):
+                for _ in range(80):
+                    text, calls = g.gen_track(rng, lang, pool)
+                    self.assertEqual([c["fn"] for c in calls], ["track"], text)
+                    self.assertRegex(calls[0]["args"]["target"], r"^the \S")
+                    self.assertEqual(validate_calls({"calls": calls}), [], text)
+                    text, calls = g.gen_untrack(rng, lang, pool)
+                    self.assertEqual(calls, [{"fn": "stop_track", "args": {}}], text)
+
+    def test_the_nouns_held_out_for_the_test_are_never_in_train(self):
+        rng = random.Random(12)
+        train = {g.gen_track(rng, "en", "train")[1][0]["args"]["target"].split()[-1] for _ in range(600)}
+        general = {n[0] for n in g.NOUNS} | {n[1] for n in g.NOUNS} | set(g.EXTRA_EN) | {w for en, fr in g.PHRASES for w in en.split()}
+        held_out = [en for i, (en, fr, gender) in enumerate(g.MOVERS) if i % 4 == 3 and en not in general]   # the others are zoom_on nouns too
+        self.assertTrue(held_out)
+        self.assertFalse(train & set(held_out))
+        test = {g.gen_track(rng, "en", "test")[1][0]["args"]["target"].split()[-1] for _ in range(600)}
+        self.assertTrue(test & set(held_out))
+
+    def test_french_prompts_do_not_carry_a_gender_that_can_be_wrong(self):
+        rng = random.Random(13)
+        texts = [g.gen_track(rng, "fr", "train")[0] for _ in range(400)]
+        self.assertFalse([t for t in texts if "suis-le" in t or "suis-la" in t or " de le " in t or " de les " in t])
+
+    def test_tracking_rows_appear_alone_and_in_chains(self):
+        rows = g.make_split(random.Random(0), 1500, "train")
+        calls = [[c["fn"] for c in r["label"]["calls"]] for r in rows]
+        self.assertGreater(sum(c == ["track"] for c in calls), 30)
+        self.assertGreater(sum(c == ["stop_track"] for c in calls), 5)
+        self.assertGreater(sum("track" in c and len(c) > 1 for c in calls), 3)
+
+
+class ReturnToLaunch(unittest.TestCase):
+    def test_rtl_and_rth_are_return_to_launch_in_both_pools_never_a_rotation(self):
+        rng = random.Random(21)
+        seen = set()
+        for lang in ("en", "fr"):
+            for pool in ("train", "test"):
+                for _ in range(120):
+                    text, calls = g.gen_rtl_abbrev(rng, lang, pool)
+                    self.assertEqual(calls, [{"fn": "rtl", "args": {}}], text)
+                    seen.add(text.lower())
+        for word in ("rtl", "rth"):
+            self.assertIn(word, seen)
+        self.assertGreater(len([t for t in seen if "rth" in t]), 10)           # many contexts for the same two words
+
+    def test_the_abbreviations_are_in_the_data_and_the_frozen_prompts_are_kept_out(self):
+        with open(os.path.join(FROZEN, "test_v1.jsonl"), encoding="utf-8") as f:
+            frozen = {json.loads(l)["messages"][1]["content"] for l in f}
+        rows = g.make_split(random.Random(0), 1500, "train", seen=frozen)       # what generate_dataset.py --frozen does
+        hits = [r for r in rows if r["label"]["calls"] == [{"fn": "rtl", "args": {}}] and ("rtl" in r["prompt"].lower() or "rth" in r["prompt"].lower())]
+        self.assertGreater(len(hits), 20)
+        self.assertFalse({r["prompt"] for r in rows} & frozen)

@@ -5,16 +5,14 @@ checked in the code; otherwise it is a guess and says so.
 
 ## Bugs
 
-- **BIG: typing `rtl` or `rth` is understood as `rotate 180`, not return to launch.** Seen with Qwen v10 (the Jetson's model).
-  Both are the standard abbreviations for return to launch/home and must give `rtl`. Not reproduced here and the cause is not
-  checked; leads: `models/generate_dataset.py` lists "rtl" among the `rtl` phrases (line 216) but `rth` is not there, and
-  docs/llm-training.md already records `rtl` at 30 % on the frozen set (3 of 10) and calls the gaps lexical ("bare `rtl`"), so
-  the model may never have seen the bare words often enough next to the rotate phrases (180 turn, "turn around"). To do: first
-  reproduce with v10 on thor or the laptop (`rtl`, `rth`, `RTL`, `RTH`, "rtl please"); add `rth`, `RTL`/`RTH` in capitals, "rtl now",
-  French ("rtl", "rth", "retour base") to the dataset with many repeats; add the bare words to the frozen test set; retrain (v11)
-  and check they give `rtl` while "turn around" and "rotate 180" still give `rot 180`. A cheap safety net meanwhile: a fixed
-  alias in `ducale` for exactly `rtl`/`rth` (any case) that skips the model (decision for the user: it changes nothing else but
-  bypasses the model for those two words).
+- **BIG: typing `rtl` or `rth` is understood as `rotate 180`, not return to launch.** Seen with Qwen v10 (the Jetson's model); both are the
+  standard abbreviations and must give `rtl`. Cause (checked in the generator): every prompt is unique inside a split, so a bare word can
+  only appear once plus its noise variants, and `rth` was not in the data at all; docs/llm-training.md already had `rtl` at 30 % (3 of 10).
+  **Data fixed in the generator** (`RTL_ABBREV`: about 40 contexts per language for rtl / rth, e.g. "rtl now", "do a rth", "passe en rtl", "RTH!",
+  and `gen_rtl_abbrev` in the mix; tests check they all give `rtl` and none is a frozen prompt). **Still to do: retrain (v11, together with the
+  tracking data below), then check on thor and on the Jetson that `rtl`, `rth`, `RTL`, `RTH`, "rtl please" give `rtl` while "turn around" and "rotate 180"
+  still give `rot 180`**; add the bare words to the frozen set only after that (it is frozen on purpose). Until then v10 still has the bug. A fixed alias in
+  `ducale` for exactly `rtl`/`rth` that skips the model is still possible (a decision for the user: it bypasses the model for those two words).
 - **Weak command kinds in Qwen v10** (frozen set, docs/llm-training.md): `arm` 0 %, `rtl` 0 %, `takeoff` 67 %. Cause not checked in
   the data generator (to look at: how those prompts are phrased in the data versus the frozen set, and whether they collide with
   another tool). Candidate for a v11. "Look up/down" is still not covered (there is no gimbal tool).
@@ -95,8 +93,14 @@ Calibration
   bearing for "go to what you see" and the orbit around a detected person), and a check that the focus does not drift between flights.
 
 Perception
-- **Object tracking / following** ("follow the person in red"): a light tracker feeding velocity commands, with the VLM re-detecting
-  every N seconds. `zoom_on` only finds the object once today.
+- **Tracking: first version done (`track X`, `untrack`; docs/ducale.md), needs the v11 retrain to be typed in natural language, and a try on the real
+  Jetson.** The data is in the generator (`gen_track`: EN and FR, "track the person", "suis la voiture", "start the tracking on the bike",
+  "follow the car", about 60 % things that move; `gen_untrack`; chains such as "take off then track the person"). Not run on the Jetson yet: to
+  measure there are the snapshot rate (a recorder polls `/snapshot`, up to 12 a second; it may cost video frame rate), the tracker's speed (CSRT on
+  1280x720 on that CPU; KCF or MIL are the fallbacks, `DUCALE_TRACKER`), the OpenCV build (`python3 -c "import cv2; print(cv2.__version__)"`, contrib
+  for CSRT/KCF) and how well the crop keeps up with a walking person. Possible next steps: re-detect with the VLM to reacquire a lost object; change the
+  zoom as the object gets bigger or smaller; choose which match to follow ("the one on the left"); follow with the drone itself (a different tool:
+  it moves the vehicle); track several objects.
 - **Scene memory**: log a short VLM description plus position every few seconds, to answer "where did I see the painting?" or
   "what changed since last time?".
 - **Cheaper VLM use**: fewer crops (see Improvements), cache answers while the view is unchanged, a tiny detector running all the

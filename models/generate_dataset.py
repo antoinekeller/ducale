@@ -586,6 +586,94 @@ def gen_zoom_on(rng, lang, pool):
     return text, [call("zoom_on", target=label)]
 
 
+# The abbreviations for return to launch. "rtl" and "rth" typed alone were read as `rotate 180` by v10 (the bare words were seen too rarely:
+# every prompt is unique in a split, so a bare word can only repeat through its variants): many different contexts for the same two words.
+RTL_ABBREV = {
+    "en": ["rtl", "rth", "RTL", "RTH", "rtl now", "rth now", "rtl please", "rth please", "do an rtl", "do a rth", "go rtl", "go rth", "rtl mode",
+           "switch to rtl", "switch to rth", "trigger rtl", "trigger the rth", "initiate rtl", "initiate rth", "hit rtl", "rtl asap", "rth asap",
+           "launch the rtl", "command rtl", "engage rtl", "engage rth", "rtl and land", "run the rtl", "start rtl", "start rth",
+           "activate rtl", "activate rth", "RTL!", "RTH!", "rtl immediately", "rth immediately", "return to home", "return to base", "rtb",
+           "go back to launch", "send the drone home", "send it home"],
+    "fr": ["rtl", "rth", "RTL", "RTH", "rtl maintenant", "rth maintenant", "rtl s'il te plaît", "rth s'il te plaît", "fais un rtl", "fais un rth",
+           "lance le rtl", "lance le rth", "passe en rtl", "passe en rth", "mode rtl", "mode rth", "déclenche le rtl", "déclenche le rth",
+           "active le rtl", "active le rth", "rtl vite", "rth vite", "rtl tout de suite", "rth tout de suite", "retour à la base", "retour base",
+           "retourne à la base", "retourne au point de décollage", "renvoie le drone à la maison", "fais-le rentrer"],
+}
+
+
+def gen_rtl_abbrev(rng, lang, pool):
+    return pick(rng, RTL_ABBREV[lang], pool), [call("rtl")]
+
+
+# Tracking (track, compact `track the person`): the camera follows an object as it moves; `untrack` lets go. The target is English, as for
+# zoom_on. Most prompts name something that moves (MOVERS); the rest take the same nouns as zoom_on. "follow X" means the camera here, as the
+# user asked for it (the drone's own movement is move/goto).
+T_TRACK = {
+    "en": ["track {t}", "track {t} with the camera", "start tracking {t}", "start the tracking on {t}", "follow {t}",
+           "follow {t} with the camera", "keep {t} in view", "keep the camera on {t}", "lock on {t}", "lock onto {t}",
+           "tracking on {t}", "track {t} please", "keep tracking {t}", "begin tracking {t}", "stay on {t}",
+           "find {t} and track it", "find {t} and follow it", "put the tracker on {t}", "watch {t} and follow it", "follow the movement of {t}"],
+    "fr": ["suis {t}", "suis {t} avec la caméra", "track {t}", "lance le suivi sur {t}", "démarre le tracking sur {t}",
+           "démarre le suivi sur {t}", "garde {t} dans l'image", "garde la caméra sur {t}", "verrouille-toi sur {t}",
+           "tracking sur {t}", "suis {t} s'il te plaît", "continue de suivre {t}", "commence à suivre {t}", "reste sur {t}",
+           "trouve {t} et lance le suivi", "trouve {t} et suis ses déplacements", "mets le tracker sur {t}",
+           "surveille {t} et suis ses déplacements", "suis les déplacements sur {t}", "fais un suivi sur {t}"],
+}
+T_UNTRACK = {
+    "en": ["stop tracking", "stop the tracking", "untrack", "stop following", "stop following it", "end the tracking", "release the target",
+           "cancel the tracking", "stop tracking it", "don't follow it anymore", "that's enough tracking", "turn the tracking off",
+           "stop tracking the target", "let go of the target"],
+    "fr": ["arrête le suivi", "arrête le tracking", "stop le suivi", "arrête de suivre", "arrête de le suivre", "termine le suivi",
+           "lâche la cible", "annule le suivi", "arrête de suivre la cible", "ne le suis plus", "coupe le tracking", "stoppe le suivi",
+           "fin du suivi", "désactive le suivi"],
+}
+# things that move, as (English noun, French noun, gender): the nouns people ask to follow
+MOVERS = [("person", "personne", "f"), ("man", "homme", "m"), ("woman", "femme", "f"), ("child", "enfant", "m"), ("kid", "gamin", "m"),
+          ("dog", "chien", "m"), ("cat", "chat", "m"), ("car", "voiture", "f"), ("truck", "camion", "m"), ("bus", "bus", "m"),
+          ("bike", "vélo", "m"), ("bicycle", "bicyclette", "f"), ("motorbike", "moto", "f"), ("scooter", "trottinette", "f"),
+          ("boat", "bateau", "m"), ("drone", "drone", "m"), ("bird", "oiseau", "m"), ("horse", "cheval", "m"), ("runner", "coureur", "m"),
+          ("cyclist", "cycliste", "m"), ("pedestrian", "piéton", "m"), ("van", "camionnette", "f"), ("tractor", "tracteur", "m"),
+          ("ball", "ballon", "m"), ("robot", "robot", "m"), ("train", "train", "m"), ("plane", "avion", "m"), ("helicopter", "hélicoptère", "m")]
+MOVER_COLORS = [("red", "rouge"), ("blue", "bleu"), ("green", "vert"), ("white", "blanc"), ("black", "noir"), ("yellow", "jaune"),
+                ("grey", "gris")]
+
+
+def track_target(rng, lang, pool):
+    """-> (text for the prompt, English label 'the ...'). 60 % a mover (split train / test by index), else any zoom_on noun."""
+    global _TAG
+    if rng.random() < 0.6:
+        idx = [i for i in range(len(MOVERS)) if (i % 4 == 3) == (pool == "test")]
+        en, fr, g = MOVERS[rng.choice(idx)]
+        _TAG = "novel_noun" if pool == "test" else None
+        color = rng.choice(MOVER_COLORS) if rng.random() < 0.25 else None
+        label = "the " + (color[0] + " " if color else "") + en
+        if lang == "en":
+            head = (color[0] + " " if color else "") + en
+            art = rng.choice(["the ", "the ", "the ", "that ", "a "])
+            return ("an " if art == "a " and _vowel(head) else art) + head, label
+        adj = ""
+        if color:
+            masc = color[1]
+            fem = {"blanc": "blanche"}.get(masc, masc if masc.endswith("e") else masc + "e")
+            adj = " " + (masc if g == "m" else fem)
+        art = "l'" if _vowel_fr(fr) else ("le " if g == "m" else "la ")
+        return art + fr + adj, label
+    return zoom_target(rng, lang, pool)
+
+
+def gen_track(rng, lang, pool):
+    global _TAG
+    t_txt, label = track_target(rng, lang, pool)
+    tag = _TAG
+    text = pick(rng, T_TRACK[lang], pool).format(t=t_txt)
+    _TAG = tag
+    return text, [call("track", target=label)]
+
+
+def gen_untrack(rng, lang, pool):
+    return pick(rng, T_UNTRACK[lang], pool), [call("stop_track")]
+
+
 # Questions for the VLM (ask_vlm, compact `see QUESTION`): about the camera image, never the drone's own state (that is `query`).
 # The question is always English, whatever the language of the prompt: the VLM is English only. Each entry is (prompt, question);
 # {t} is the noun phrase as written in the prompt, {q} the English "the ..." label, {n} / {nq} the bare plural (prompt / English).
@@ -873,9 +961,10 @@ QUERY_KEYS = list(T_QUERY)
 # weights: actions dominate, but clarify/refuse/query are well represented
 SINGLE = [(gen_move, 12), (gen_move_verb, 12), (gen_move2, 5), (gen_takeoff, 6), (gen_alt, 6), (gen_speed, 5),
           (gen_rotate, 8), (gen_look, 3), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
-          (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12), (gen_see, 18)]
+          (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12), (gen_see, 18),
+          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6)]
 CHAINABLE = [(gen_move, 3), (gen_move_verb, 3), (gen_takeoff, 2), (gen_alt, 2), (gen_speed, 1), (gen_rotate, 3),
-             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3)]
+             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2)]
 JOIN = {"en": [" then ", " and then ", ", then ", " and ", ". Then ", ", after that "],
         "fr": [" puis ", " et ensuite ", ", puis ", " et ", ". Ensuite ", ", après "]}
 
@@ -949,7 +1038,7 @@ def make_split(rng, n, pool, seen=None):
         global _TAG
         _TAG = None
         text, calls = gen(rng, lang, pool)
-        tag = _TAG if any(c["fn"] == "zoom_on" for c in calls) else None
+        tag = _TAG if any(c["fn"] in ("zoom_on", "track") for c in calls) else None
         text = noisy(rng, text, lang, pool)
         if text in texts or (seen and text in seen):
             continue
