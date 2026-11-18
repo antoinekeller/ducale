@@ -252,7 +252,10 @@ stays what step 3 chose). Three details:
 It ends with `untrack` ("stop tracking", "arrête le suivi"), with any other camera command that moves the view (`zoom`, `zoom_on`, a new `track`),
 when the object is lost, and when `ducale` closes. `ask_vlm` and the flight commands do not stop it. The status bar shows `tracking the car`,
 and the terminal (or the plain prompt) says when it starts, stops or loses the object. Needs OpenCV for the Jetson's python3: `ducale` checks
-before the VLM's seconds and says so (`sudo apt install python3-opencv`; contrib for CSRT/KCF, else MIL).
+before the VLM's seconds and says so. JetPack's OpenCV (4.8.0) has no CSRT or KCF, so tracking falls back to MIL (works, weaker). For CSRT put a contrib build next
+to the install, where only `ducale` sees it (the old vlm-server.py and other programs keep the system OpenCV):
+`pip3 install --target ~/drone-ai/pylib --no-deps opencv-contrib-python-headless` (`--no-deps`: use the system numpy). `ducale/tracking.py` imports from
+`~/drone-ai/pylib` first when it holds `cv2` (or the folder named in `DUCALE_OPENCV`).
 
 Questions about the image go to the VLM (Moondream2) with `POST /vlm/query {"question": "..."}`, which the camera API on port 8080
 already forwards to the vision API: "describe the scene", "what is the man doing?", "how many cars are there?" become

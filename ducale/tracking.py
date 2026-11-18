@@ -30,8 +30,21 @@ MIN_MATCH = 0.25                          # a box whose picture matches the obje
 MOVE_SECONDS = 0.4                        # each steering command animates the crop over this long (the video API keeps its velocity)
 
 
+def opencv_dir():
+    """A folder with its own OpenCV build that ducale prefers to the system's, or None: $DUCALE_OPENCV, else <install folder>/pylib when it holds cv2.
+    The Jetson's OpenCV (JetPack) has no CSRT or KCF; a contrib wheel put there (pip3 install --target ~/drone-ai/pylib --no-deps
+    opencv-contrib-python-headless) gives them to ducale without replacing the system's OpenCV for the other programs."""
+    for d in (os.environ.get("DUCALE_OPENCV"), os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pylib")):
+        if d and os.path.isdir(os.path.join(d, "cv2")):
+            return d
+    return None
+
+
 def cv():
     """(cv2, numpy), imported on use: tracking is the only part of ducale that needs OpenCV."""
+    import sys
+    if "cv2" not in sys.modules and opencv_dir() and opencv_dir() not in sys.path:
+        sys.path.insert(0, opencv_dir())              # before the first import: a module cannot be swapped afterwards
     try:
         import cv2
         import numpy as np

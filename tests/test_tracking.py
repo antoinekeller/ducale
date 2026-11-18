@@ -249,6 +249,18 @@ class Pieces(unittest.TestCase):
         self.assertEqual(tr.pick_start(frames, 10.35)[0], 3)
         self.assertEqual(tr.pick_start(frames, 9.0)[0], 1)
 
+    def test_an_opencv_folder_next_to_the_install_or_named_in_the_environment_is_preferred(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "cv2"))
+            os.environ["DUCALE_OPENCV"] = d
+            try:
+                self.assertEqual(tr.opencv_dir(), d)
+                os.environ["DUCALE_OPENCV"] = os.path.join(d, "nowhere")
+                self.assertIsNone(tr.opencv_dir())                              # no cv2 inside: ignored
+            finally:
+                del os.environ["DUCALE_OPENCV"]
+
     def test_a_tracker_is_found_and_the_environment_can_choose(self):
         name, t = tr.make_tracker()
         self.assertIn(name, tr.TRACKERS)
