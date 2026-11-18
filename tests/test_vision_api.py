@@ -203,7 +203,7 @@ class Flow(unittest.TestCase):
         return [b for m, b in FakeVideo.log if m == "POST"]
 
     def test_refine_lands_on_object(self):
-        r = va.op_zoom_on({"target": "The Box", "duration": 2})
+        r = va.op_zoom_on({"target": "The Box", "duration": 2, "refine": True})
         self.assertEqual(r["found"], 1)
         self.assertEqual(self.calls[0]["question"], "box")
         self.assertEqual(r["refine"]["status"], "refined")
@@ -225,8 +225,8 @@ class Flow(unittest.TestCase):
         self.assertTrue(r["moved"])
         self.assertEqual(final["duration"], 2.0)
 
-    def test_without_refine_uses_first_pass(self):
-        r = va.op_zoom_on({"target": "box", "refine": False})
+    def test_the_default_is_no_second_pass_and_the_first_box_is_used(self):
+        r = va.op_zoom_on({"target": "box"})
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(len(self.posts()), 1)
         tcx = (self.truth[0] + self.truth[2]) / 2
@@ -249,13 +249,13 @@ class Flow(unittest.TestCase):
                 r["objects"] = []
             return r
         va.vlm_request = vlm
-        r = va.op_zoom_on({"target": "box"})
+        r = va.op_zoom_on({"target": "box", "refine": True})
         self.assertEqual(r["refine"]["status"], "no_detection")
         tcx = (self.truth[0] + self.truth[2]) / 2
         self.assertAlmostEqual(self.posts()[-1]["cx"], tcx + self.first_pass_error[0], delta=2)
 
     def test_instant_zoom_stays_instant(self):
-        va.op_zoom_on({"target": "box", "duration": 0})
+        va.op_zoom_on({"target": "box", "duration": 0, "refine": True})
         self.assertEqual([p["duration"] for p in self.posts()], [0.0, 0.0])
 
     def test_coarse_move_duration(self):
@@ -647,7 +647,7 @@ class RefineFallback(Flow):
                 raise va.ApiError(503, "the VLM server restarted", code="vlm_restarted")
             return orig(req)
         va.vlm_request = vlm
-        r = va.op_zoom_on({"target": "box"})
+        r = va.op_zoom_on({"target": "box", "refine": True})
         self.assertEqual(r["refine"]["status"], "failed")
         self.assertEqual(r["refine"]["code"], "vlm_restarted")
         self.assertNotIn("refine", r["overlays"])

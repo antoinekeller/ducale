@@ -71,11 +71,11 @@ One-shot calls (no `image_id`) encode for that call only and do not touch the ca
 | `padding` | 1.6 | final window = box x padding (1..10) |
 | `duration` | 2.0 | zoom animation seconds (0..30) |
 | `pick` | `"largest"` | several matches: `"largest"`, `"first"`, `"all"` (box enclosing all), or an index |
-| `refine` | true | second pass, below |
+| `refine` | **false** | `true` adds the second pass of step 3, below (it doubles the model time) |
 
 1. Snapshot of the whole field of view (1280x720, independent of the current zoom).
 2. VLM detect -> boxes -> source pixels.
-3. **Refine:** the video starts flying to a wide window around the box, a slow move that
+3. **Refine (only with `"refine": true`; it was the default until 2026-11-18):** the video starts flying to a wide window around the box, a slow move that
    outlasts the second pass, while a second snapshot of exactly that window is detected
    again. That snapshot is cut from the 4K source, so the object has far more detail and the
    tight box is much better. The final view comes from it, and the video flows on from the
@@ -83,8 +83,8 @@ One-shot calls (no `image_id`) encode for that call only and do not touch the ca
    No second detection / no overlap with the first box -> the first box is used.
 4. `POST /view` with the final centre and zoom (limited to 1..6).
 
-Not found: **404**, the view is not moved. About 5 s end to end, plus the final animation.
-`"refine": false` halves the model time.
+Not found: **404**, the view is not moved. About 2.5 s end to end by default (one snapshot, one detection), plus the final animation; about 5 s
+with `"refine": true`. Without refine the final view comes from the first, full-view detection, so the box is a little less tight.
 
 ## Errors, and what happens while the VLM loads
 

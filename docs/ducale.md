@@ -219,7 +219,7 @@ The camera steps call `ducale/camera.py`: `POST /view {"zoom": 2}` (then wait fo
 
 `ducale` uses the camera API's parts: `/vlm/encode`, `/vlm/detect` on the encoded `image_id`, and `POST /view` on the first detection; the box
 and view rule is in `ducale/zoom.py` (a test keeps it equal to the vision API's). It does **not** refine the position with a second
-detection on a closer view, as the API's one-call `POST /zoom_on` does: the first detection is used. `pick` is always `all` (the box
+detection on a closer view (the API's one-call `POST /zoom_on` does so only with `"refine": true`): the first detection is used. `pick` is always `all` (the box
 that encloses every match). Nothing found stops the plan at step 2 and the view is not moved. A tool declares such a split with
 `Tool.stages` (`ducale/registry.py`): `zoom_on` is the only one.
 

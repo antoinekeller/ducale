@@ -12,7 +12,7 @@ Commands:
   <question>                      ask about the image (also: query <question>)
   detect <object>                 boxes + an annotated image
   points <object>                 points + an annotated image
-  zoom [--all] [--no-refine] <object>   find it and zoom the video on it
+  zoom [--all] [--refine] <object>      find it and zoom the video on it (--refine: a second pass for a tighter box)
   reset                           video back to the default view
   status                          VLM / video API state
   help, exit
@@ -156,13 +156,15 @@ def cmd_zoom(args):
         flag = words.pop(0)
         if flag == "--all":
             body["pick"] = "all"
+        elif flag == "--refine":
+            body["refine"] = True                 # a second pass on a closer view (off by default)
         elif flag == "--no-refine":
             body["refine"] = False
         else:
             print(f"❌ unknown option {flag}")
             return
     if not words:
-        print("❌ Usage: zoom [--all] [--no-refine] <object>")
+        print("❌ Usage: zoom [--all] [--refine] <object>")
         return
     body["target"] = " ".join(words)
     start = time.time()

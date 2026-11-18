@@ -22,8 +22,8 @@ Image source for query/detect/points/encode (default "full"):
                                      old id -> HTTP 410.
 
 /zoom_on options: padding 1.6, duration 2.0, pick "largest"|"first"|"all"|<index>,
-refine true. How it works: full-FOV snapshot -> VLM detect -> box -> (cx, cy, zoom)
--> POST /view. With refine, the video flies towards a wide window around the box (a
+refine false. How it works: full-FOV snapshot -> VLM detect -> box -> (cx, cy, zoom)
+-> POST /view. With "refine": true (off by default: it doubles the model time), the video flies towards a wide window around the box (a
 slow move that outlasts the refine, so the final target flows on from it) while a second
 snapshot of exactly that window, cut from the 4K source and so far more detailed, is
 detected again; its tighter box sets the final view.
@@ -482,7 +482,7 @@ def op_zoom_on(body):
     if not (pick in ("largest", "first", "all")
             or (isinstance(pick, int) and not isinstance(pick, bool) and pick >= 0)):
         raise ApiError(400, "pick must be 'largest', 'first', 'all' or an index >= 0")
-    refine = body.get("refine", True)
+    refine = body.get("refine", False)
     if not isinstance(refine, bool):
         raise ApiError(400, "'refine' must be true or false")
     require_vlm()

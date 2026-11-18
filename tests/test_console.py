@@ -161,8 +161,8 @@ class Console(unittest.TestCase):
         FakeApi.replies["/zoom_on"] = (200, {
             "target": "shoes", "found": 2, "refine": {"status": "refined"},
             "view": {"cx": 1849.9, "cy": 1161.0, "zoom": 6.0}})
-        out = self.run_cmd("zoom --all --no-refine the shoes")
-        self.assertEqual(self.last()[2], {"target": "the shoes", "pick": "all", "refine": False})
+        out = self.run_cmd("zoom --all --refine the shoes")
+        self.assertEqual(self.last()[2], {"target": "the shoes", "pick": "all", "refine": True})
         self.assertIn("zooming on shoes (x6 at 1850,1161; found 2, refine: refined)", out)
         self.run_cmd("zoom the shoes")
         self.assertEqual(self.last()[2], {"target": "the shoes"})
