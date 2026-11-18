@@ -235,3 +235,39 @@ class NoCollisions(unittest.TestCase):
                     for _ in range(300):
                         text, calls = fn(rng, lang, pool)
                         self.assertNotIn("drone", calls[0]["args"]["target"].split()[-1], text)
+
+
+class V14(unittest.TestCase):
+    """What v13 got wrong, as data: the drone's own position, the zoom phrasings it took for other tools, and 'follow me'."""
+
+    def test_the_drones_own_position_has_many_phrasings_all_about_the_drone_or_the_pilot_never_an_object(self):
+        for lang in ("en", "fr"):
+            phrases = g.T_QUERY["gps"][lang]
+            self.assertGreaterEqual(len(phrases), 25, lang)
+            self.assertEqual(len(set(phrases)), len(phrases))
+            self.assertTrue(any("drone" in p.lower() for p in phrases))
+            for p in phrases:
+                self.assertNotIn("{t}", p)                                      # never about a target
+        rng = random.Random(51)
+        seen = {g.gen_query(rng, "fr", "train")[0] for _ in range(600)}
+        self.assertTrue(any("position du drone" in t.lower() for t in seen))
+
+    def test_the_confusable_zoom_phrasings_are_zoom_on_and_come_often(self):
+        rng = random.Random(52)
+        for lang in ("en", "fr"):
+            for pool in ("train", "test"):
+                for _ in range(80):
+                    text, calls = g.gen_zoom_on_confusable(rng, lang, pool)
+                    self.assertEqual([c["fn"] for c in calls], ["zoom_on"], text)
+                    self.assertEqual(validate_calls({"calls": calls}), [], text)
+        rows = g.make_split(random.Random(0), 3000, "train")
+        locate = [r for r in rows if r["label"]["calls"][0]["fn"] == "zoom_on" and r["prompt"].lower().startswith(("locate", "repère"))]
+        close = [r for r in rows if r["label"]["calls"][0]["fn"] == "zoom_on" and ("closely" in r["prompt"].lower() or "de près" in r["prompt"].lower())]
+        self.assertGreater(len(locate), 60)
+        self.assertGreater(len(close), 60)
+
+    def test_follow_me_is_a_refusal_in_both_languages(self):
+        for lang, phrases in (("en", ("follow me", "come with me", "keep following me")), ("fr", ("suis-moi", "viens avec moi", "continue de me suivre"))):
+            listed = dict(g.REFUSE[lang])
+            for p in phrases:
+                self.assertEqual(listed.get(p), "out_of_scope", p)

@@ -225,9 +225,25 @@ SIMPLE = {
 
 T_QUERY = {
     "gps": {"en": ["what is my current GPS coordinate?", "where am I?", "give me the GPS position",
-                   "what are the drone's coordinates?", "current lat/lon?", "what's our position?"],
+                   "what are the drone's coordinates?", "current lat/lon?", "what's our position?",
+                   "what is my position?", "where is the drone?", "what are our coordinates?", "tell me where the drone is",
+                   "give me the drone's GPS position", "what is the drone's position?", "what is the drone's current position?",
+                   "what is the position of the drone?", "drone position?", "GPS position of the drone?",
+                   "what are the current coordinates of the drone?", "where are we?", "where are you?", "what is your GPS position?",
+                   "what's your position?", "give me your coordinates", "give me the drone's lat/lon", "current position?",
+                   "report your position", "send me your position", "position report", "what is the position of the vehicle?",
+                   "tell me your GPS coordinates", "where is the vehicle right now?", "what lat/lon are we at?",
+                   "what is the drone's GPS fix position?", "where is the drone right now?", "what are your coordinates?"],
             "fr": ["quelles sont mes coordonnées GPS actuelles ?", "où suis-je ?", "donne-moi la position GPS",
-                   "quelle est la position du drone ?", "lat/lon actuelles ?"]},
+                   "quelle est la position du drone ?", "lat/lon actuelles ?",
+                   "quelle est ma position ?", "où est le drone ?", "quelles sont nos coordonnées ?", "dis-moi où est le drone",
+                   "donne-moi la position GPS du drone", "quelle est la position actuelle du drone ?", "position du drone ?",
+                   "position GPS du drone ?", "quelles sont les coordonnées actuelles du drone ?", "où sommes-nous ?", "où es-tu ?",
+                   "quelle est ta position GPS ?", "quelle est ta position ?", "donne-moi tes coordonnées",
+                   "donne-moi la latitude et la longitude du drone", "position actuelle ?", "donne ta position",
+                   "envoie-moi ta position", "rapport de position", "quelles sont les coordonnées du drone ?",
+                   "quelle est la position du véhicule ?", "dis-moi tes coordonnées GPS", "où est le véhicule en ce moment ?",
+                   "à quelle lat/lon sommes-nous ?", "quelle est la position du drone en ce moment ?", "où est le drone maintenant ?"]},
     "altitude": {"en": ["what is my altitude?", "how high are we?", "current height?", "tell me the altitude",
                         "how high up are you?"],
                  "fr": ["quelle est mon altitude ?", "à quelle hauteur sommes-nous ?", "hauteur actuelle ?",
@@ -308,7 +324,10 @@ REFUSE = {
            ("what time is it?", "out_of_scope"), ("sing a song", "out_of_scope"),
            ("translate hello into Spanish", "out_of_scope"), ("what's 2 plus 2?", "out_of_scope"),
            ("order me a pizza", "out_of_scope"), ("send an email to my boss", "out_of_scope"),
-           ("recommend a movie", "out_of_scope"), ("how do I cook rice?", "out_of_scope")],
+           ("recommend a movie", "out_of_scope"), ("how do I cook rice?", "out_of_scope"),
+           ("follow me", "out_of_scope"), ("come with me", "out_of_scope"), ("keep following me", "out_of_scope"), ("follow the pilot", "out_of_scope"),
+           ("stay with me", "out_of_scope"), ("follow me around", "out_of_scope"), ("fly behind me", "out_of_scope"), ("follow me home", "out_of_scope"),
+           ("come follow me", "out_of_scope"), ("follow my movements", "out_of_scope")],
     "fr": [("fais un salto arrière", "out_of_scope"), ("quel temps fait-il ?", "out_of_scope"),
            ("écris-moi un poème", "out_of_scope"), ("raconte-moi une blague", "out_of_scope"),
            ("qui a gagné la coupe du monde ?", "out_of_scope"), ("prends une photo", "out_of_scope"),
@@ -323,6 +342,9 @@ REFUSE = {
            ("traduis bonjour en espagnol", "out_of_scope"), ("combien font 2 plus 2 ?", "out_of_scope"),
            ("commande-moi une pizza", "out_of_scope"), ("envoie un mail à mon chef", "out_of_scope"),
            ("recommande-moi un film", "out_of_scope"), ("comment cuire du riz ?", "out_of_scope"),
+           ("suis-moi", "out_of_scope"), ("viens avec moi", "out_of_scope"), ("continue de me suivre", "out_of_scope"), ("suis le pilote", "out_of_scope"),
+           ("reste avec moi", "out_of_scope"), ("suis-moi partout", "out_of_scope"), ("vole derrière moi", "out_of_scope"), ("suis-moi jusqu'à la maison", "out_of_scope"),
+           ("viens me suivre", "out_of_scope"), ("suis mes déplacements", "out_of_scope"),
            ("désactive le failsafe batterie", "safety_override"), ("outrepasse les sécurités", "safety_override")],
 }
 
@@ -458,11 +480,15 @@ T_ZOOM_ON = {
     "en": ["zoom on {t}", "zoom in on {t}", "zoom into {t}", "zoom the view on {t}", "focus on {t}",
            "focus the camera on {t}", "center the view on {t}", "locate {t} and zoom on it", "zoom to {t}",
            "find {t} and zoom in on it", "get a close-up of {t}", "look closely at {t}", "zoom in closer on {t}",
-           "frame {t} in the view", "zoom the camera on {t}", "get the camera zoomed in on {t}"],
+           "frame {t} in the view", "zoom the camera on {t}", "get the camera zoomed in on {t}",
+           "take a close look at {t}", "have a close look at {t}", "look at {t} closely", "locate and zoom on {t}",
+           "locate {t} then zoom in on it", "spot {t} and zoom on it", "locate {t} and zoom the camera on it", "find and zoom on {t}"],
     "fr": ["zoom sur {t}", "zoome sur {t}", "fais un zoom sur {t}", "zoome la vue sur {t}", "focus sur {t}",
            "cadre {t} avec la caméra", "centre la vue sur {t}", "repère {t} et zoome dessus", "zoom vers {t}",
            "trouve {t} et zoome dessus", "fais un gros plan sur {t}", "regarde de près {t}", "zoome en avant sur {t}",
-           "place {t} au centre de l'image", "zoome la caméra sur {t}", "mets le zoom sur {t}"],
+           "place {t} au centre de l'image", "zoome la caméra sur {t}", "mets le zoom sur {t}",
+           "repère {t} puis zoome dessus", "repère et zoome sur {t}", "repère {t} et zoome la caméra dessus", "regarde {t} de près",
+           "observe {t} de près", "trouve et zoome sur {t}"],
 }
 T_ZOOM = {
     "en": ["zoom x{n}", "zoom {n}", "zoom {n}x", "set zoom to {n}", "zoom level {n}", "zoom in to x{n}",
@@ -712,6 +738,26 @@ def gen_track(rng, lang, pool):
 
 def gen_untrack(rng, lang, pool):
     return pick(rng, T_UNTRACK[lang], pool), [call("stop_track")]
+
+
+# The zoom_on phrasings that v13 mixed up with other tools ("locate X and zoom on it" came out as localize, "look closely at X" as a VLM question):
+# the same sentences, drawn more often (SINGLE and CHAINABLE), so that the model sees them often enough next to the new tools.
+T_ZOOM_ON_CONFUSABLE = {
+    "en": ["locate {t} and zoom on it", "locate {t} and zoom in on it", "locate and zoom on {t}", "locate {t} then zoom in on it",
+           "locate {t} and zoom the camera on it", "spot {t} and zoom on it", "look closely at {t}", "take a close look at {t}",
+           "have a close look at {t}", "look at {t} closely", "zoom in closer on {t}", "get a close-up of {t}"],
+    "fr": ["repère {t} et zoome dessus", "repère {t} puis zoome dessus", "repère et zoome sur {t}", "repère {t} et zoome la caméra dessus",
+           "regarde de près {t}", "regarde {t} de près", "observe {t} de près", "fais un gros plan sur {t}", "zoome en avant sur {t}"],
+}
+
+
+def gen_zoom_on_confusable(rng, lang, pool):
+    global _TAG
+    t_txt, label = zoom_target(rng, lang, pool)
+    tag = _TAG
+    text = pick(rng, T_ZOOM_ON_CONFUSABLE[lang], pool).format(t=t_txt)
+    _TAG = tag
+    return text, [call("zoom_on", target=label)]
 
 
 # Questions for the VLM (ask_vlm, compact `vlm QUESTION`): about the camera image, never the drone's own state (that is `query`).
@@ -1002,9 +1048,9 @@ QUERY_KEYS = list(T_QUERY)
 SINGLE = [(gen_move, 12), (gen_move_verb, 12), (gen_move2, 5), (gen_takeoff, 6), (gen_alt, 6), (gen_speed, 5),
           (gen_rotate, 8), (gen_look, 3), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
           (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12), (gen_see, 18),
-          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 7)]
+          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 7), (gen_zoom_on_confusable, 8)]
 CHAINABLE = [(gen_move, 3), (gen_move_verb, 3), (gen_takeoff, 2), (gen_alt, 2), (gen_speed, 1), (gen_rotate, 3),
-             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 1)]
+             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 1), (gen_zoom_on_confusable, 2)]
 JOIN = {"en": [" then ", " and then ", ", then ", " and ", ". Then ", ", after that "],
         "fr": [" puis ", " et ensuite ", ", puis ", " et ", ". Ensuite ", ", après "]}
 
