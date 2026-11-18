@@ -1,0 +1,24 @@
+{
+  "pattern": "chessboard",
+  "cols_inner_corners": 9,
+  "rows_inner_corners": 6,
+  "squares": [
+    10,
+    7
+  ],
+  "square_px": 120,
+  "image_px": [
+    1920,
+    1080
+  ],
+  "board_px": [
+    1200,
+    840
+  ],
+  "screen_mm_edid": [
+    520,
+    290
+  ],
+  "square_mm_nominal": 32.5,
+  "square_mm_measured": null
+}

@@ -4,6 +4,7 @@ textual            # the terminal UI (without it ducale falls back to the plain 
 pymavlink          # the MAVLink link to PX4
 pillow             # tests of the vision API and the VLM server code
 numpy
+opencv-python     # camera calibration tools (tools/calibration); nothing else needs it
 # not msgpack: tests/test_vision_api.py swaps in a JSON stand-in only when msgpack is absent and breaks if it is installed
 
 # The Qwen command model on this laptop's GPU (the default `--llm local`). transformers 5 is what trained it; the Jetson's
