@@ -84,7 +84,7 @@ class Connect(unittest.TestCase):
         cam = Camera(f"http://127.0.0.1:{srv.server_port}")
         out = Executor(DryRunLink(echo=False), cam).run({"fn": "ask_vlm", "args": {"question": "what is the man doing"}})
         self.assertTrue(out.startswith("A man is waving."), out)
-        self.assertEqual(VlmStub.seen[-1], ("/vlm/query", {"question": "what is the man doing"}))
+        self.assertEqual(VlmStub.seen[-1], ("/vlm/query", {"question": "what is the man doing", "source": "view"}))
 
     def test_describe(self):
         self.assertEqual(describe_connections(DryRunLink(), DryRunCamera(), True), "dry-run")

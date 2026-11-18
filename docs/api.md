@@ -53,7 +53,7 @@ MAVLink goes to PX4 (UDP 14540 for the simulator, `tcp:127.0.0.1:5760` on the Je
 | suis la voiture | `track the car` | the three zoom steps (on the **largest** match), then a fourth that starts an OpenCV tracker on `GET /snapshot` pictures and steers the crop with `POST /view {cx, cy, zoom, duration}` about 6 times a second until `untrack`, another view command, or the object is lost (docs/ducale.md). Moves the camera crop, not the drone |
 | stop tracking | `untrack` | stops it; says so when nothing was tracked |
 | zoom on USB | `zoomon the USB` | same; any casing is fine |
-| describe the scene | `vlm describe the scene` | `POST /vlm/query {"question": "describe the scene"}` (Moondream2); the answer, one short sentence, is the step's result |
+| describe the scene | `vlm describe the scene` | `POST /vlm/query {"question": "describe the scene", "source": "view"}` (Moondream2; `view` = what the video stream shows now, the crop); the answer, one short sentence, is the step's result |
 | what is the man doing? | `vlm what is the man doing` | same |
 | how many cars are there? | `vlm how many cars are there` | same |
 | is it day or night? | `vlm is it day or night` | same; any question about the image works |

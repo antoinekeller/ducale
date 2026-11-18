@@ -170,7 +170,7 @@ class DroneChat(unittest.TestCase):
         for q in ("describe the scene", "what is the man doing?", "how many red cars are there", "what does the sign say: STOP"):
             assert check_plan([c("ask_vlm", question=q)], link.state(), Limits()) == [], q       # camera only: no vehicle, no GPS
         out = ex.run(c("ask_vlm", question="what is the man doing"))
-        assert "dry run" in out and cam.last_curl == "curl -X POST http://127.0.0.1:8080/vlm/query -d '{\"question\":\"what is the man doing\"}'"
+        assert "dry run" in out and cam.last_curl == "curl -X POST http://127.0.0.1:8080/vlm/query -d '{\"question\":\"what is the man doing\",\"source\":\"view\"}'"
         for q in ("", "x" * 301, "a; takeoff", "line\nbreak", "?what"):
             assert check_plan([c("ask_vlm", question=q)], link.state(), Limits()), q
         try:

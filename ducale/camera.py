@@ -79,9 +79,11 @@ class Camera:
         self._settle()
         return round(self.view().get("zoom", level), 2)
 
-    def query(self, question):
-        """Ask the VLM (Moondream2) a question about the live image: {"answer": "...", ...}. One short sentence."""
-        body = {"question": question}
+    def query(self, question, source="view"):
+        """Ask the VLM (Moondream2) a question about the image: {"answer": "...", ...}. One short sentence. By default the picture is what the
+        video stream shows right now (the crop that is streamed, cut from the 4K frame and scaled to 1280x720, so a zoomed view gives the VLM
+        more detail); source="full" is the whole field of view."""
+        body = {"question": question, "source": source}
         self.last_curl = self.curl("/vlm/query", body)
         return self._request("/vlm/query", body, timeout=90)         # encode the frame (~2 s) then answer
 
@@ -149,8 +151,8 @@ class DryRunCamera(Camera):
         self.zoom = float(level)
         return self.zoom
 
-    def query(self, question):
-        self.last_curl = self.curl("/vlm/query", {"question": question})
+    def query(self, question, source="view"):
+        self.last_curl = self.curl("/vlm/query", {"question": question, "source": source})
         return {"question": question, "answer": None, "dry_run": True}
 
     def encode(self, source="full"):

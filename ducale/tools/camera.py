@@ -214,6 +214,6 @@ register(Tool("ask_vlm", "camera", "ask the VLM a question about what the camera
               _vlm_compact(), lambda a: f"vlm query: {a['question']}",
               run=_ask_vlm_run, check=_ask_vlm_check,
               notes="QUESTION is **English** (the VLM is English only; French prompts are translated by the model); the answer is one "
-                    "short sentence about the live image. Not for the drone's own state: that is `q`",
+                    "short sentence about what the video stream shows right now (the current crop). Not for the drone's own state: that is `q`",
               examples=(("describe the scene", "vlm describe the scene"), ("what is the man doing?", "vlm what is the man doing"),
                         ("combien y a-t-il de chaises ?", "vlm how many chairs are there"))))
