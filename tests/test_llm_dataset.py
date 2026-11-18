@@ -271,3 +271,17 @@ class V14(unittest.TestCase):
             listed = dict(g.REFUSE[lang])
             for p in phrases:
                 self.assertEqual(listed.get(p), "out_of_scope", p)
+
+
+class FollowIsTracking(unittest.TestCase):
+    def test_no_clarification_row_asks_which_target_to_follow_because_following_an_object_is_track_now(self):
+        for lang in ("en", "fr"):
+            for text, reason in g.CLARIFY[lang]:
+                low = text.lower()
+                self.assertFalse(low.startswith(("follow ", "suis ", "poursuis ")) and "me" not in low.split()[1:2], (text, reason))
+        rng = random.Random(61)
+        for lang in ("en", "fr"):
+            for pool in ("train", "test"):
+                for _ in range(300):
+                    text, calls = g.gen_clarify(rng, lang, pool)
+                    self.assertNotRegex(text.lower(), r"^(follow|suis|poursuis) (that|this|cette|ce) ", text)
