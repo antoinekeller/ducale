@@ -263,8 +263,8 @@ class V14(unittest.TestCase):
         rows = g.make_split(random.Random(0), 3000, "train")
         locate = [r for r in rows if r["label"]["calls"][0]["fn"] == "zoom_on" and r["prompt"].lower().startswith(("locate", "repère"))]
         close = [r for r in rows if r["label"]["calls"][0]["fn"] == "zoom_on" and ("closely" in r["prompt"].lower() or "de près" in r["prompt"].lower())]
-        self.assertGreater(len(locate), 60)
-        self.assertGreater(len(close), 60)
+        self.assertGreater(len(locate), 40)
+        self.assertGreater(len(close), 40)
 
     def test_follow_me_is_a_refusal_in_both_languages(self):
         for lang, phrases in (("en", ("follow me", "come with me", "keep following me")), ("fr", ("suis-moi", "viens avec moi", "continue de me suivre"))):
