@@ -58,13 +58,15 @@ def _cam(fn, *args):
         raise ExecError(str(e)) from None
 
 
-def _zoom_stages(a, tracking=False):
+def _zoom_stages(a, mode="zoom"):
     """The stages of zoom_on (encode what the stream shows, detect the target, zoom on it): the camera API's POST /zoom_on does the same in one call (and
     refines the position with a second pass, which ducale does not); here every part is a request and a step (the geometry is in
-    ducale/zoom.py). With tracking=True it is the plan of `track`: the same three steps (on the largest match, not on every match), then
+    ducale/zoom.py). mode "track" is the plan of `track`: the same three steps (on the largest match, not on every match), then
     a fourth that starts following the object (ducale/tracking.py); a recorder takes pictures from before the encode request so that the
-    tracker can catch up with the object, which moved while the VLM was working."""
+    tracker can catch up with the object, which moved while the VLM was working. mode "localize" is the plan of `localize`: the same search,
+    but instead of zooming a last step computes where each match is on the ground (ducale/geolocate.py): the camera does not move."""
     target = a["target"]
+    tracking = mode == "track"
 
     def shown(ex, res, text):
         """The step's result line, then the request that was made (a dry run says it did not send it)."""
@@ -74,6 +76,8 @@ def _zoom_stages(a, tracking=False):
         """Encode a picture of the camera (the current view, or the whole field of view) and remember when, for the tracker's catch-up."""
         cam = ex.require_camera()
         st["t_encode"] = time.time()
+        if mode == "localize":
+            st["pose"] = ex.link.state()                          # where the drone is and how it is turned when the picture is taken
         res = _cam(cam.encode, source)
         st["image_id"] = res["image_id"]
         t = (res.get("timings_s") or {}).get("encode")
@@ -81,7 +85,8 @@ def _zoom_stages(a, tracking=False):
 
     def grab(ex, st):
         cam = ex.require_camera()
-        ex.stop_tracking("another camera command")                # the view is about to move: anything following must let go
+        if mode != "localize":                                    # (localize does not move the view: a tracking in progress goes on)
+            ex.stop_tracking("another camera command")            # the view is about to move: anything following must let go
         if tracking and not cam.is_dry_run:
             from ..tracking import Recorder, cv
             cv()                                                  # fail now, with a clear message, not after the VLM's seconds
@@ -103,6 +108,10 @@ def _zoom_stages(a, tracking=False):
         if not boxes:
             ex.stop_tracking("nothing found")                     # the recorder of a track plan is of no use any more
             raise ExecError(f"no '{st['noun']}' found, in the current view or in the whole field of view: the view was not moved")
+        st["boxes"] = boxes
+        if mode == "localize":                                    # every match gets a position
+            st["box"], st["final"], note = None, None, ""
+            return shown(ex, res, f"found {len(boxes)} '{st['noun']}'")
         if tracking:                                              # one object to follow: the biggest match
             st["box"] = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
             note = f", following the largest" if len(boxes) > 1 else ""
@@ -132,8 +141,30 @@ def _zoom_stages(a, tracking=False):
         ex.tracking, ex.recorder = follower, None
         return f"following '{st['noun']}' with {name} (caught up on {caught} pictures); the camera crop now moves with it"
 
-    stages = [("grab and encode the current view", grab), (f"detect '{target}' in it", detect),
-              (f"zoom the camera on '{target}'", zoom)]
+    def where(ex, st):
+        from .. import geolocate
+        pose, model = st["pose"], geolocate.load_model()
+        rows, problems = [], []
+        for box in sorted(st["boxes"], key=lambda b: -(b[2] - b[0]) * (b[3] - b[1]))[:5]:      # the five biggest: the nearest, mostly
+            try:                                                  # the pixel where it touches the ground: the middle of the box's bottom edge
+                rows.append(geolocate.locate(((box[0] + box[2]) / 2, box[3]), pose, model))
+            except ValueError as e:
+                problems.append(str(e))
+        if not rows:
+            raise ExecError(problems[0])
+        rows.sort(key=lambda r: r["distance_m"])
+        noun = st["noun"]
+        head = geolocate.describe(rows[0], f"'{noun}'" if len(rows) == 1 else f"nearest '{noun}'")
+        extra = [f"{i}: {geolocate.describe(r)}" for i, r in enumerate(rows[1:], 2)]
+        if problems:
+            extra.append(f"({len(problems)} more not placed: {problems[0]})")
+        return "\n      ".join([head] + extra + [f"(flat ground at the height of home, drone {pose.rel_alt:.1f} m up, camera tilted down {model['mount']['pitch_down_deg']:g}°)"])
+
+    stages = [("grab and encode the current view", grab), (f"detect '{target}' in it", detect)]
+    if mode == "localize":
+        stages.append((f"compute where '{target}' is on the ground", where))
+    else:
+        stages.append((f"zoom the camera on '{target}'", zoom))
     if tracking:
         stages.append((f"start tracking '{target}'", follow))
     return stages
@@ -144,15 +175,29 @@ def _zoom_on_stages(a):
 
 
 def _track_stages(a):
-    return _zoom_stages(a, tracking=True)
+    return _zoom_stages(a, "track")
+
+
+def _localize_stages(a):
+    return _zoom_stages(a, "localize")
+
+
+def _run_stages(ex, stages):
+    """A tool with stages outside a plan (a call made by hand): the stages one after the other, including the ones a stage adds (the search in the whole view)."""
+    state, queue, out = {}, list(stages), None
+    while queue:
+        _, run = queue.pop(0)
+        out = run(ex, state)
+        queue[0:0] = state.pop("insert", None) or []
+    return out
 
 
 def _track_run(ex, target):
-    """track outside a plan (a call made by hand): the same stages, one after the other."""
-    state, out = {}, []
-    for _, run in _track_stages({"target": target}):
-        out.append(run(ex, state))
-    return out[-1]
+    return _run_stages(ex, _track_stages({"target": target}))
+
+
+def _localize_run(ex, target):
+    return _run_stages(ex, _localize_stages({"target": target}))
 
 
 def _stop_track_run(ex):
@@ -212,6 +257,17 @@ register(Tool("track", "camera", "find TARGET with the VLM, zoom on it, and keep
                     "camera crop only, never the drone",
               examples=(("track the person", "track the person"), ("suis la voiture", "track the car"),
                         ("follow the bike", "track the bike"))))
+register(Tool("localize", "camera", "find TARGET with the VLM and compute its GPS position (flat ground, camera tilted 20 degrees down)",
+              (Arg("target", str),), text("localize", "localize", "target", "localize TARGET"),
+              lambda a: f"locate '{a['target']}' on the ground", run=_localize_run, check=_zoom_on_check, stages=_localize_stages,
+              needs_airborne=True, needs_telemetry=True,
+              notes="TARGET is an **English** noun phrase, always `the ...`. The position comes from the pixel where the object touches the ground (the "
+                    "middle of the bottom edge of its box), the camera's intrinsics and mount (`ducale/camera_model.json`), the drone's GNSS position, "
+                    "height above home and attitude, assuming a flat ground at home's height. The camera does not move. Several matches: the nearest "
+                    "and up to four more, each with its distance, bearing and an uncertainty (about a metre or two close to the drone, more toward "
+                    "the horizon)",
+              examples=(("localize the person", "localize the person"), ("what is the person GPS", "localize the person"),
+                        ("donne la position GPS de la voiture", "localize the car"))))
 register(Tool("stop_track", "camera", "stop following the tracked object", (),
               noargs("untrack"), lambda a: "stop tracking", run=_stop_track_run,
               notes="Does nothing if nothing is being tracked. The camera stays where it is",

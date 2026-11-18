@@ -94,6 +94,16 @@ Calibration
   `calibrate.py` again and compare (expect about 0.3 px). Also: use the intrinsics for something (undistort the stream, pixel to
   bearing for "go to what you see" and the orbit around a detected person), and a check that the focus does not drift between flights.
 
+Localization
+- **Localize an object on the map: first version done (`localize X`; docs/ducale.md), needs deploying, a v13 retrain to be typed in natural language, and a check
+  against the real drone.** The geometry is tested (hand-computed cases for the signs, a round trip through OpenCV's own fisheye projection, the whole tool with a
+  fake camera). Not checked on hardware: put an object at a measured place (tape measure and the drone's own GPS reading), fly at 5 and 10 m, and compare; expect a
+  metre or two near the drone. Things that will limit it: the camera tilt is 20° as said by hand, not calibrated (a 2° error is 0.4 m per 10 m of distance at that
+  height... more near the horizon); the flat-ground assumption; the GNSS error (1.5 m is assumed); the delay between the picture and the attitude. Ideas:
+  calibrate the mount (roll, pitch, yaw offsets) by placing the drone over a marker at a known place; use the optical axis as the check; "fly to the person" built
+  on the position (goto_gps a few metres short of it, a different tool and a safety question); a rangefinder or the terrain height instead of "flat at home's height";
+  localize while tracking (use the tracker's box instead of asking the VLM again).
+
 Perception
 - **Tracking: first version done (`track X`, `untrack`; docs/ducale.md); v11 understands it (92.8 % on its test rows); needs deploying and a try on the real
   Jetson.** The data is in the generator (`gen_track`: EN and FR, "track the person", "suis la voiture", "start the tracking on the bike",

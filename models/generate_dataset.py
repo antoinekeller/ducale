@@ -530,7 +530,7 @@ def _vowel(w):
 
 
 def _vowel_fr(w):  # elision: l'arbre, l'hôpital (mute h), but le hangar (aspirated h)
-    return _vowel(w) or w.startswith(("hôpital", "homme"))
+    return _vowel(w) or w.startswith(("hôpital", "homme", "hélicoptère", "hôtel", "horloge", "herbe", "heure", "histoire", "hirondelle", "huile"))
 
 
 def zoom_target(rng, lang, pool, plural=None, colorless=False):
@@ -584,6 +584,39 @@ def gen_zoom_on(rng, lang, pool):
     text = pick(rng, T_ZOOM_ON[lang], pool).format(t=t_txt)
     _TAG = tag
     return text, [call("zoom_on", target=label)]
+
+
+# Localize (localize, compact `localize the person`): the GPS position of something the camera sees, computed from the picture (flat ground). Always
+# about an object ("the person", "the car"): the drone's own position is `q gps` ("where am I?"). French "de" + article is contracted (fr_de).
+T_LOCALIZE = {
+    "en": ["localize {t}", "localise {t}", "locate {t}", "geolocate {t}", "guess the position of {t}", "guess {t} position", "estimate the position of {t}",
+           "estimate where {t} is on the ground", "what is the GPS position of {t}", "what are the GPS coordinates of {t}", "what is {t} GPS",
+           "give me the GPS of {t}", "give me the coordinates of {t}", "get the lat/lon of {t}", "find {t} and give me its GPS position",
+           "find {t} and tell me its coordinates", "compute the position of {t}", "where is {t} on the map", "work out where {t} is",
+           "what is the GPS location of {t}"],
+    "fr": ["localise {t}", "géolocalise {t}", "devine la position {dt}", "estime la position {dt}", "quelle est la position GPS {dt} ?",
+           "quelles sont les coordonnées GPS {dt} ?", "donne-moi le GPS {dt}", "donne la position {dt}", "trouve {t} et donne-moi sa position GPS",
+           "calcule la position {dt}", "où est {t} sur la carte ?", "où se trouve {t} ?", "estime où est {t} sur le sol",
+           "quelles sont les coordonnées {dt} ?", "trouve {t} et dis-moi ses coordonnées", "quelle est la localisation GPS {dt} ?",
+           "c'est quoi le GPS {dt} ?", "donne-moi la latitude et la longitude {dt}"],
+}
+
+
+def fr_de(t):
+    """'de' + the noun phrase, contracted: le chien -> du chien, les chiens -> des chiens, l'arbre -> de l'arbre, un chien -> d'un chien."""
+    for art, out in (("le ", "du "), ("les ", "des "), ("un ", "d'un "), ("une ", "d'une ")):
+        if t.startswith(art):
+            return out + t[len(art):]
+    return "de " + t                                  # la voiture, l'arbre, des chiens ("des" stays: de + des -> des)
+
+
+def gen_localize(rng, lang, pool):
+    global _TAG
+    t_txt, label = track_target(rng, lang, pool)
+    tag = _TAG
+    text = pick(rng, T_LOCALIZE[lang], pool).format(t=t_txt, dt=fr_de(t_txt))
+    _TAG = tag
+    return text, [call("localize", target=label)]
 
 
 # The abbreviations for return to launch. "rtl" and "rth" typed alone were read as `rotate 180` by v10 (the bare words were seen too rarely:
@@ -962,9 +995,9 @@ QUERY_KEYS = list(T_QUERY)
 SINGLE = [(gen_move, 12), (gen_move_verb, 12), (gen_move2, 5), (gen_takeoff, 6), (gen_alt, 6), (gen_speed, 5),
           (gen_rotate, 8), (gen_look, 3), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
           (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12), (gen_see, 18),
-          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6)]
+          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 10)]
 CHAINABLE = [(gen_move, 3), (gen_move_verb, 3), (gen_takeoff, 2), (gen_alt, 2), (gen_speed, 1), (gen_rotate, 3),
-             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2)]
+             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 2)]
 JOIN = {"en": [" then ", " and then ", ", then ", " and ", ". Then ", ", after that "],
         "fr": [" puis ", " et ensuite ", ", puis ", " et ", ". Ensuite ", ", après "]}
 
@@ -1038,7 +1071,7 @@ def make_split(rng, n, pool, seen=None):
         global _TAG
         _TAG = None
         text, calls = gen(rng, lang, pool)
-        tag = _TAG if any(c["fn"] in ("zoom_on", "track") for c in calls) else None
+        tag = _TAG if any(c["fn"] in ("zoom_on", "track", "localize") for c in calls) else None
         text = noisy(rng, text, lang, pool)
         if text in texts or (seen and text in seen):
             continue

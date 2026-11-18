@@ -23,7 +23,7 @@ def example_calls(tool):
 class Registry(unittest.TestCase):
     def test_the_expected_tools_are_registered(self):
         self.assertEqual(list(TOOLS), ["arm", "disarm", "takeoff", "land", "rtl", "hover", "move_relative", "goto_gps",
-                                       "set_altitude", "rotate", "set_speed", "zoom", "zoom_on", "track", "stop_track", "ask_vlm", "query", "clarify",
+                                       "set_altitude", "rotate", "set_speed", "zoom", "zoom_on", "track", "localize", "stop_track", "ask_vlm", "query", "clarify",
                                        "refuse"])
 
     def test_every_tool_is_defined_completely(self):
@@ -94,7 +94,10 @@ class Registry(unittest.TestCase):
 
     def test_categories_decide_what_a_call_needs(self):
         for name in names("camera"):
-            self.assertFalse(TOOLS[name].needs_vehicle or TOOLS[name].needs_gps, name)
+            if TOOLS[name].needs_telemetry:                      # localize: a camera tool that reads the drone's position and attitude
+                self.assertTrue(TOOLS[name].needs_vehicle and TOOLS[name].needs_gps and TOOLS[name].needs_camera, name)
+            else:
+                self.assertFalse(TOOLS[name].needs_vehicle or TOOLS[name].needs_gps, name)
         for name in names("flight"):
             self.assertTrue(TOOLS[name].needs_vehicle and TOOLS[name].needs_gps, name)
         self.assertTrue(TOOLS["query"].needs_vehicle and not TOOLS["query"].needs_gps)

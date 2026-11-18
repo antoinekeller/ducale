@@ -48,13 +48,14 @@ class Tool:
     needs_airborne: bool = False          # the gate refuses it unless the vehicle is flying
     examples: tuple = ()                  # (sentence, compact text) pairs: docs and consistency tests
     notes: str = ""
+    needs_telemetry: bool = False         # a camera tool that also reads the vehicle's state (position, attitude): needs the drone connected
     stages: Optional[Callable] = None     # args -> [(plan line, run)]: the call as several steps of the plan; run(executor, state)
                                           # -> result text, `state` is a dict shared by the stages of one call. `run` still works alone
 
     @property
     def needs_vehicle(self):
-        """Flight and telemetry calls need the autopilot; camera calls do not."""
-        return self.category in ("flight", "telemetry")
+        """Flight and telemetry calls need the autopilot; camera calls do not (unless they read the vehicle's state)."""
+        return self.category in ("flight", "telemetry") or self.needs_telemetry
 
     @property
     def needs_confirmation(self):
@@ -68,8 +69,8 @@ class Tool:
 
     @property
     def needs_gps(self):
-        """The gate wants a 3D GPS fix before it lets a flight call through."""
-        return self.category == "flight"
+        """The gate wants a 3D GPS fix before it lets a flight call through (or a call that turns a picture into a position)."""
+        return self.category == "flight" or self.needs_telemetry
 
 
 TOOLS = {}

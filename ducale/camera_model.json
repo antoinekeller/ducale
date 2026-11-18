@@ -1,0 +1,40 @@
+{
+  "comment": "The camera as ducale models it (ducale/geolocate.py). intrinsics: the result of tools/calibration/calibrate.py at the full sensor resolution (the same numbers as tools/calibration/intrinsics_3840x2160.json, a test keeps them equal). mount: how the camera is fixed on the drone, as measured by hand, not calibrated.",
+  "intrinsics": {
+    "image_size": [
+      3840,
+      2160
+    ],
+    "model": "fisheye (cv2.fisheye: k1..k4)",
+    "camera_matrix": [
+      [
+        1431.394840034953,
+        0.0,
+        1844.6500119784978
+      ],
+      [
+        0.0,
+        1432.2276098634165,
+        1031.0879543459966
+      ],
+      [
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "dist_coeffs": [
+      0.34470883792553386,
+      0.0433267459016795,
+      0.0,
+      0.0
+    ],
+    "reprojection_rms_px": 0.5758960113225658
+  },
+  "mount": {
+    "pitch_down_deg": 20.0,
+    "yaw_deg": 0.0,
+    "roll_deg": 0.0,
+    "comment": "pitch_down_deg: the optical axis points this far BELOW the drone's nose (20 = tilted 20 degrees downwards, as said by the user); yaw_deg: positive = to the right of the nose; roll_deg: the camera turned about its own optical axis, positive = clockwise seen from behind it. The virtual gimbal of the video service is a software crop: it does not move the camera, so it does not change these."
+  }
+}

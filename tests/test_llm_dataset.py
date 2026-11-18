@@ -183,3 +183,35 @@ class ReturnToLaunch(unittest.TestCase):
         hits = [r for r in rows if r["label"]["calls"] == [{"fn": "rtl", "args": {}}] and ("rtl" in r["prompt"].lower() or "rth" in r["prompt"].lower())]
         self.assertGreater(len(hits), 20)
         self.assertFalse({r["prompt"] for r in rows} & frozen)
+
+
+class Localize(unittest.TestCase):
+    def test_localize_rows_are_valid_in_both_languages_and_pools(self):
+        rng = random.Random(31)
+        for lang in ("en", "fr"):
+            for pool in ("train", "test"):
+                for _ in range(100):
+                    text, calls = g.gen_localize(rng, lang, pool)
+                    self.assertEqual([c["fn"] for c in calls], ["localize"], text)
+                    self.assertRegex(calls[0]["args"]["target"], r"^the \S")
+                    self.assertEqual(validate_calls({"calls": calls}), [], text)
+                    self.assertNotIn("{", text)
+
+    def test_french_de_is_contracted_and_the_drones_own_position_is_never_a_localize_prompt(self):
+        self.assertEqual(g.fr_de("le chien"), "du chien")
+        self.assertEqual(g.fr_de("les chiens"), "des chiens")
+        self.assertEqual(g.fr_de("la voiture"), "de la voiture")
+        self.assertEqual(g.fr_de("l'arbre"), "de l'arbre")
+        self.assertEqual(g.fr_de("un chat"), "d'un chat")
+        rng = random.Random(32)
+        texts = [g.gen_localize(rng, "fr", "train")[0] for _ in range(400)]
+        self.assertFalse([t for t in texts if " de le " in t or " de les " in t or " de un " in t])
+        for lang in ("en", "fr"):                                         # every localize template names the object
+            for tpl in g.T_LOCALIZE[lang]:
+                self.assertTrue("{t}" in tpl or "{dt}" in tpl, tpl)
+
+    def test_localize_rows_appear_alone_and_in_chains(self):
+        rows = g.make_split(random.Random(0), 1500, "train")
+        calls = [[c["fn"] for c in r["label"]["calls"]] for r in rows]
+        self.assertGreater(sum(c == ["localize"] for c in calls), 30)
+        self.assertGreater(sum("localize" in c and len(c) > 1 for c in calls), 2)

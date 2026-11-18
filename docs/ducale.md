@@ -170,6 +170,7 @@ GPS coordinate is about 1 m.
 | `zoom N` | `zoom` | camera zoom level; 1 = the whole sensor; "zoom out" is `zoom 1`; the range is the camera API's, x1 to x6 |
 | `zoomon TARGET` | `zoom_on` | find TARGET with the VLM and zoom on it; TARGET is an **English** noun phrase, always `the ...`; French prompts are translated by the model. Nothing found: the camera view is not moved |
 | `track TARGET` | `track` | find TARGET with the VLM, zoom on it, and keep the camera crop on it as it moves; TARGET is an **English** noun phrase, always `the ...` (French prompts are translated by the model). Follows the largest match with an OpenCV tracker until `untrack`, another camera command, or the object is lost. It moves the camera crop only, never the drone |
+| `localize TARGET` | `localize` | find TARGET with the VLM and compute its GPS position (flat ground, camera tilted 20 degrees down); TARGET is an **English** noun phrase, always `the ...`. The position comes from the pixel where the object touches the ground (the middle of the bottom edge of its box), the camera's intrinsics and mount (`ducale/camera_model.json`), the drone's GNSS position, height above home and attitude, assuming a flat ground at home's height. The camera does not move. Several matches: the nearest and up to four more, each with its distance, bearing and an uncertainty (about a metre or two close to the drone, more toward the horizon) |
 | `untrack` | `stop_track` | stop following the tracked object; Does nothing if nothing is being tracked. The camera stays where it is |
 | `vlm QUESTION` | `ask_vlm` | ask the VLM a question about what the camera sees; QUESTION is **English** (the VLM is English only; French prompts are translated by the model); the answer is one short sentence about what the video stream shows right now (the current crop). Not for the drone's own state: that is `q` |
 | `q WHAT` | `query` | ask the autopilot; WHAT is one of `gps`, `altitude`, `battery`, `speed`, `heading`, `flight_mode`, `home_distance`, `armed`; answered from telemetry |
@@ -269,6 +270,28 @@ before the VLM's seconds and says so. JetPack's OpenCV (4.8.0) has no CSRT or KC
 to the install, where only `ducale` sees it (the old vlm-server.py and other programs keep the system OpenCV):
 `pip3 install --target ~/drone-ai/pylib --no-deps opencv-contrib-python-headless` (`--no-deps`: use the system numpy). `ducale/tracking.py` imports from
 `~/drone-ai/pylib` first when it holds `cv2` (or the folder named in `DUCALE_OPENCV`).
+
+### Localize: `localize the person`, `what is the person GPS`, `donne la position GPS de la voiture`
+
+Where is it, on the map? `ducale` finds the object like `zoom on` does (the current view first, then the whole field of view) and, instead of zooming, **computes its GPS position**
+(`ducale/geolocate.py`); the camera does not move, and a tracking in progress goes on:
+
+```
+✓ 1  grab and encode the current view                 encoded in 2.0 s
+✓ 2  detect 'the person' in it                        found 1 'person'
+✓ 3  compute where 'the person' is on the ground      'person': 47.000163, 8.000084  (18.2 m away, bearing 011° N, ±2.1 m)
+        (flat ground at the height of home, drone 10.0 m up, camera tilted down 20°)
+```
+
+The chain: the pixel where the object touches the ground (the middle of the bottom edge of its box) -> a ray through the lens (the fisheye intrinsics of
+`docs/calibration.md`, undone by Newton's method) -> the drone's frame (the camera looks **20° below the nose**: `mount` in `ducale/camera_model.json`) -> north / east / down with the
+autopilot's roll, pitch and heading (`ATTITUDE`) -> the intersection of the ray with the ground, `height / (down part of the ray)` along it, where the height is the height above home -> latitude and
+longitude from the drone's GNSS position. The pose is read when the picture is taken, not when the VLM answers. Several matches: the nearest first, up to four more.
+
+Assumptions, which you should know when you read a number: **the ground is flat and at the height of the home point; the object stands on it** (a roof, a hill or a slope gives a wrong answer);
+the camera is 20° down, as measured by hand (change `mount` in `camera_model.json` if it moves; yaw and roll offsets are there too); the camera's offset from the GNSS antenna is ignored. The uncertainty printed
+is a rough estimate (1.5° on the camera's direction, 2° on its heading, 1.5 m of GNSS, summed in quadrature): about 1.5 to 3 m near the drone, growing fast toward the horizon, because a small angle
+error there is many metres on the ground. A point less than 1.5° below the horizon is refused ("too far to place on a flat ground, or not on it"), and so is a drone lower than 0.5 m. Needs the drone flying with a GPS fix.
 
 Questions about the image go to the VLM (Moondream2) with `POST /vlm/query {"question": "...", "source": "view"}` (the picture is **what the video stream shows right now**, the streamed crop, not the whole field of view: zoom in and the VLM sees more detail of what you see; ``zoom_on` and `track` encode the current view too), which the camera API on port 8080
 already forwards to the vision API: "describe the scene", "what is the man doing?", "how many cars are there?" become

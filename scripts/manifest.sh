@@ -45,6 +45,8 @@ MANIFEST=(
   "ducale|ducale/camera.py|/home/nano/drone-ai/ducale/camera.py|664|nano"
   "ducale|ducale/zoom.py|/home/nano/drone-ai/ducale/zoom.py|664|nano"
   "ducale|ducale/tracking.py|/home/nano/drone-ai/ducale/tracking.py|664|nano"
+  "ducale|ducale/geolocate.py|/home/nano/drone-ai/ducale/geolocate.py|664|nano"
+  "ducale|ducale/camera_model.json|/home/nano/drone-ai/ducale/camera_model.json|664|nano"
   "ducale|ducale/executor.py|/home/nano/drone-ai/ducale/executor.py|664|nano"
   "ducale|ducale/safety.py|/home/nano/drone-ai/ducale/safety.py|664|nano"
   "ducale|ducale/agent.py|/home/nano/drone-ai/ducale/agent.py|664|nano"

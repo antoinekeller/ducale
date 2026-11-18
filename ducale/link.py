@@ -44,6 +44,8 @@ class State:
     alt_amsl: float = NAN
     rel_alt: float = 0.0       # metres above home
     heading: float = 0.0       # degrees, 0 = north, clockwise
+    roll: float = 0.0          # degrees, positive = right wing down (ATTITUDE)
+    pitch: float = 0.0         # degrees, positive = nose up (ATTITUDE)
     groundspeed: float = 0.0
     vz: float = 0.0            # m/s, positive = descending
     armed: bool = False
@@ -87,7 +89,7 @@ class MavLink:
         self.sys, self.comp = hb.get_srcSystem(), hb.get_srcComponent()
         self._lock = threading.Lock()
         threading.Thread(target=self._heartbeat, daemon=True).start()  # PX4 wants a GCS heartbeat to arm
-        for msg_id, hz in ((1, 2), (24, 2), (33, 10), (74, 5), (245, 2)):
+        for msg_id, hz in ((1, 2), (24, 2), (33, 10), (74, 5), (245, 2), (30, 10)):    # 30 = ATTITUDE
             self._cmd(CMD_SET_MESSAGE_INTERVAL, msg_id, 1e6 / hz, name="set_interval", check=False)
         self._request(242)  # HOME_POSITION
         self.msgs["HEARTBEAT"] = hb
@@ -189,6 +191,10 @@ class MavLink:
         g = self.msgs["GLOBAL_POSITION_INT"]
         s = State(takeoff_alt=self.takeoff_alt, lat=g.lat / 1e7, lon=g.lon / 1e7, alt_amsl=g.alt / 1e3, rel_alt=g.relative_alt / 1e3,
                   heading=(g.hdg / 100.0) if g.hdg != 65535 else 0.0, vz=g.vz / 100.0)
+        att = self.msgs.get("ATTITUDE")
+        if att is not None:                           # the attitude the autopilot estimates: what the camera is looking along
+            s.roll, s.pitch = math.degrees(att.roll), math.degrees(att.pitch)
+            s.heading = math.degrees(att.yaw) % 360.0
         if "VFR_HUD" in self.msgs:
             s.groundspeed = self.msgs["VFR_HUD"].groundspeed
         hb = self.msgs.get("HEARTBEAT")
