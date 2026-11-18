@@ -96,7 +96,7 @@ def main():
     ap.add_argument("--llm", default=os.environ.get("DRONE_LLM", "local"), help="'local' (this machine), an ssh host such as thor, an http URL of drone_ai_server.py on the Jetson "
                                                        "(http://127.0.0.1:8091), or 'none'")
     ap.add_argument("--model", default=default_model_path(),
-                    help="merged Qwen folder for --llm local (default $DRONE_MODEL, else models/runs/qwen05_v10/merged in the repo); "
+                    help="merged Qwen folder for --llm local (default $DRONE_MODEL, else models/runs/qwen05_v14/merged in the repo); "
                          "on the ssh host for an ssh --llm")
     ap.add_argument("--camera", default=os.environ.get("DRONE_CAMERA_URL"),
                     help="camera API URL, used as given (default $DRONE_CAMERA_URL, else look for it on this machine, over USB "
