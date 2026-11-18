@@ -85,6 +85,15 @@ Flight
   and a retrain (do it in the same v11 as the `rtl`/`rth` fix). Not tested yet: negative radius, a far centre, other yaw behaviours,
   the real drone. The test script was a throwaway on the GCS port 14550 with system id 254, so ducale's own link on 14540 was untouched.
 
+Calibration
+- **Camera intrinsics: first result in, a second recording would improve it** (docs/calibration.md, `tools/calibration/`). Done: fisheye
+  k1,k2 model at 3840x2160 from 35 slow frames, 0.58 px reprojection error (0.62 held out). Limits found: the board moved all the time (error
+  0.5 px below 6 px/frame, 3 px above 13), and nothing was seen in the top quarter of the image nor much at the left and right edges, so
+  the distortion there is extrapolated (the polynomial models disagree by up to 300 px in the unseen corners). To do: record again
+  stopping about 1 s on each pose, with the board in the top, the corners and the edges, near and far, tilted; focus fixed; then run
+  `calibrate.py` again and compare (expect about 0.3 px). Also: use the intrinsics for something (undistort the stream, pixel to
+  bearing for "go to what you see" and the orbit around a detected person), and a check that the focus does not drift between flights.
+
 Perception
 - **Object tracking / following** ("follow the person in red"): a light tracker feeding velocity commands, with the VLM re-detecting
   every N seconds. `zoom_on` only finds the object once today.

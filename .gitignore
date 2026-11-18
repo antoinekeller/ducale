@@ -16,3 +16,7 @@ platform/jetson/network/hostapd.conf
 # trained models and generated datasets (big, reproducible with models/)
 models/data/
 models/runs/
+
+# camera calibration data (large): the recording and the frames extracted from it
+calib.mkv
+calib_frames*/
