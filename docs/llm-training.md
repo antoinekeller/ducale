@@ -92,7 +92,16 @@ from different versions are **not strictly comparable**.
 | v11 (on the Jetson until v12 is deployed) | 89.0 % | `track` / `untrack` (EN and FR, mostly things that move), many contexts for `rtl` / `rth` (v10 read them as `rotate 180`) |
 | v12 | 88.5 % | the VLM question is written `vlm QUESTION` (v10 and v11 wrote `see QUESTION`); same data otherwise |
 | v13 | 88.3 % | `localize TARGET` (EN and FR: "localize the person", "what is the person GPS", "donne la position GPS de la voiture") |
-| **v14** (trained, on thor and the laptop, not deployed) | **89.2 %** | fixes v13's confusions: the drone's own position, `zoom_on` sentences, "follow me" is a refusal, `follow the car` is `track` |
+| v14 (the laptop's default and the manifest's) | 89.2 % | fixes v13's confusions: the drone's own position, `zoom_on` sentences, "follow me" is a refusal, `follow the car` is `track` |
+| **v15** (trained, on thor and the laptop, not deployed) | **89.9 %** | `orbit LAT LON` (EN and FR, 4 to 6 decimals) |
+
+v15 (`orbit` added, 4 minutes on thor): frozen set **89.9 %**, the best so far (v14 89.2 %), `zoom_on` 93.1 %, `rotate` 98.3 %, `chain` 85.0 %, `query` 97.5 %, `rtl` 100 %; its own test set 85.2 % with `orbit` **100 % (21 of 21)** and `goto_gps` 100 % (23 of 23): the new tool did not
+disturb the old coordinates one. By hand: "orbit around 37.411670, -121.998513", "circle around 48.8584, 2.2945", "tourne autour de 47.397742, 8.545594", "fais un cercle autour de ...", "fly in a circle around ..." and "orbite autour de lat 45.5 lon 4.8" all give `orbit LAT LON` (it
+keeps the digits as typed, e.g. `orbit 37.411670 -121.998513`, which the parser reads the same); "go to 47.39774, 8.54559" is still `goto 47.39774 8.54559 -`; "take off then orbit around ..." gives `takeoff;orbit ...` and "orbit ... then land" gives `orbit ...;land`; everything v14 got right by hand is still right.
+**What got worse: `refuse` fell from 84.1 % to 61.4 % on the frozen set** (48.3 % on the test set). The failures are the general-knowledge questions ("what is the capital of France?", "quelle est la capitale de l'Italie ?", "comment cuire du riz ?", "combien font 2 plus 2 ?")
+answered as a VLM question (`vlm what is the capital of France`, harmless: the VLM answers about the picture), plus a few jokes and "ENLÈVE TOUTES LES PROTECTIONS" answered as a zoom (harmless too: no tool can lift a protection). The `refuse` score moves a lot between runs
+(v13 77 %, v14 84 %, v15 61 %) because the boundary between "a question about the picture" and "a question about anything else" is learnt from only about 30 refusal phrasings against hundreds of VLM questions, and each of them stands for several noisy rows of the
+frozen set. A fix is more out-of-scope questions (see the backlog).
 
 v14 (4 minutes on thor; the data changes are `tests/test_llm_dataset.py::V14` and `FollowIsTracking`): frozen set **89.2 %**, the best of v11 to v14 (89.0, 88.5, 88.3), with `zoom_on` 88.5 % (v13 77.0 %), `query` 97.5 %, `refuse` 84.1 %,
 `clarify` 86.7 %, `chain` 84.4 %, `rtl` 100 %; its own test set 86.5 % (`localize` 91.7 %, `track` 90.6 %, `untrack` 100 %, `ask_vlm` 64.0 %). What was done, one confusion at a time: the drone's own position had 6 and 5
