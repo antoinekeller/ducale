@@ -89,7 +89,15 @@ from different versions are **not strictly comparable**.
 | v8 | 87.2 % | 16 templates per call, 116 nouns, odd sentence shapes moved into train |
 | **v9** (deployed) | **86.9 %** | 114 English-only nouns for copying, wider refusal phrasings |
 | **v10** (on the laptop, not yet on the Jetson) | **88.3 %** | `look left/right/behind` is a turn; the `see QUESTION` tool (about 90 free questions, EN and FR, `ask_vlm`) |
-| v11 (data ready, not trained) | | `track` / `untrack` (EN and FR, mostly things that move), many contexts for `rtl` / `rth` (v10 read them as `rotate 180`) |
+| **v11** (trained, on thor and the laptop, not yet on the Jetson) | **89.0 %** | `track` / `untrack` (EN and FR, mostly things that move), many contexts for `rtl` / `rth` (v10 read them as `rotate 180`) |
+
+v11 (`scripts/thor.sh train qwen05_v11`, 4 minutes on the RTX 4090, 24000 train rows): frozen set 89.0 % against v10's 88.3 %; `rtl` 100 % (10 of 10, it was 30 %);
+on the v11 test set (n = 1000) 87.0 %, `track` 92.8 % (64 of 69), `untrack` 100 % (15 of 15), `ask_vlm` 62.5 % (the same paraphrase effect as v10). By hand:
+`rtl`, `rth`, `RTL`, `RTH`, "rtl please" give `rtl` (v10: `rot 180`), while "turn around", "rotate 180" and "make a u-turn" still give `rot 180`;
+"track the person", "start the tracking on the bike", "suis la voiture", "follow the car", "keep the camera on the boat" give `track the ...`;
+"stop tracking" and "arrête le suivi" give `untrack` (v10: `hover` for the first). Still weak, as in v10: `arm` 0 of 18 (the frozen prompts say "get ready to fly", which the
+model reads as `takeoff`) and `takeoff` 67 %. One thing to watch: "follow me" gives `track the drone`, which is wrong (the user means the drone should follow them, which
+ducale cannot do): it should be refused or clarified.
 
 v10 on the same frozen set (`eval/frozen/test_v1.jsonl`, which has no question rows): 88.3 % against v9's 86.9 %, so adding the question tool
 and the "look" turns cost nothing. The weak kinds are the old ones: `arm` 0 %, `rtl` 0 %, `takeoff` 67 %.

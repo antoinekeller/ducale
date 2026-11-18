@@ -9,11 +9,13 @@ checked in the code; otherwise it is a guess and says so.
   standard abbreviations and must give `rtl`. Cause (checked in the generator): every prompt is unique inside a split, so a bare word can
   only appear once plus its noise variants, and `rth` was not in the data at all; docs/llm-training.md already had `rtl` at 30 % (3 of 10).
   **Data fixed in the generator** (`RTL_ABBREV`: about 40 contexts per language for rtl / rth, e.g. "rtl now", "do a rth", "passe en rtl", "RTH!",
-  and `gen_rtl_abbrev` in the mix; tests check they all give `rtl` and none is a frozen prompt). **Still to do: retrain (v11, together with the
-  tracking data below), then check on thor and on the Jetson that `rtl`, `rth`, `RTL`, `RTH`, "rtl please" give `rtl` while "turn around" and "rotate 180"
-  still give `rot 180`**; add the bare words to the frozen set only after that (it is frozen on purpose). Until then v10 still has the bug. A fixed alias in
+  and `gen_rtl_abbrev` in the mix; tests check they all give `rtl` and none is a frozen prompt). **Retrained as v11 (docs/llm-training.md): `rtl` 100 % on the frozen set, and by hand `rtl`, `rth`, `RTL`, `RTH`, "rtl please" give `rtl` while "turn around" and
+  "rotate 180" still give `rot 180`. Still to do: deploy v11 to the Jetson (set `QWEN_RUN=qwen05_v11` in scripts/manifest.sh, `scripts/deploy.sh model`, then restart
+  `ducale.service`) and check there**; add the bare words to the frozen set only after that (it is frozen on purpose). Until then v10 still has the bug. A fixed alias in
   `ducale` for exactly `rtl`/`rth` that skips the model is still possible (a decision for the user: it bypasses the model for those two words).
-- **Weak command kinds in Qwen v10** (frozen set, docs/llm-training.md): `arm` 0 %, `rtl` 0 %, `takeoff` 67 %. Cause not checked in
+- **"follow me" is read as `track the drone`** (v11, by hand): the user means the drone should follow them, which ducale cannot do (and `track` is the camera, not
+  the vehicle). Should be a refusal or a clarification; add "follow me", "come with me", "suis-moi" to the refuse rows (and a sentence in the tool's notes), then retrain.
+- **Weak command kinds in Qwen v10 (and v11)** (frozen set, docs/llm-training.md): `arm` 0 %, `rtl` 0 %, `takeoff` 67 %. Cause not checked in
   the data generator (to look at: how those prompts are phrased in the data versus the frozen set, and whether they collide with
   another tool). Candidate for a v11. "Look up/down" is still not covered (there is no gimbal tool).
 
@@ -93,7 +95,7 @@ Calibration
   bearing for "go to what you see" and the orbit around a detected person), and a check that the focus does not drift between flights.
 
 Perception
-- **Tracking: first version done (`track X`, `untrack`; docs/ducale.md), needs the v11 retrain to be typed in natural language, and a try on the real
+- **Tracking: first version done (`track X`, `untrack`; docs/ducale.md); v11 understands it (92.8 % on its test rows); needs deploying and a try on the real
   Jetson.** The data is in the generator (`gen_track`: EN and FR, "track the person", "suis la voiture", "start the tracking on the bike",
   "follow the car", about 60 % things that move; `gen_untrack`; chains such as "take off then track the person"). Not run on the Jetson yet: to
   measure there are the snapshot rate (a recorder polls `/snapshot`, up to 12 a second; it may cost video frame rate), the tracker's speed (CSRT on
