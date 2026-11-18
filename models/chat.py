@@ -1,7 +1,7 @@
 """Interactive CLI: type a drone command, get the model's JSON back.
 
 Usage:
-  python chat.py [--model runs/qwen05_v14/merged]        # interactive (Ctrl-D or 'quit' to exit)
+  python chat.py [--model runs/qwen05_v15/merged]        # interactive (Ctrl-D or 'quit' to exit)
   python chat.py "go forward by 10m"                 # one-shot
   echo "land" | python chat.py                       # piped
 """
@@ -24,7 +24,7 @@ from ducale.language import decode, validate_calls
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("prompt", nargs="*", help="one-shot prompt; omit for interactive mode")
-    ap.add_argument("--model", default="runs/qwen05_v14/merged")
+    ap.add_argument("--model", default="runs/qwen05_v15/merged")
     ap.add_argument("--raw", action="store_true",
                     help="machine mode for ducale (cli.py): print READY, then one 'OUT:<compact output>' line per stdin line")
     a = ap.parse_args()
