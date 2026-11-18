@@ -138,6 +138,6 @@ sentence shapes).
 1. Edit the template lists in `generate_dataset.py` (append to a list rather than inserting: a new item shifts which
    entries are test-only), regenerate, train, evaluate. Look at `failures.jsonl` next to the model, not only the total.
 2. `scripts/thor.sh pull <name>`, set `QWEN_RUN=<name>` in `scripts/manifest.sh`, then `scripts/deploy.sh model`: it copies the model to
-   the Jetson (fixing the tokenizer config for its transformers 4.57) and makes it the one `ducale` loads. No restart: ducale loads it when it starts.
+   the Jetson (fixing the tokenizer config for its transformers 4.57) and makes it the one `ducale` loads. It restarts nothing: `sudo systemctl restart ducale` (or `scripts/deploy.sh qwen`) makes `ducale.service` load it; without the service, `ducale` loads it when it starts.
 3. Run `python3 platform/jetson/tools/check_drone_ai.py` on the Jetson. Its expected answers are
    those of v9, so after a retrain a MISMATCH is a prompt to look, not necessarily a bug.

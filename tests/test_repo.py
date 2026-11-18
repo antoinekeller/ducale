@@ -1,5 +1,6 @@
 """Repository consistency: what deploy.sh deploys matches what is in the tree."""
 import os
+import re
 import subprocess
 import unittest
 
@@ -61,14 +62,34 @@ class Repo(unittest.TestCase):
         self.assertNotIn("--llm-path", unit)
         with open(os.path.join(ROOT, "scripts/deploy.sh")) as f:
             deploy = f.read()
-        self.assertIn("ai model ducale", deploy)                     # the model is deployed by default
+        self.assertIn("ai model qwen ducale", deploy)                # the model and its service are deployed by default
         self.assertIn("want ducale && ! want model", deploy)         # and always together with ducale
         self.assertIn("/current", deploy)                            # the run the launcher loads is written next to the model
         with open(os.path.join(ROOT, "ducale/bin/ducale")) as f:
             launcher = f.read()
         self.assertIn('models/current', launcher.replace('"$models/current"', "models/current"))
         self.assertIn("DUCALE_MODEL_PYTHON", launcher)
-        self.assertNotIn("DRONE_LLM=\"${DRONE_LLM:-http://", launcher)  # no endpoint default any more
+        self.assertNotIn("DRONE_LLM=\"${DRONE_LLM:-http://", launcher)  # no unconditional endpoint default: only when ducale.service is up
+        self.assertIn("ActiveState --value ducale.service", launcher)
+
+    def test_ducale_service_loads_the_model_once_after_the_vlm_and_restarts_only_on_its_own_target(self):
+        with open(os.path.join(ROOT, "platform/jetson/services/ducale/ducale.service")) as f:
+            unit = f.read()
+        self.assertIn("After=network.target vlm-server.service", unit)
+        self.assertIn("ExecStartPre=/home/nano/drone-ai/bin/wait-for-vlm", unit)     # the two big loads never overlap
+        self.assertIn("-m ducale.qwen_server /home/nano/drone-ai/models --port 8091", unit)
+        self.assertIn("/home/nano/vlm/env/bin/python3", unit)                        # the python that has torch
+        self.assertIn("WantedBy=multi-user.target", unit)
+        self.assertRegex(unit, r"TimeoutStartSec=(\d+)")
+        wait = int(re.search(r"TimeoutStartSec=(\d+)", unit).group(1))
+        with open(os.path.join(ROOT, "platform/jetson/services/ducale/wait-for-vlm")) as f:
+            script = f.read()
+        self.assertIn("seq 150", script)                                              # 150 x 2 s = 300 s, inside the start timeout
+        self.assertGreater(wait, 300)
+        self.assertTrue(os.access(os.path.join(ROOT, "platform/jetson/services/ducale/wait-for-vlm"), os.X_OK))
+        out = subprocess.run(["bash", "-c", 'source scripts/manifest.sh; echo "[${RESTART[qwen]}] [${RESTART[ducale]}] [${RESTART[model]}]"'],
+                             cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(out, "[ducale] [] []")               # only the qwen target restarts the model service
 
     def test_keepalive_is_bound_to_the_video_service(self):
         with open(os.path.join(ROOT, "platform/jetson/services/video-streaming/video-keepalive.service")) as f:

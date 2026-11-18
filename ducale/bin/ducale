@@ -2,9 +2,10 @@
 # Run ducale: `ducale` (a symlink to this file in ~/.local/bin on the laptop; ~/drone-ai/bin/ducale on the Jetson).
 # It needs no flags: it finds the drone and camera itself. Flags are passed through to override, e.g. --dry-run, --plain.
 # On the Jetson it defaults to:
-#   LLM    -> loaded by ducale itself, when it starts, and gone when it exits (like on the laptop): the Qwen folder named in
-#             ~/drone-ai/models/current (written by scripts/deploy.sh), run by the VLM's python (it has torch) in a helper process.
-#             The vlm-server service only holds the VLM. DRONE_LLM=http://127.0.0.1:8091 would use an endpoint instead.
+#   LLM    -> ducale.service, when it is running (it loaded the model at boot: ducale starts at once; right after boot the first
+#             prompt waits for it). Without that service, loaded by ducale itself when it starts and gone when it exits (like on the
+#             laptop): the Qwen folder named in ~/drone-ai/models/current (written by scripts/deploy.sh), run by the VLM's python
+#             (it has torch) in a helper process. The vlm-server service only holds the VLM. DRONE_LLM=... overrides both.
 #   camera -> http://127.0.0.1:8080   (video-rtsp, the default of ducale)
 #   drone  -> tcp:127.0.0.1:5760      (mavlink-router -> the REAL Pixhawk; --no-drone for camera only, --dry-run to simulate)
 # On the laptop (run from the repo) it adds no defaults: the local Qwen and the PX4 SITL port; set DRONE_LLM,
@@ -20,5 +21,10 @@ if [ ! -d "$PWD/platform" ]; then          # installed on the Jetson (the repo, 
   [ -z "$DRONE_MODEL" ] && [ -f "$models/current" ] && export DRONE_MODEL="$models/$(cat "$models/current")"
   export DUCALE_MODEL_PYTHON="${DUCALE_MODEL_PYTHON:-/home/nano/vlm/env/bin/python3}"
   export DRONE_MAVLINK="${DRONE_MAVLINK:-tcp:127.0.0.1:5760}"
+  if [ -z "$DRONE_LLM" ]; then                 # the model service, when there is one (active, or still loading the model)
+    case "$(systemctl show -p ActiveState --value ducale.service 2>/dev/null)" in
+      active|activating) export DRONE_LLM="http://127.0.0.1:8091" ;;
+    esac
+  fi
 fi
 exec "$py" -m ducale "$@"

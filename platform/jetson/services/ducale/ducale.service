@@ -1,0 +1,22 @@
+[Unit]
+Description=ducale: the Qwen drone-command model, loaded once at boot so that `ducale` starts at once (HTTP 127.0.0.1:8091)
+After=network.target vlm-server.service
+# stop retrying after 3 failed starts in 15 minutes: every attempt that gets as far as loading costs ~30 s and about 1 GB
+StartLimitIntervalSec=900
+StartLimitBurst=3
+
+[Service]
+User=nano
+WorkingDirectory=/home/nano/drone-ai
+# do not load while the VLM is loading: two big loads at once exhaust this 7.6 GB board (it hangs and reboots). The wait is bounded
+# (5 minutes), and it is skipped when vlm-server is not running; it counts in the start timeout below.
+ExecStartPre=/home/nano/drone-ai/bin/wait-for-vlm
+ExecStart=/home/nano/vlm/env/bin/python3 -u -m ducale.qwen_server /home/nano/drone-ai/models --port 8091
+TimeoutStartSec=420
+Restart=always
+RestartSec=10
+Environment=PYTHONUNBUFFERED=1
+Environment=HF_HUB_OFFLINE=1
+
+[Install]
+WantedBy=multi-user.target

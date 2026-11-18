@@ -15,7 +15,7 @@ services/
   video-streaming/   RTSP server + virtual zoom/gimbal (video-rtsp.py), unit file
   mavlink-router/    main.conf (Pixhawk on /dev/ttyTHS1 -> TCP :5760 + UDP broadcast), debug.conf
   drone-ai/          the model server that runs as vlm-server.service: moondream2 (int8) only; the Qwen
-                     drone-command model (loaded by ducale, not by the service) and the int8 loader
+                     drone-command model (served by ducale.service, not by this one) and the int8 loader
   vlm/               original fp16 server (vlm-server.py, no longer started), vlm_api.py (used by
                      drone-ai), and the `vlm` console (a plain HTTP client of the API, also runnable
                      from a laptop)

@@ -4,8 +4,8 @@
 # A "target" groups files that are deployed (and restarted) together.
 
 # The Qwen drone-command model: the folder models/runs/<QWEN_RUN>/merged (scripts/thor.sh pull <QWEN_RUN>) is copied to
-# MODEL_DIR/<QWEN_RUN> on the Jetson by the "model" target (which also writes MODEL_DIR/current = the run name). `ducale` loads
-# that model itself when it starts (the launcher reads `current`); the vlm-server service holds the VLM only (--no-llm).
+# MODEL_DIR/<QWEN_RUN> on the Jetson by the "model" target (which also writes MODEL_DIR/current = the run name). ducale.service loads
+# that run at boot (it reads `current`); without the service `ducale` loads it itself when it starts. vlm-server holds the VLM only (--no-llm).
 # Older runs stay on the Jetson (deploy never deletes).
 QWEN_RUN="qwen05_v10"
 MODEL_DIR="/home/nano/drone-ai/models"
@@ -60,6 +60,12 @@ MANIFEST=(
   "ducale|ducale/tools/telemetry.py|/home/nano/drone-ai/ducale/tools/telemetry.py|664|nano"
   "ducale|ducale/tools/control.py|/home/nano/drone-ai/ducale/tools/control.py|664|nano"
 
+  # ducale.service: the Qwen model, loaded once at boot and served on 127.0.0.1:8091 so that `ducale` starts at once (docs/ducale.md).
+  # Its own target, so that changing the CLI never reloads the model; restart it after `deploy.sh model` (a new run).
+  "qwen|ducale/qwen_server.py|/home/nano/drone-ai/ducale/qwen_server.py|664|nano"
+  "qwen|platform/jetson/services/ducale/wait-for-vlm|/home/nano/drone-ai/bin/wait-for-vlm|775|nano"
+  "qwen|platform/jetson/services/ducale/ducale.service|/etc/systemd/system/ducale.service|644|root"
+
   # moondream2 on TensorRT (experimental, not used by the service yet): ONNX export, engine build, runtime hooks and the
   # PyTorch-vs-TensorRT comparison tools, see docs/tensorrt.md. Engines are built on the Jetson (plans are specific to the GPU).
   "trt|platform/jetson/services/drone-ai/trt/bench.py|/home/nano/drone-ai/trt/bench.py|664|nano"
@@ -103,7 +109,8 @@ declare -A RESTART=(
   [mavlink]="mavlink-router"
   [vlm]="vlm-server"
   [ai]="vlm-server"
-  [model]=""                # no restart: ducale loads the model when it starts
+  [model]=""                # no restart here: ducale.service picks up a new run when it is restarted (deploy.sh qwen, or systemctl restart ducale)
+  [qwen]="ducale"           # the model service: restarting it reloads the model (about 30 s)
   [console]=""
   [trt]=""                  # nothing runs it as a service
   [ducale]=""

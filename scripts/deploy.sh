@@ -4,9 +4,10 @@
 #   scripts/deploy.sh -d [target...]   show what differs from the Jetson (no changes)
 #   scripts/deploy.sh    [target...]   install changed files, restart their services
 #
-# Targets: video mavlink vlm ai model ducale console vision image trt network   (default: all but "network")
-#          "model" copies the Qwen folder (QWEN_RUN in manifest.sh) to the Jetson, no sudo, no restart: ducale loads it when it starts;
-#          "ducale" always brings it along
+# Targets: video mavlink vlm ai model qwen ducale console vision image trt network   (default: all but "network")
+#          "model" copies the Qwen folder (QWEN_RUN in manifest.sh) to the Jetson, no sudo, no restart: ducale.service loads it when it
+#          is restarted (deploy.sh qwen, or sudo systemctl restart ducale), or ducale itself when there is no service;
+#          "qwen" installs and restarts ducale.service (the model reloads, about 30 s); "ducale" always brings the model along
 # Env:     JETSON_HOST  ssh destination (default nano@192.168.55.1, the USB link)
 #
 # Only files that differ are touched. Each replaced file is first copied to
@@ -23,7 +24,7 @@ DIFF_ONLY=0
 
 if [[ "${1:-}" == "-d" || "${1:-}" == "--diff" ]]; then DIFF_ONLY=1; shift; fi
 TARGETS=("$@")
-[[ ${#TARGETS[@]} -eq 0 ]] && TARGETS=(video mavlink vlm ai model ducale console vision image trt)
+[[ ${#TARGETS[@]} -eq 0 ]] && TARGETS=(video mavlink vlm ai model qwen ducale console vision image trt)
 
 want() { local t; for t in "${TARGETS[@]}"; do [[ "$t" == "$1" ]] && return 0; done; return 1; }
 
@@ -127,7 +128,9 @@ for svc in "${!restart[@]}"; do
 done
 sleep 4
 for svc in "${!restart[@]}"; do
-  if systemctl is-active --quiet "$svc"; then echo "  $svc: active"
+  st=$(systemctl is-active "$svc" || true)
+  if [ "$st" = active ]; then echo "  $svc: active"
+  elif [ "$st" = activating ]; then echo "  $svc: starting (a model service takes a while to load: journalctl -u $svc -f)"
   else echo "  $svc: NOT ACTIVE (backups in $BK)"; rc=1; fi
 done
 [ -d "$BK" ] && echo "backups: $BK"

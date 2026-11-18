@@ -41,9 +41,28 @@ defaults: the local Qwen and the PX4 SITL port):
 
 | | launcher sets | plain `python3 -m ducale` would use |
 |---|---|---|
-| LLM | nothing: `local`, with `DRONE_MODEL` = the folder named in `~/drone-ai/models/current` and `DUCALE_MODEL_PYTHON` = the VLM's python (it has torch; the helper process lives as long as ducale) | `local`, in this python (needs torch) |
+| LLM | `http://127.0.0.1:8091` when **ducale.service** is running (the model was loaded at boot: `ducale` starts at once); otherwise nothing: `local`, with `DRONE_MODEL` = the folder named in `~/drone-ai/models/current` and `DUCALE_MODEL_PYTHON` = the VLM's python (it has torch; the helper process lives as long as ducale, and loading takes about 30 s) | `local`, in this python (needs torch) |
 | vehicle (`DRONE_MAVLINK`) | `tcp:127.0.0.1:5760`, mavlink-router, **the real Pixhawk** | `udpin:0.0.0.0:14540`, PX4 SITL |
 | camera (`DRONE_CAMERA_URL`) | not set: `http://127.0.0.1:8080` | same |
+
+### ducale.service: the model is ready when you type `ducale`
+
+Loading the Qwen model takes about 30 s on the Jetson (the board is short of memory), too long to wait at every start. `ducale.service`
+(`platform/jetson/services/ducale/ducale.service`, `ducale/qwen_server.py`) loads it **once, at boot**, and serves it on
+`http://127.0.0.1:8091` (`POST /llm`, `GET /llm/health`, local only). The launcher uses it whenever the service is active or still loading, so
+the terminal opens with the model already there; if you type `ducale` in the first minutes after boot, the first prompt waits for it.
+
+- **Boot order:** it starts after `vlm-server` and waits (at most 5 minutes) until the VLM has finished loading (`wait-for-vlm`), so the two
+  big loads never overlap on this 7.6 GB board.
+- **Memory:** about 1 GB is now taken all the time, not only while `ducale` runs (a second process, with its own CUDA context). Check
+  `free -m` after boot; if the board swaps too much, the lean alternative is to run `vlm-server` without `--no-llm` (one process, one CUDA
+  context for both models, `docs/drone-ai.md`).
+- **Install / update:** `scripts/deploy.sh qwen` (installs the unit and the server, restarts it: the model reloads, 30 s). It is part of the default
+  `deploy.sh`. A new model run (`deploy.sh model`) copies the folder and writes `current` but restarts nothing: `sudo systemctl restart ducale`
+  (or `deploy.sh qwen`) makes the service load it.
+- **Look at it:** `systemctl status ducale`, `journalctl -u ducale -f` (it prints the load time and a warm-up), `curl -s 127.0.0.1:8091/llm/health`
+  (`state` is `loading`, `ready` or `failed`). If it is down, `ducale` falls back to loading the model itself. Stop it with `sudo systemctl stop ducale`
+  to free the memory; `disable` to not start it at boot.
 
 Install it with `scripts/deploy.sh ducale` (the package goes to `~/drone-ai/ducale/`, the launcher to
 `~/drone-ai/bin/ducale`), then once on the Jetson `ln -s ~/drone-ai/bin/ducale ~/.local/bin/ducale`.

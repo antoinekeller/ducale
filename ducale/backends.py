@@ -66,18 +66,36 @@ class WorkerModel(ProcessModel):
 
 
 class HttpModel:
-    """Qwen served by drone_ai_server.py on the Jetson (POST /llm); same interface as SSHModel / LocalModel."""
+    """Qwen served over HTTP: ducale.qwen_server (ducale.service on the Jetson) or drone_ai_server.py; POST /llm. Same interface as
+    SSHModel / LocalModel. While the service is still loading the model (right after boot) this waits for it, up to `wait` seconds."""
 
-    def __init__(self, url):
+    def __init__(self, url, wait=300):
+        import time
+        import urllib.error
         import urllib.request
         self._urlopen, self._Request = urllib.request.urlopen, urllib.request.Request
-        self.url = url.rstrip("/") + "/llm"
-        self._call("ping")  # fail early if the server is not reachable
-        self.run = None     # the fine-tune the server runs (qwen05_v9), for the header; the server may not say
-        try:
-            self.run = json.load(self._urlopen(self._Request(url.rstrip("/") + "/llm/health"), timeout=5)).get("model")
-        except Exception:
-            pass
+        self.base = url.rstrip("/")
+        self.url = self.base + "/llm"
+        self.run = None     # the fine-tune the server runs (qwen05_v10), for the header; an older server may not say
+        deadline = time.time() + wait
+        while True:
+            try:
+                health = json.load(self._urlopen(self._Request(self.base + "/llm/health"), timeout=5))
+            except urllib.error.HTTPError:
+                health = None                         # a server without the health endpoint: ask it something instead
+            except Exception as e:
+                raise RuntimeError(f"LLM endpoint {self.url} failed: {e}") from None
+            if health is None:
+                self._call("ping")
+                return
+            if health.get("state") == "failed":
+                raise RuntimeError(f"the model service could not load the model: {health.get('error', 'unknown error')}")
+            if health.get("ready", True):
+                self.run = health.get("model")
+                return
+            if time.time() > deadline:
+                raise RuntimeError(f"the model service is still loading after {wait:.0f} s ({self.url})")
+            time.sleep(1.0)
 
     def _call(self, text):
         req = self._Request(self.url, data=json.dumps({"text": text}).encode(), method="POST")

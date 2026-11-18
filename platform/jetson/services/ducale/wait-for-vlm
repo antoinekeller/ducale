@@ -1,0 +1,9 @@
+#!/bin/bash
+# Wait (at most 5 minutes) until the VLM server has finished loading, so that the two big model loads never overlap on this board.
+# Used by ducale.service (ExecStartPre). Always exits 0: a VLM that never gets ready must not keep ducale's model from loading.
+for _ in $(seq 150); do
+  systemctl is-active --quiet vlm-server || exit 0                    # not running: nothing to wait for
+  grep -q '"state": *"ready"' /tmp/vlm-status.json 2>/dev/null && exit 0
+  sleep 2
+done
+exit 0

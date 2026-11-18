@@ -1,12 +1,13 @@
-# Drone AI server: moondream2 (int8); the Qwen command model is loaded by ducale
+# Drone AI server: moondream2 (int8); the Qwen command model is served by ducale.service
 
 `platform/jetson/services/drone-ai/drone_ai_server.py` replaces the original fp16 `vlm-server.py` as the process behind
 `vlm-server.service`. The service runs it with `--no-llm`: it holds **only the VLM**, moondream2 with the text and vision
 linear layers in int8 (the vision API and `/zoom_on` use it). The Qwen2.5-0.5B-Instruct command model (fine-tuned in `models/`,
-bf16, not quantised) is **not** loaded by the service: `ducale` loads it itself when it starts, in a helper process run by this
-environment's python (it has torch), and it is gone when ducale exits, exactly like on the laptop. So the model's ~1 GB of
-memory is only taken while ducale runs. The server can still serve Qwen if started without `--no-llm` (below), which is how it
-ran before, with one process and one CUDA context for both models.
+bf16, not quantised) is **not** loaded by this service: **`ducale.service`** (`ducale/qwen_server.py`, docs/ducale.md) loads it once at boot, after
+this server is ready, and serves it on 127.0.0.1:8091 so `ducale` starts at once. Without that service `ducale` loads it itself when it
+starts, in a helper process run by this environment's python (it has torch). The model's ~1 GB of memory is taken all the time while the
+service runs. This server can still serve Qwen if started without `--no-llm` (below), which is how it ran before, with one process and
+one CUDA context for both models (less memory than two processes).
 
 It is a drop-in for the old server: same unix socket `/tmp/vlm.sock`, same msgpack protocol (the `VlmApi`
 commands from `platform/jetson/services/vlm/vlm_api.py`, imported from `/home/nano/vlm`), same status file
