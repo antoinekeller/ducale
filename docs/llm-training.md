@@ -90,7 +90,17 @@ from different versions are **not strictly comparable**.
 | **v9** (deployed) | **86.9 %** | 114 English-only nouns for copying, wider refusal phrasings |
 | **v10** (on the laptop, not yet on the Jetson) | **88.3 %** | `look left/right/behind` is a turn; the `vlm QUESTION` tool (about 90 free questions, EN and FR, `ask_vlm`) |
 | v11 (on the Jetson until v12 is deployed) | 89.0 % | `track` / `untrack` (EN and FR, mostly things that move), many contexts for `rtl` / `rth` (v10 read them as `rotate 180`) |
-| **v12** (trained, on thor and the laptop, not yet on the Jetson) | **88.5 %** | the VLM question is written `vlm QUESTION` (v10 and v11 wrote `see QUESTION`); same data otherwise |
+| v12 | 88.5 % | the VLM question is written `vlm QUESTION` (v10 and v11 wrote `see QUESTION`); same data otherwise |
+| **v13** (trained, on thor and the laptop, not deployed) | **88.3 %** | `localize TARGET` (EN and FR: "localize the person", "what is the person GPS", "donne la position GPS de la voiture") |
+
+v13 (`localize` added, 4 minutes on thor): frozen set 88.3 % (v12 88.5 %), `rtl` 100 %, `takeoff` 89.6 % (it was 66.7 %), `query` 95.0 %, but `zoom_on` 77.0 % (v12 83.9 %, v11 90.8 %). v13's own test set 83.4 %
+(`localize` 94.4 %, `track` 91.7 %, `untrack` 100 %, `ask_vlm` 64.0 %; the test sets differ between versions, so these are not comparable with v12's). **The first v13 run was worse (84.2 %, `zoom_on` 59.8 %, `query` 83.8 %)
+and taught a lesson: a new tool's prompts must not look like an old tool's.** Three collisions: the `localize` template "locate X" against `zoom_on`'s "locate X and zoom on it" (answers like
+`localize the truck;zoomon the truck`), "where is X" against the VLM questions, and "the drone" as a target against the drone's own position ("what are the drone's coordinates?" -> `q gps`, which came out
+as `localize the drones`). The second run drops those templates and never uses the drone as a track / localize target (`tests/test_llm_dataset.py::NoCollisions`). What is left, by hand and in the failures:
+"quelle est la position du drone ?" still gives `localize the drone` (it should be `q gps`; the plan then fails safely, there is no drone to find in the picture); "look closely at the cottage" gives
+`vlm look at the cottage` instead of `zoomon the cottage` (the same confusion as in v12); "locate X and zoom on it" sometimes still starts with `localize`; "follow me" still gives `track the drone`; "where is the person?" gives
+`localize the person` (arguably right). Everything else checked by hand is as in v12: `rtl` / `rth`, tracking, `vlm ...`, "turn around" -> `rot 180`.
 
 v12 (the same data as v11 with `vlm` instead of `see`, 4 minutes on thor): frozen set 88.5 % (v11 89.0 %: a run-to-run difference of that size is noise; `zoom_on` 83.9 % against 90.8 % is
 6 rows of 87), v12's own test set 87.0 %, `rtl` 100 % on both, `track` 87.0 % (v11 92.8 %), `untrack` 100 %, `ask_vlm` 68.2 % (v11 62.5 %). By hand every question is a `vlm ...` call
