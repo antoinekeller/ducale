@@ -164,6 +164,7 @@ GPS coordinate is about 1 m.
 | `hover` | `hover` | hold position |
 | `mv F R U` | `move_relative` | move relative to the vehicle, metres; forward, right and up in the body frame, e.g. `mv 10 0 0` |
 | `goto LAT LON ALT` | `goto_gps` | go to a GPS position; `-` as the altitude keeps the current one |
+| `orbit LAT LON` | `orbit` | circle around a GPS position, at the current altitude, starting from where the drone is; MAV_CMD_DO_ORBIT: the radius is the drone's distance from the centre (at least 3 m), so it is on the circle at once; same altitude; clockwise; nose to the centre. It never ends by itself: `hover` or Esc stops it, any other flight command replaces it |
 | `alt A` | `set_altitude` | go to altitude A, metres above home |
 | `rot DEG / face DEG` | `rotate` | turn, relative or to an absolute heading; `rot`: positive is clockwise; `face`: 0 = north, 90 = east |
 | `speed S` | `set_speed` | set the speed, m/s |
@@ -238,6 +239,24 @@ It does **not** refine the position with a second
 detection on a closer view (the API's one-call `POST /zoom_on` does so only with `"refine": true`): the first detection is used. `pick` is always `all` (the box
 that encloses every match). Nothing found stops the plan at step 2 and the view is not moved. A tool declares such a split with
 `Tool.stages` (`ducale/registry.py`): `zoom_on` is the only one.
+
+### Orbit: `orbit around 37.411670, -121.998513`
+
+`orbit LAT LON` circles a GPS position with the MAVLink command that was tried on PX4 SITL (`MAV_CMD_DO_ORBIT`, `COMMAND_INT`, frame global). Nothing to choose: **the radius is the drone's own distance from the centre** (at
+least 3 m), so it is on the circle at once and starts turning without a detour; **same altitude** (the current one); **clockwise**; tangential speed `min(2 m/s, sqrt(radius))`, 0.5 m/s at least; the **nose toward the centre**,
+so the camera (20° down) looks at it all the way round.
+
+```
+> orbit around 37.411670, -121.998513
+  model: orbit 37.41167 -121.998513
+  plan: orbit around 37.411670, -121.998513
+  [1/1] orbit around 37.411670, -121.998513 ... orbiting 37.411670, -121.998513: radius 50 m, 2.0 m/s clockwise, 10 m up, nose to the centre; `hover` (or Esc) stops it
+```
+
+The step waits until the vehicle reports the orbit mode (position control, orbit sub-mode) and is within 3 m (or 30 %) of the radius, then ends: **the orbit goes on**, DO_ORBIT never ends by itself. `hover` (or Esc) stops it, and any other flight
+command replaces it (`orbit ...` then `land` lands). The gate wants the drone flying with a GPS fix, refuses invalid coordinates, and refuses a centre more than 1000 m away (`MAX_ORBIT_RADIUS` in `ducale/tools/flight.py`: the radius
+is the distance, so a typo in the coordinates would be a circle of kilometres); the distance is measured from where the plan leaves the drone, so `forward 500 m` then `orbit ...` is judged from there. If the drone is over the centre it flies out to 3 m first.
+In manual mode it asks before starting, like the other flight actions. Not set from the sentence for now: radius, speed, direction, number of laps (see the backlog).
 
 ### Tracking: `track the person`, `suis la voiture`, `untrack`
 

@@ -23,6 +23,7 @@ CMD_NAV_TAKEOFF = 22
 CMD_DO_SET_MODE = 176
 CMD_DO_CHANGE_SPEED = 178
 CMD_DO_REPOSITION = 192
+CMD_DO_ORBIT = 34
 CMD_COMPONENT_ARM_DISARM = 400
 CMD_SET_MESSAGE_INTERVAL = 511
 CMD_REQUEST_MESSAGE = 512
@@ -204,6 +205,8 @@ class MavLink:
             s.mode = MAIN_NAMES.get(main, f"MODE{main}")
             if main == MAIN_AUTO:
                 s.mode += "." + SUB_NAMES.get(sub, str(sub))
+            elif main == 3 and sub == 1:                       # PX4_CUSTOM_SUB_MODE_POSCTL_ORBIT: DO_ORBIT puts the vehicle in the position-control family
+                s.mode += ".ORBIT"
         ext = self.msgs.get("EXTENDED_SYS_STATE")
         s.airborne = (ext.landed_state in (2, 3, 4)) if ext is not None else (s.armed and s.rel_alt > 1.0)
         if "SYS_STATUS" in self.msgs:
@@ -250,6 +253,15 @@ class MavLink:
             self.m.mav.command_int_send(self.sys, self.comp, 0, CMD_DO_REPOSITION, 0, 0,
                                         speed, 1, 0, yaw_rad, int(round(lat * 1e7)), int(round(lon * 1e7)), amsl)
         self._check_ack(CMD_DO_REPOSITION, "reposition", True)
+
+    def orbit(self, lat, lon, amsl, radius_m, speed_ms):
+        """MAV_CMD_DO_ORBIT around (lat, lon) at altitude amsl: radius_m > 0 is clockwise, speed_ms the tangential speed, the nose toward the centre
+        (yaw behaviour 0). It never ends by itself: hover (or any other mode) ends it. Tried on PX4 SITL: accepted, the vehicle reports POSCTL / orbit."""
+        self.acks.pop(CMD_DO_ORBIT, None)
+        with self._lock:
+            self.m.mav.command_int_send(self.sys, self.comp, 0, CMD_DO_ORBIT, 0, 0,
+                                        radius_m, speed_ms, 0, NAN, int(round(lat * 1e7)), int(round(lon * 1e7)), amsl)
+        self._check_ack(CMD_DO_ORBIT, "orbit", True)
 
     def set_speed(self, mps):
         self._cmd(CMD_DO_CHANGE_SPEED, 1, mps, -1, 0, name="set_speed", check=False)
@@ -344,6 +356,17 @@ class DryRunLink:
         self.s.rel_alt = amsl - home_amsl
         if not math.isnan(yaw_rad):
             self.s.heading = math.degrees(yaw_rad) % 360
+
+    def orbit(self, lat, lon, amsl, radius_m, speed_ms):
+        self._log(f"COMMAND_INT MAV_CMD_DO_ORBIT lat={lat:.7f} lon={lon:.7f} alt_amsl={amsl:.2f} radius={radius_m:.1f} speed={speed_ms:.2f}")
+        north, east = ne_between(lat, lon, self.s.lat, self.s.lon)               # the vehicle ends up on the circle, where it was or just outside it
+        d = math.hypot(north, east)
+        if d < radius_m:
+            k = radius_m / d if d > 1e-6 else 0.0
+            n2, e2 = (north * k, east * k) if d > 1e-6 else (radius_m, 0.0)
+            self.s.lat, self.s.lon = offset_latlon(lat, lon, n2, e2)
+        self.s.alt_amsl, self.s.rel_alt = amsl, amsl - self.s.home_amsl
+        self.s.mode = "POSCTL.ORBIT"
 
     def set_speed(self, mps):
         self._log(f"COMMAND_LONG MAV_CMD_DO_CHANGE_SPEED type=ground speed={mps:g}")

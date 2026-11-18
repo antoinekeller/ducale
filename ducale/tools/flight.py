@@ -122,6 +122,59 @@ def _goto_compact():
     return Compact(("goto",), "goto LAT LON ALT", encode, decode)
 
 
+# -- orbit around a GPS position: the radius is the drone's own distance from it, so that it is on the circle at once
+MIN_ORBIT_RADIUS = 3.0         # m: when the drone is (almost) over the centre, it flies out to this radius
+MAX_ORBIT_RADIUS = 1000.0      # m: a centre farther than this is a typo, not an orbit (it would be a circle of kilometres)
+ORBIT_SPEED_CAP = 2.0          # m/s tangential; lower for a small circle (about sqrt(radius), 0.5 at least)
+
+
+def orbit_radius_speed(distance_m):
+    """The radius and the tangential speed of an orbit that starts where the drone is, `distance_m` from the centre."""
+    radius = max(distance_m, MIN_ORBIT_RADIUS)
+    return radius, min(ORBIT_SPEED_CAP, max(0.5, math.sqrt(radius)))
+
+
+def _orbit_check(sim, a, lim):
+    if not (-90 <= a["lat"] <= 90 and -180 <= a["lon"] <= 180):
+        return "invalid coordinates"
+    if not sim.home_known:
+        return "home position unknown, cannot predict the position"
+    cn, ce = ne_between(*sim.home, a["lat"], a["lon"])
+    distance = math.hypot(cn - sim.n, ce - sim.e)
+    if distance > MAX_ORBIT_RADIUS:
+        return (f"the centre is {distance:.0f} m from the drone: an orbit through where it is would be a circle that wide "
+                f"(limit {MAX_ORBIT_RADIUS:.0f} m), check the coordinates")
+    return None
+
+
+def _orbit_run(ex, lat, lon):
+    s = ex.link.state()
+    north, east = ne_between(lat, lon, s.lat, s.lon)                    # from the centre to the drone
+    distance = math.hypot(north, east)
+    radius, speed = orbit_radius_speed(distance)
+    ex.link.orbit(lat, lon, s.alt_amsl, radius, speed)
+
+    def on_the_circle(st):
+        n, e = ne_between(lat, lon, st.lat, st.lon)
+        return st.mode.endswith("ORBIT") and abs(math.hypot(n, e) - radius) <= max(3.0, 0.3 * radius)
+
+    ex.wait(on_the_circle, 15 + 2 * abs(radius - distance) / speed, "did not enter the orbit")
+    return (f"orbiting {lat:.6f}, {lon:.6f}: radius {radius:.0f} m"
+            f"{' (the drone was ' + format(distance, '.0f') + ' m from it)' if radius - distance > 0.5 else ''}, {speed:.1f} m/s clockwise, "
+            f"{s.rel_alt:.0f} m up, nose to the centre; `hover` (or Esc) stops it")
+
+
+def _orbit_compact():
+    def fmt6(x):
+        t = f"{x:.6f}".rstrip("0").rstrip(".")
+        return "0" if t in ("", "-0") else t
+
+    def decode(v, rest):
+        need(v, rest, 2)
+        return {"lat": num(rest[0]), "lon": num(rest[1])}
+    return Compact(("orbit",), "orbit LAT LON", lambda a: f"orbit {fmt6(a['lat'])} {fmt6(a['lon'])}", decode)
+
+
 def _alt_check(sim, a, lim):
     return sim.go(sim.n, sim.e, a["alt_m"], lim)
 
@@ -198,6 +251,13 @@ register(Tool("goto_gps", "flight", "go to a GPS position",
               run=_goto_run, check=_goto_check, needs_airborne=True,
               notes="`-` as the altitude keeps the current one",
               examples=(("go to 47.39774, 8.54559", "goto 47.39774 8.54559 -"),)))
+register(Tool("orbit", "flight", "circle around a GPS position, at the current altitude, starting from where the drone is",
+              (Arg("lat", float, "deg"), Arg("lon", float, "deg")), _orbit_compact(),
+              lambda a: f"orbit around {a['lat']:.6f}, {a['lon']:.6f}",
+              run=_orbit_run, check=_orbit_check, needs_airborne=True,
+              notes="MAV_CMD_DO_ORBIT: the radius is the drone's distance from the centre (at least 3 m), so it is on the circle at once; same altitude; "
+                    "clockwise; nose to the centre. It never ends by itself: `hover` or Esc stops it, any other flight command replaces it",
+              examples=(("orbit around 37.411670, -121.998513", "orbit 37.41167 -121.998513"),)))
 register(Tool("set_altitude", "flight", "go to altitude A, metres above home", (Arg("alt_m", float, M),),
               numbers("alt", ("alt_m",), "alt A"), lambda a: f"go to altitude {a['alt_m']:g} m",
               run=_alt_run, check=_alt_check, needs_airborne=True, examples=(("climb to 30 m", "alt 30"),)))

@@ -285,3 +285,27 @@ class FollowIsTracking(unittest.TestCase):
                 for _ in range(300):
                     text, calls = g.gen_clarify(rng, lang, pool)
                     self.assertNotRegex(text.lower(), r"^(follow|suis|poursuis) (that|this|cette|ce) ", text)
+
+
+class Orbit(unittest.TestCase):
+    def test_orbit_rows_carry_the_typed_coordinates_and_survive_the_compact_format(self):
+        rng = random.Random(71)
+        for lang in ("en", "fr"):
+            for pool in ("train", "test"):
+                for _ in range(100):
+                    text, calls = g.gen_orbit(rng, lang, pool)
+                    self.assertEqual([c["fn"] for c in calls], ["orbit"], text)
+                    a = calls[0]["args"]
+                    self.assertIn(str(a["lat"]), text)                              # the numbers are the ones in the prompt
+                    self.assertIn(str(a["lon"]), text)
+                    self.assertEqual(validate_calls({"calls": calls}), [], text)
+                    self.assertEqual(decode(encode(calls)), {"calls": calls}, text)
+
+    def test_orbit_rows_appear_alone_and_in_chains_and_never_look_like_goto(self):
+        rows = g.make_split(random.Random(0), 3000, "train")
+        calls = [[c["fn"] for c in r["label"]["calls"]] for r in rows]
+        self.assertGreater(sum(c == ["orbit"] for c in calls), 30)
+        self.assertGreater(sum("orbit" in c and len(c) > 1 for c in calls), 2)
+        for lang in ("en", "fr"):
+            for tpl in g.T_ORBIT[lang]:
+                self.assertTrue(any(w in tpl.lower() for w in ("orbit", "circle", "cercle", "tour", "rond", "autour", "around")), tpl)

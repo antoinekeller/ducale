@@ -23,7 +23,7 @@ def example_calls(tool):
 class Registry(unittest.TestCase):
     def test_the_expected_tools_are_registered(self):
         self.assertEqual(list(TOOLS), ["arm", "disarm", "takeoff", "land", "rtl", "hover", "move_relative", "goto_gps",
-                                       "set_altitude", "rotate", "set_speed", "zoom", "zoom_on", "track", "localize", "stop_track", "ask_vlm", "query", "clarify",
+                                       "orbit", "set_altitude", "rotate", "set_speed", "zoom", "zoom_on", "track", "localize", "stop_track", "ask_vlm", "query", "clarify",
                                        "refuse"])
 
     def test_every_tool_is_defined_completely(self):

@@ -69,20 +69,12 @@ Interface
 - **Voice input**: a local speech-to-text model (e.g. Whisper small) in front of the same pipeline.
 
 Flight
-- **Orbit around a GPS position (`orbit` tool; the MAVLink side was tried in SITL, nothing in ducale yet).** One command,
-  `MAV_CMD_DO_ORBIT` (34) as `COMMAND_INT` (frame GLOBAL): radius in m (positive clockwise, negative counter-clockwise), speed m/s,
-  yaw behaviour 0 (nose to the centre), NaN, centre lat/lon (x1e7), altitude AMSL. Tested on PX4 SITL (x500, vehicle hovering at
-  2.5 m, centre = its own position, radius 5, speed 2): acknowledged (result 0); the heartbeat reports POSCTL with the orbit
-  sub-mode (main 3, sub 1), not plain Position; it flew out to the circle in about 3 s, then held 5.1-5.35 m from the centre, 1.9-2.15
-  m/s and the altitude within 2 cm; `DO_SET_MODE` AUTO/LOITER (what hold sends) stopped it, back to main 4, sub 3, speed 0.
-  Facts to design with: it never ends by itself (so "N laps" or "for N seconds" is ducale's job: a lap is `2*pi*radius/speed`, then
-  hold); needs a flying vehicle and a GPS fix; the vehicle goes to the circle from wherever it is (a far centre is a long approach);
-  PX4 clamps radius and speed (limits not measured); radius is within about 0.3 m of the request.
-  To do: a tool `orbit` (radius, speed, direction, centre = here or a GPS point, duration or laps) in `ducale/tools/flight.py`;
-  the gate (airborne, radius and speed in range, a time limit so it cannot orbit forever); `link.orbit()` and a wait that checks
-  distance to the centre; the end by hold; then the dataset ("circle around here", "orbit 10 m radius", "fais un cercle de 5 m")
-  and a retrain (do it in the same v11 as the `rtl`/`rth` fix). Not tested yet: negative radius, a far centre, other yaw behaviours,
-  the real drone. The test script was a throwaway on the GCS port 14550 with system id 254, so ducale's own link on 14540 was untouched.
+- **Orbit around a GPS position: first version done (`orbit LAT LON`; docs/ducale.md), needs the v15 retrain to be typed in natural language, deploying, and a flight in SITL.** The radius is the drone's
+  distance from the centre (at least 3 m) so that it enters the orbit at once; same altitude; clockwise; nose to the centre; speed `min(2, sqrt(radius))`. Tested with the dry-run link and a mocked MAVLink (the message
+  is the one tried on SITL on 2026-11-18: accepted, POSCTL / orbit sub-mode, held the radius within 0.3 m, `DO_SET_MODE` LOITER stopped it). **Not yet run through ducale on SITL**: take off, `orbit` around a point 30 m
+  away, watch the mode and the distance, `hover`. PX4's own limits on the radius and speed are not measured (a huge radius may be clamped or refused; the gate caps the distance at 1000 m). Left: radius, speed,
+  direction and laps from the sentence ("orbit 20 m around ...", "counter-clockwise", "two laps"; a lap is `2*pi*radius/speed`, then hover); "orbit around the person" (the position from `localize`: the drone must then orbit
+  where the camera sees it; the two tools are ready for it); a negative radius (counter-clockwise), a far centre and the yaw behaviours were never tried; the real drone.
 
 Calibration
 - **Camera intrinsics: first result in, a second recording would improve it** (docs/calibration.md, `tools/calibration/`). Done: fisheye

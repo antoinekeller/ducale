@@ -203,6 +203,25 @@ T_GPS = {
 T_GPS_ALT = {"en": [" at {a}", " at an altitude of {a}", ", {a} high", " keeping {a} altitude"],
              "fr": [" à {a} d'altitude", " en gardant {a} de hauteur", " à {a} de haut", ", altitude {a}"]}
 
+# Orbit (orbit, compact `orbit LAT LON`): circle around a GPS position; six decimals, as typed ("orbit around 37.411670, -121.998513").
+T_ORBIT = {
+    "en": ["orbit around {lat}, {lon}", "orbit {lat} {lon}", "circle around {lat}, {lon}", "fly in a circle around {lat} {lon}",
+           "do an orbit around GPS {lat}, {lon}", "orbit around coordinates {lat} {lon}", "orbit around lat {lat} lon {lon}",
+           "fly circles around position {lat}/{lon}", "start an orbit around {lat}, {lon}", "circle the position {lat}, {lon}",
+           "orbit around the point {lat}, {lon}", "go around {lat} {lon} in a circle"],
+    "fr": ["orbite autour de {lat}, {lon}", "tourne autour de {lat} {lon}", "fais un cercle autour de {lat}, {lon}",
+           "fais une orbite autour des coordonnées {lat} {lon}", "tourne en rond autour de {lat}, {lon}", "orbite autour de lat {lat} lon {lon}",
+           "fais le tour de la position {lat}/{lon}", "vole en cercle autour de {lat} {lon}", "lance une orbite autour de {lat}, {lon}",
+           "décris un cercle autour du point {lat}, {lon}"],
+}
+
+
+def gen_orbit(rng, lang, pool):
+    d = rng.choice([4, 5, 6, 6, 6])
+    lat, lon = round(rng.uniform(-60, 60), d), round(rng.uniform(-179, 179), d)
+    return pick(rng, T_ORBIT[lang], pool).format(lat=lat, lon=lon), [call("orbit", lat=lat, lon=lon)]
+
+
 SIMPLE = {
     "arm": {"en": ["arm", "arm the motors", "arm the drone", "get ready to fly", "arm it", "spin up the motors"],
             "fr": ["arme le drone", "arme les moteurs", "arme", "prépare-toi à voler", "active les moteurs"]},
@@ -1048,9 +1067,9 @@ QUERY_KEYS = list(T_QUERY)
 SINGLE = [(gen_move, 12), (gen_move_verb, 12), (gen_move2, 5), (gen_takeoff, 6), (gen_alt, 6), (gen_speed, 5),
           (gen_rotate, 8), (gen_look, 3), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
           (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12), (gen_see, 18),
-          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 7), (gen_zoom_on_confusable, 8)]
+          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 7), (gen_zoom_on_confusable, 8), (gen_orbit, 5)]
 CHAINABLE = [(gen_move, 3), (gen_move_verb, 3), (gen_takeoff, 2), (gen_alt, 2), (gen_speed, 1), (gen_rotate, 3),
-             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 1), (gen_zoom_on_confusable, 2)]
+             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 1), (gen_zoom_on_confusable, 2), (gen_orbit, 1)]
 JOIN = {"en": [" then ", " and then ", ", then ", " and ", ". Then ", ", after that "],
         "fr": [" puis ", " et ensuite ", ", puis ", " et ", ". Ensuite ", ", après "]}
 
