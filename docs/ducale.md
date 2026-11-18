@@ -243,14 +243,14 @@ that encloses every match). Nothing found stops the plan at step 2 and the view 
 ### Orbit: `orbit around 37.411670, -121.998513`
 
 `orbit LAT LON` circles a GPS position with the MAVLink command that was tried on PX4 SITL (`MAV_CMD_DO_ORBIT`, `COMMAND_INT`, frame global). Nothing to choose: **the radius is the drone's own distance from the centre** (at
-least 3 m), so it is on the circle at once and starts turning without a detour; **same altitude** (the current one); **clockwise**; tangential speed `min(2 m/s, sqrt(radius))`, 0.5 m/s at least; the **nose toward the centre**,
+least 3 m), so it is on the circle at once and starts turning without a detour; **same altitude** (the current one); **clockwise**; tangential speed **5 m/s** (lower only when the circle is too small for it: below a radius of 8.3 m it is `sqrt(3 x radius)`, 3 m/s at the 3 m minimum, so that the sideways acceleration stays within 3 m/s2); the **nose toward the centre**,
 so the camera (20° down) looks at it all the way round.
 
 ```
 > orbit around 37.411670, -121.998513
   model: orbit 37.41167 -121.998513
   plan: orbit around 37.411670, -121.998513
-  [1/1] orbit around 37.411670, -121.998513 ... orbiting 37.411670, -121.998513: radius 50 m, 2.0 m/s clockwise, 10 m up, nose to the centre; `hover` (or Esc) stops it
+  [1/1] orbit around 37.411670, -121.998513 ... orbiting 37.411670, -121.998513: radius 50 m, 5.0 m/s clockwise, 10 m up, nose to the centre; `hover` (or Esc) stops it
 ```
 
 The step waits until the vehicle reports the orbit mode (position control, orbit sub-mode) and is within 3 m (or 30 %) of the radius, then ends: **the orbit goes on**, DO_ORBIT never ends by itself. `hover` (or Esc) stops it, and any other flight

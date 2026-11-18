@@ -46,13 +46,16 @@ def plan(text, state=None):
 
 class Maths(unittest.TestCase):
     def test_the_radius_is_the_distance_with_a_floor_and_the_speed_follows_it(self):
-        self.assertEqual(flight.orbit_radius_speed(40.0), (40.0, 2.0))
-        r, v = flight.orbit_radius_speed(1.0)                       # over the centre: out to the floor radius
+        self.assertEqual(flight.orbit_radius_speed(40.0), (40.0, 5.0))                 # the default: 5 m/s
+        self.assertEqual(flight.orbit_radius_speed(500.0), (500.0, 5.0))
+        r, v = flight.orbit_radius_speed(1.0)                       # over the centre: out to the floor radius, which is too small for 5 m/s
         self.assertEqual(r, flight.MIN_ORBIT_RADIUS)
-        self.assertAlmostEqual(v, math.sqrt(3.0))
+        self.assertAlmostEqual(v, 3.0)                              # sqrt(3 x 3): 3 m/s2 sideways at most
         self.assertEqual(flight.orbit_radius_speed(0.0)[0], flight.MIN_ORBIT_RADIUS)
-        self.assertEqual(flight.orbit_radius_speed(0.1)[1], math.sqrt(3.0))
-        self.assertLessEqual(flight.orbit_radius_speed(500.0)[1], flight.ORBIT_SPEED_CAP)
+        for radius in (3.0, 5.0, 8.0, 8.4, 20.0, 100.0):            # whatever the circle, the sideways acceleration stays within 3 m/s2
+            _, speed = flight.orbit_radius_speed(radius)
+            self.assertLessEqual(speed ** 2 / radius, flight.ORBIT_MAX_ACCEL + 1e-9, radius)
+        self.assertEqual(flight.orbit_radius_speed(8.4)[1], 5.0)    # 5 m/s from a radius of about 8.3 m up
 
     def test_the_compact_form_keeps_six_decimals_and_the_example_round_trips(self):
         call = {"fn": "orbit", "args": {"lat": 37.411670, "lon": -121.998513}}
@@ -126,11 +129,12 @@ class InAPlan(unittest.TestCase):
         self.assertFalse([e for e in events if isinstance(e, (StepFailed, Unsafe))], events)
         text = [e for e in events if isinstance(e, StepFinished)][-1].result
         self.assertIn("radius 50 m", text)
-        self.assertIn("2.0 m/s clockwise", text)
+        self.assertIn("5.0 m/s clockwise", text)
         self.assertIn("10 m up", text)
         self.assertIn("`hover`", text)
         entry = [m for m in link.sent if "DO_ORBIT" in m][0]
-        self.assertIn(f"radius=50.0", entry)
+        self.assertIn("radius=50.0", entry)
+        self.assertIn("speed=5.00", entry)
         self.assertIn("alt_amsl=498.00", entry)                                    # the same altitude
         n, e = ne_between(lat, lon, link.s.lat, link.s.lon)
         self.assertAlmostEqual(math.hypot(n, e), 50.0, delta=0.5)                  # it did not have to move: it was on the circle

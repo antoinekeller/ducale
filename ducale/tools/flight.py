@@ -125,13 +125,15 @@ def _goto_compact():
 # -- orbit around a GPS position: the radius is the drone's own distance from it, so that it is on the circle at once
 MIN_ORBIT_RADIUS = 3.0         # m: when the drone is (almost) over the centre, it flies out to this radius
 MAX_ORBIT_RADIUS = 1000.0      # m: a centre farther than this is a typo, not an orbit (it would be a circle of kilometres)
-ORBIT_SPEED_CAP = 2.0          # m/s tangential; lower for a small circle (about sqrt(radius), 0.5 at least)
+ORBIT_SPEED = 5.0              # m/s tangential, the default
+ORBIT_MAX_ACCEL = 3.0          # m/s2 sideways the circle may ask for (v^2 / radius): a small circle gets a lower speed, v = sqrt(3 x radius), 0.5 m/s at least
 
 
 def orbit_radius_speed(distance_m):
-    """The radius and the tangential speed of an orbit that starts where the drone is, `distance_m` from the centre."""
+    """The radius and the tangential speed of an orbit that starts where the drone is, `distance_m` from the centre: 5 m/s, or less when the
+    circle is too small for it (below a radius of 8.3 m the sideways acceleration would pass 3 m/s2)."""
     radius = max(distance_m, MIN_ORBIT_RADIUS)
-    return radius, min(ORBIT_SPEED_CAP, max(0.5, math.sqrt(radius)))
+    return radius, min(ORBIT_SPEED, max(0.5, math.sqrt(ORBIT_MAX_ACCEL * radius)))
 
 
 def _orbit_check(sim, a, lim):
