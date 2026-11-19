@@ -22,7 +22,7 @@ ap.add_argument("--no-int8", action="store_true", help="load moondream in plain 
 ap.add_argument("--no-cuda-graph", action="store_true", help="decode eagerly instead of replaying a CUDA graph (decode_graph.py)")
 ap.add_argument("--compile", action="store_true", help="torch.compile the VLM like vlm-server.py (off by default)")
 ap.add_argument("--no-llm", action="store_true", help="VLM only (for memory comparison)")
-ap.add_argument("--llm-path", default="/home/nano/drone-ai/models/qwen05_v14")
+ap.add_argument("--llm-path", default="/home/nano/drone-ai/models/qwen05_v16")
 ap.add_argument("--llm-host", default="127.0.0.1")
 ap.add_argument("--llm-port", type=int, default=8091)
 ap.add_argument("--socket", default="/tmp/vlm.sock")

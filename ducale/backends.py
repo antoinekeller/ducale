@@ -76,7 +76,7 @@ class HttpModel:
         self._urlopen, self._Request = urllib.request.urlopen, urllib.request.Request
         self.base = url.rstrip("/")
         self.url = self.base + "/llm"
-        self.run = None     # the fine-tune the server runs (qwen05_v14), for the header; an older server may not say
+        self.run = None     # the fine-tune the server runs (qwen05_v16), for the header; an older server may not say
         deadline = time.time() + wait
         while True:
             try:
