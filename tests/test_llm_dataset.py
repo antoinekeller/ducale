@@ -337,3 +337,34 @@ class OrbitObject(unittest.TestCase):
             fns = [c["fn"] for c in r["label"]["calls"]]
             if "orbit_object" in fns and len(fns) == 1:
                 self.assertFalse(any(ch.isdigit() for ch in r["prompt"]), r["prompt"])
+
+
+class RefusalQuestions(unittest.TestCase):
+    """v15 answered 'what is the capital of France?' as a question for the VLM: the refusal rows now hold many such questions, none of them about the picture."""
+
+    PICTURE_WORDS = ("picture", "image", "camera", "in the photo", "scene", "visible", "in front", "you see", "do you see", "wearing", "doing", "how many people",
+                     "dans l'image", "sur la photo", "caméra", "tu vois", "porte-t-il")
+
+    def test_there_are_many_out_of_scope_questions_in_both_languages(self):
+        for lang in ("en", "fr"):
+            out = [t for t, r in g.REFUSE[lang] if r == "out_of_scope"]
+            self.assertGreaterEqual(len(out), 70, lang)
+            self.assertEqual(len(set(out)), len(out), lang)
+            self.assertGreaterEqual(len([t for t, r in g.REFUSE[lang] if r == "safety_override"]), 20, lang)
+
+    def test_none_of_them_is_a_question_about_the_picture_or_the_drone(self):
+        for lang in ("en", "fr"):
+            for text, reason in g.REFUSE[lang]:
+                low = text.lower()
+                for w in self.PICTURE_WORDS:
+                    self.assertNotIn(w, low, (text, reason))
+
+    def test_every_refusal_row_is_valid_and_survives_the_compact_format(self):
+        rng = random.Random(91)
+        for lang in ("en", "fr"):
+            for pool in ("train", "test"):
+                for _ in range(200):
+                    text, calls = g.gen_refuse(rng, lang, pool)
+                    self.assertEqual(calls[0]["fn"], "refuse")
+                    self.assertEqual(validate_calls({"calls": calls}), [], text)
+                    self.assertEqual(decode(encode(calls)), {"calls": calls}, text)
