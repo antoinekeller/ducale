@@ -5,7 +5,7 @@ prompt is available the moment the terminal opens. The protocol is the one of dr
 ducale.backends.HttpModel speaks:
 
     POST /llm         {"text": "go forward 10 m"}  ->  {"out": "mv 10 0 0", "ms": 63}      (503 while the model is loading)
-    GET  /llm/health  ->  {"ok": true, "ready": true, "state": "ready", "model": "qwen05_v16"}   (state: loading | ready | failed)
+    GET  /llm/health  ->  {"ok": true, "ready": true, "state": "ready", "model": "qwen05_v17"}   (state: loading | ready | failed)
 
 The HTTP side comes up first, so a client that arrives while the model loads is told so and can wait. MODELS_DIR is either a model folder or
 a folder whose `current` file names the run to serve (what scripts/deploy.sh writes). Local only: it binds 127.0.0.1.
