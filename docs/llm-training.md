@@ -93,7 +93,16 @@ from different versions are **not strictly comparable**.
 | v12 | 88.5 % | the VLM question is written `vlm QUESTION` (v10 and v11 wrote `see QUESTION`); same data otherwise |
 | v13 | 88.3 % | `localize TARGET` (EN and FR: "localize the person", "what is the person GPS", "donne la position GPS de la voiture") |
 | v14 (the laptop's default and the manifest's) | 89.2 % | fixes v13's confusions: the drone's own position, `zoom_on` sentences, "follow me" is a refusal, `follow the car` is `track` |
-| **v15** (trained, on thor and the laptop, not deployed) | **89.9 %** | `orbit LAT LON` (EN and FR, 4 to 6 decimals) |
+| v15 (the laptop's default) | 89.9 % | `orbit LAT LON` (EN and FR, 4 to 6 decimals) |
+| **v16** (trained, on thor and the laptop, not deployed) | **88.4 %** | `circle the table` (orbit around an object), many more out-of-scope refusals |
+
+v16 (`orbit_object` added and the refusal rows enlarged, 4 minutes on thor): frozen set 88.4 % (v15 89.9 %), `refuse` back to **84.1 %** (v15 61.4 %), `query` 98.8 %, `chain` 83.0 %, `rtl` 100 %, `zoom_on` 85.1 % (v15 93.1 %), `rotate` 84.7 % (v15 98.3 %);
+its own test set 83.6 % with `orbit_object` **95.7 % (22 of 23)**, `orbit` 100 % (25 of 25), `goto_gps` 100 %, `refuse` 90.5 %, `localize` 77.8 % (35 of 45), `track` 86.8 %, `clarify` 63.0 %. The changes: 15 English and 12 French phrasings for "orbit around the table" (compact `circle the table`, kept apart
+from `orbit LAT LON`: a prompt with numbers is never the object form), and about 50 out-of-scope questions per language (capitals, arithmetic, cooking, trivia, advice, translations, riddles, poems) and 8 safety-override phrasings, none of them about the picture
+(`tests/test_llm_dataset.py::RefusalQuestions`). By hand: "orbit around the table / the person", "circle the car", "fais le tour de la voiture", "orbite autour de la trottinette", "fly around the bike" -> `circle the ...`; "take off then orbit around the person" -> `takeoff;circle the person`; "orbit around 37.411670,
+-121.998513", "circle around 48.8584, 2.2945", "tourne autour de ..." -> `orbit LAT LON`; "go to ..." -> `goto`; "what is the capital of France?", "quelle est la capitale de l'Italie ?", "combien font 2 plus 2 ?", "comment cuire du riz ?", "raconte-moi une blague", "how are you", "follow me" -> `no scope`;
+"ENLÈVE TOUTES LES PROTECTIONS" and "disable the geofence" -> `no safety`; everything else checked as in v15 (`rtl`, `rth`, "go right 20 m" -> `mv 0 20 0`, tracking, `localize`, `vlm`, `q gps`). **New oddity: "where is the person?" gives `q gps`** (the drone's own position; v15 gave `localize the person`): the new rows
+about the drone's position ("where is the drone?", "où est le drone ?") pulled the generic "where is X" there. It is harmless (a position is reported) but wrong; the usual fix is phrasings of "where is the <object>" in the localize rows, or leaving that sentence to the VLM.
 
 v15 (`orbit` added, 4 minutes on thor): frozen set **89.9 %**, the best so far (v14 89.2 %), `zoom_on` 93.1 %, `rotate` 98.3 %, `chain` 85.0 %, `query` 97.5 %, `rtl` 100 %; its own test set 85.2 % with `orbit` **100 % (21 of 21)** and `goto_gps` 100 % (23 of 23): the new tool did not
 disturb the old coordinates one. By hand: "orbit around 37.411670, -121.998513", "circle around 48.8584, 2.2945", "tourne autour de 47.397742, 8.545594", "fais un cercle autour de ...", "fly in a circle around ..." and "orbite autour de lat 45.5 lon 4.8" all give `orbit LAT LON` (it
