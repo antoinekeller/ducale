@@ -176,7 +176,11 @@ class LapCounter:
         return min(1.0, abs(self.total) / (2 * math.pi * self.laps)) if self.laps else 0.0
 
 
-def _orbit_run(ex, lat, lon, laps=ORBIT_LAPS):
+def _orbit_run(ex, lat, lon):
+    return _orbit_fly(ex, lat, lon, ORBIT_LAPS)
+
+
+def _orbit_fly(ex, lat, lon, laps):
     """Start the orbit, wait until the drone is on the circle, then stay in this step for the laps (one by default), and end the orbit by holding
     position. The step is done only then: while the drone circles, the plan shows it running (and Esc ends it, holding the vehicle)."""
     t0 = time.time()

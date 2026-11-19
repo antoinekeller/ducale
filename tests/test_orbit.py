@@ -158,7 +158,7 @@ class TheLap(unittest.TestCase):
     def run_orbit(self, link, laps=1):
         ex = Executor(link)
         lat, lon = offset_latlon(*HOME, 30.0, 40.0)                                # 50 m from the drone
-        return ex, lat, lon, flight._orbit_run(ex, lat, lon, laps)
+        return ex, lat, lon, flight._orbit_fly(ex, lat, lon, laps)
 
     def test_the_step_lasts_a_full_lap_then_holds(self):
         link = CirclingLink(flying())
@@ -204,7 +204,7 @@ class TheLap(unittest.TestCase):
         link.on_poll = lambda n: ex.stop() if n == 40 else None                    # the user presses Esc a little way into the lap
         lat, lon = offset_latlon(*HOME, 30.0, 40.0)
         with self.assertRaises(StopRequested):
-            flight._orbit_run(ex, lat, lon)
+            flight._orbit_fly(ex, lat, lon, 1)
         self.assertLess(link.polls, 60)
 
 
