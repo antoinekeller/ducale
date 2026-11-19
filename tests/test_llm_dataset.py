@@ -368,3 +368,39 @@ class RefusalQuestions(unittest.TestCase):
                     self.assertEqual(calls[0]["fn"], "refuse")
                     self.assertEqual(validate_calls({"calls": calls}), [], text)
                     self.assertEqual(decode(encode(calls)), {"calls": calls}, text)
+
+
+class Search(unittest.TestCase):
+    def test_search_rows_name_an_object_never_the_drone_and_follow_ups_use_the_same_object(self):
+        rng = random.Random(101)
+        follow = {"orbit_object", "track", "zoom_on", "localize"}
+        seen_follow = set()
+        for lang in ("en", "fr"):
+            for pool in ("train", "test"):
+                for _ in range(200):
+                    text, calls = g.gen_search(rng, lang, pool)
+                    self.assertEqual(calls[0]["fn"], "search", text)
+                    target = calls[0]["args"]["target"]
+                    self.assertRegex(target, r"^the \S")
+                    self.assertNotIn("drone", target.split()[-1], text)
+                    self.assertEqual(validate_calls({"calls": calls}), [], text)
+                    self.assertEqual(decode(encode(calls)), {"calls": calls}, text)
+                    if len(calls) == 2:
+                        self.assertIn(calls[1]["fn"], follow)
+                        self.assertEqual(calls[1]["args"]["target"], target, text)      # "it" is what was found
+                        seen_follow.add(calls[1]["fn"])
+        self.assertEqual(seen_follow, follow)
+
+    def test_the_templates_are_not_questions_or_zooms(self):
+        for lang in ("en", "fr"):
+            for tpl in g.T_SEARCH[lang]:
+                low = tpl.lower()
+                self.assertFalse(low.startswith(("can you spot", "do you spot", "is there", "y a-t-il", "peux-tu repérer")), tpl)   # `vlm` questions
+                self.assertNotIn("zoom", low, tpl)                                                                             # zoom_on
+                self.assertNotIn("find {t} and", low, tpl)                                                                     # "find X and zoom on it"
+
+    def test_search_rows_appear_alone_and_followed_by_something(self):
+        rows = g.make_split(random.Random(0), 3000, "train")
+        calls = [[c["fn"] for c in r["label"]["calls"]] for r in rows]
+        self.assertGreater(sum(c == ["search"] for c in calls), 40)
+        self.assertGreater(sum(c[0] == "search" and len(c) == 2 for c in calls), 8)

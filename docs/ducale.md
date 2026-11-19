@@ -173,6 +173,7 @@ GPS coordinate is about 1 m.
 | `track TARGET` | `track` | find TARGET with the VLM, zoom on it, and keep the camera crop on it as it moves; TARGET is an **English** noun phrase, always `the ...` (French prompts are translated by the model). Follows the largest match with an OpenCV tracker until `untrack`, another camera command, or the object is lost. It moves the camera crop only, never the drone |
 | `localize TARGET` | `localize` | find TARGET with the VLM and compute its GPS position (flat ground, camera tilted 20 degrees down); TARGET is an **English** noun phrase, always `the ...`. The position comes from the pixel where the object touches the ground (the middle of the bottom edge of its box), the camera's intrinsics and mount (`ducale/camera_model.json`), the drone's GNSS position, height above home and attitude, assuming a flat ground at home's height. The camera does not move. Several matches: the nearest and up to four more, each with its distance, bearing and an uncertainty (about a metre or two close to the drone, more toward the horizon) |
 | `circle TARGET` | `orbit_object` | find TARGET with the VLM, compute its GPS position, and orbit it for one lap; TARGET is an **English** noun phrase, always `the ...`. Encodes the current view (the whole field of view if it is not there), finds the object, computes its position on a flat ground like `localize` (camera 20 degrees down, drone height above home), then orbits around the nearest match: the radius is the drone's distance from it, same altitude, one lap, then it holds. Not found, or not placeable: nothing flies. `orbit LAT LON` is the same orbit around coordinates you give |
+| `search TARGET` | `search` | look for TARGET in the whole field of view, turning right 90 degrees up to three times; stop facing it, or turn back; TARGET is an **English** noun phrase, always `the ...`. Looks in the whole field of view (about 112 degrees wide); if the object is not there, turns right 90 degrees in place and looks again, four views in all (the whole circle). Stops as soon as it finds the object, facing it. Never found: turns back to the starting heading and the plan stops. The drone only turns, it never moves from its place. For a question ("is there a person?") use `vlm`; for a position, `localize` |
 | `untrack` | `stop_track` | stop following the tracked object; Does nothing if nothing is being tracked. The camera stays where it is |
 | `vlm QUESTION` | `ask_vlm` | ask the VLM a question about what the camera sees; QUESTION is **English** (the VLM is English only; French prompts are translated by the model); the answer is one short sentence about what the video stream shows right now (the current crop). Not for the drone's own state: that is `q` |
 | `q WHAT` | `query` | ask the autopilot; WHAT is one of `gps`, `altitude`, `battery`, `speed`, `heading`, `flight_mode`, `home_distance`, `armed`; answered from telemetry |
@@ -281,6 +282,25 @@ The radius is the drone's distance from the position found (at least 3 m), the a
 the position is known**: not found, above the horizon, no GPS, a position more than 1000 m away (`MAX_ORBIT_RADIUS`, "the position is probably wrong"): the plan stops before step 4. The centre carries the uncertainty of `localize` (a metre or two near the drone,
 more toward the horizon: the printed ±), so the circle is around where the object is *estimated* to be; the flat-ground assumptions of `localize` apply (the object stands on the ground at home's height). The pose is read when the picture is taken and the position is absolute, so
 the drone moving during the VLM's seconds does not matter. In manual mode it asks before it starts (it flies). A tracking in progress goes on.
+
+### Search: `look for the person`, `search for the car`, `cherche la voiture`
+
+Look for an object **by turning**, not only in the picture (`search`, compact `search the person`). It looks in the **whole field of view** (about 112° wide, whatever the zoom); if the object is not there, the drone **turns right 90° in place** and looks
+again; four views in all (0°, 90°, 180°, 270°: the whole circle, with about 20° of overlap). It **stops as soon as the object is found and stays facing it**; if it never is, it **turns back to the starting heading** and the plan stops.
+The drone never moves from its place, it only yaws (the same rotation as `rot 90`). The plan grows as it goes, like the whole-view fallback:
+
+```
+✓ 1  grab and encode the whole field of view    encoded in 1.9 s
+✓ 2  detect 'the person' in it                  no 'person' in view 1 of 4: turning right 90° to look again
+✓ 3  turn right 90°                             heading 90 deg
+✓ 4  grab and encode the whole field of view    encoded in 1.9 s
+✓ 5  detect 'the person' in it                  found 1 'person' 20° to the right of the nose, heading 90° (view 2 of 4); the drone stays here
+```
+
+Never found: after the fourth view the plan adds "turn back to the starting heading", which fails with "'the person' was not found in the whole circle (4 views, 90 degrees apart): turned back to the starting heading, 0 degrees", and the steps after it in a chain are skipped.
+A found object is reported with its direction relative to the nose (the box's centre, through the camera model) and the heading. A full miss takes about 30 s (four looks of about 2.5 s and three turns plus the one back). It needs the drone flying, asks first in manual mode (it turns the drone), and stops a tracking in progress.
+It combines with the other commands: `look for the person then orbit around it` (`search the person;circle the person`: the orbit finds the person in the current view at once), `... then track it`, `... then zoom on it`, `... then give me its GPS position`. A question stays a question (`is there a person?` is `vlm`), and `find X and zoom on it` stays `zoomon`.
+Not set from the sentence for now: the direction (always right), the angle (90°), the number of views (4): `SEARCH_TURN_DEG`, `SEARCH_VIEWS` in `ducale/tools/camera.py`.
 
 ### Tracking: `track the person`, `suis la voiture`, `untrack`
 

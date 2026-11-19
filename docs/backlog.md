@@ -105,6 +105,11 @@ Localization
   on the position (goto_gps a few metres short of it, a different tool and a safety question); a rangefinder or the terrain height instead of "flat at home's height";
   localize while tracking (use the tracker's box instead of asking the VLM again).
 
+- **Search by turning: first version done (`search the person`; docs/ducale.md), needs a v17 retrain to be typed in natural language, and a try on the real drone.** Whole field of view, 90° steps to the right,
+  four views, stops facing the object, turns back if it never finds it. Tested with a fake camera that sees the object only within 50° of its bearing (found at once, behind, to the left, at the last view, never found from three start headings: back
+  at the start heading, never moves from its place). Not checked on hardware: the real yaw rate and the 5° tolerance of the turn, whether the whole 360° is covered in practice (112° field of view, camera 20° down: objects high up or near the horizon may be missed), the time of a full miss (about 30 s).
+  Ideas: the direction and the angle in the sentence ("search to the left", "look behind you for ..."), a vertical search (the camera has no tilt), more views when the field of view is narrower, search while holding a larger area (move, then turn), and "search then" shortcuts ("look for the person and orbit it" is already two tools chained).
+
 Perception
 - **Tracking: first version done (`track X`, `untrack`; docs/ducale.md); v11 understands it (92.8 % on its test rows); needs deploying and a try on the real
   Jetson.** The data is in the generator (`gen_track`: EN and FR, "track the person", "suis la voiture", "start the tracking on the bike",

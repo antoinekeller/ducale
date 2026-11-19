@@ -230,6 +230,65 @@ def _orbit_object_run(ex, target):
     return _run_stages(ex, _orbit_object_stages({"target": target}))
 
 
+SEARCH_VIEWS = 4              # looks in a search: at the starting heading and after each 90 degrees to the right: the whole circle (the camera sees about 112 degrees)
+SEARCH_TURN_DEG = 90.0
+
+
+def _search_stages(a):
+    """`search the person`: look in the whole field of view; if the object is not there, turn right 90 degrees and look again, up to four views; stop as soon as it
+    is found (the drone stays facing it); if it never is, turn back to the starting heading and say so. The plan grows as it goes (the steps added after each miss)."""
+    target = a["target"]
+
+    def shown(ex, res, text):
+        return f"{'dry run, not sent' if res.get('dry_run') else text}\n      $ {ex.camera.last_curl}"
+
+    def look(ex, st):
+        cam = ex.require_camera()
+        if "views" not in st:                                     # the first look: where the search started, and nothing may be following while the drone turns
+            st["views"], st["heading0"] = 0, ex.link.state().heading
+            ex.stop_tracking("searching")
+        res = _cam(cam.encode, "full")                            # the whole field of view, whatever the zoom
+        st["image_id"] = res["image_id"]
+        t = (res.get("timings_s") or {}).get("encode")
+        return shown(ex, res, f"encoded in {t:.1f} s" if isinstance(t, (int, float)) else "encoded")
+
+    def turn(ex, st):
+        from .flight import _rotate_run
+        return _rotate_run(ex, SEARCH_TURN_DEG, "relative")
+
+    def back(ex, st):
+        from .flight import _rotate_run
+        _rotate_run(ex, st["heading0"], "absolute")
+        raise ExecError(f"'{st['noun']}' was not found in the whole circle ({SEARCH_VIEWS} views, {SEARCH_TURN_DEG:g} degrees apart): "
+                        f"turned back to the starting heading, {st['heading0']:.0f} degrees")
+
+    def detect(ex, st):
+        from .. import geolocate
+        res = _cam(ex.require_camera().detect, target, st["image_id"])
+        boxes = [(b["x0"], b["y0"], b["x1"], b["y1"]) for b in res.get("boxes", [])]
+        st["noun"] = res.get("target", target)
+        st["views"] += 1
+        if boxes:                                                 # found: stop here, facing it
+            box = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+            az = geolocate.azimuth_of(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))
+            heading = ex.link.state().heading
+            side = "right" if az >= 0 else "left"
+            return shown(ex, res, f"found {len(boxes)} '{st['noun']}' {abs(az):.0f}° to the {side} of the nose, heading {heading:.0f}° "
+                                  f"(view {st['views']} of {SEARCH_VIEWS}); the drone stays here")
+        if st["views"] < SEARCH_VIEWS:
+            st["insert"] = [(f"turn right {SEARCH_TURN_DEG:g}°", turn), ("grab and encode the whole field of view", look),
+                            (f"detect '{target}' in it", detect)]
+            return shown(ex, res, f"no '{st['noun']}' in view {st['views']} of {SEARCH_VIEWS}: turning right {SEARCH_TURN_DEG:g}° to look again")
+        st["insert"] = [("turn back to the starting heading", back)]
+        return shown(ex, res, f"no '{st['noun']}' in view {st['views']} of {SEARCH_VIEWS}: not in the whole circle")
+
+    return [("grab and encode the whole field of view", look), (f"detect '{target}' in it", detect)]
+
+
+def _search_run(ex, target):
+    return _run_stages(ex, _search_stages({"target": target}))
+
+
 def _stop_track_run(ex):
     target = ex.stop_tracking("asked to stop")
     return f"stopped tracking '{target}'" if target else "was not tracking anything"
@@ -308,6 +367,16 @@ register(Tool("orbit_object", "camera", "find TARGET with the VLM, compute its G
                     "`orbit LAT LON` is the same orbit around coordinates you give",
               examples=(("orbit around the table", "circle the table"), ("fais le tour de la voiture", "circle the car"),
                         ("circle around the person", "circle the person"))))
+register(Tool("search", "camera", "look for TARGET in the whole field of view, turning right 90 degrees up to three times; stop facing it, or turn back",
+              (Arg("target", str),), text("search", "search", "target", "search TARGET"),
+              lambda a: f"search for '{a['target']}', turning right if needed", run=_search_run, check=_zoom_on_check, stages=_search_stages,
+              needs_airborne=True, needs_telemetry=True, moves_vehicle=True,
+              notes="TARGET is an **English** noun phrase, always `the ...`. Looks in the whole field of view (about 112 degrees wide); if the object is not there, "
+                    "turns right 90 degrees in place and looks again, four views in all (the whole circle). Stops as soon as it finds the object, facing it. "
+                    "Never found: turns back to the starting heading and the plan stops. The drone only turns, it never moves from its place. "
+                    "For a question (\"is there a person?\") use `vlm`; for a position, `localize`",
+              examples=(("look for the person", "search the person"), ("cherche la voiture", "search the car"),
+                        ("search for the table", "search the table"))))
 register(Tool("stop_track", "camera", "stop following the tracked object", (),
               noargs("untrack"), lambda a: "stop tracking", run=_stop_track_run,
               notes="Does nothing if nothing is being tracked. The camera stays where it is",

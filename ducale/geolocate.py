@@ -103,6 +103,13 @@ def ray_to_ned(u, v, pose, model):
     return _apply(body_to_ned(pose.roll, pose.pitch, pose.heading), body)
 
 
+def azimuth_of(pixel, model=None):
+    """How far a pixel looks to the right of the drone's nose (degrees, negative = to the left), whatever the pose: the ray through the pixel in the drone's frame."""
+    model = model or load_model()
+    fwd, right, _down = _apply(camera_to_body(model["mount"]), pixel_to_camera_ray(pixel[0], pixel[1], model))
+    return math.degrees(math.atan2(right, fwd))
+
+
 def compass(bearing_deg):
     return COMPASS[int((bearing_deg + 22.5) % 360 // 45)]
 
