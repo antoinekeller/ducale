@@ -309,3 +309,31 @@ class Orbit(unittest.TestCase):
         for lang in ("en", "fr"):
             for tpl in g.T_ORBIT[lang]:
                 self.assertTrue(any(w in tpl.lower() for w in ("orbit", "circle", "cercle", "tour", "rond", "autour", "around")), tpl)
+
+
+class OrbitObject(unittest.TestCase):
+    def test_orbit_object_rows_name_an_object_never_the_drone_and_never_numbers(self):
+        rng = random.Random(81)
+        for lang in ("en", "fr"):
+            for pool in ("train", "test"):
+                for _ in range(120):
+                    text, calls = g.gen_orbit_object(rng, lang, pool)
+                    self.assertEqual([c["fn"] for c in calls], ["orbit_object"], text)
+                    target = calls[0]["args"]["target"]
+                    self.assertRegex(target, r"^the \S")
+                    self.assertNotIn("drone", target.split()[-1], text)
+                    self.assertEqual(validate_calls({"calls": calls}), [], text)
+                    self.assertEqual(decode(encode(calls)), {"calls": calls}, text)
+                    self.assertFalse(any(ch.isdigit() for ch in text), text)                    # coordinates are `orbit LAT LON`
+
+    def test_the_two_orbit_forms_stay_apart_in_the_compact_text_and_in_the_data(self):
+        self.assertEqual(encode([{"fn": "orbit_object", "args": {"target": "the table"}}]), "circle the table")
+        self.assertEqual(encode([{"fn": "orbit", "args": {"lat": 1.5, "lon": 2.5}}]), "orbit 1.5 2.5")
+        rows = g.make_split(random.Random(0), 3000, "train")
+        calls = [[c["fn"] for c in r["label"]["calls"]] for r in rows]
+        self.assertGreater(sum(c == ["orbit_object"] for c in calls), 30)
+        self.assertGreater(sum("orbit_object" in c and len(c) > 1 for c in calls), 2)
+        for r in rows:                                                                         # a prompt with coordinates is never the object form
+            fns = [c["fn"] for c in r["label"]["calls"]]
+            if "orbit_object" in fns and len(fns) == 1:
+                self.assertFalse(any(ch.isdigit() for ch in r["prompt"]), r["prompt"])

@@ -172,6 +172,7 @@ GPS coordinate is about 1 m.
 | `zoomon TARGET` | `zoom_on` | find TARGET with the VLM and zoom on it; TARGET is an **English** noun phrase, always `the ...`; French prompts are translated by the model. Nothing found: the camera view is not moved |
 | `track TARGET` | `track` | find TARGET with the VLM, zoom on it, and keep the camera crop on it as it moves; TARGET is an **English** noun phrase, always `the ...` (French prompts are translated by the model). Follows the largest match with an OpenCV tracker until `untrack`, another camera command, or the object is lost. It moves the camera crop only, never the drone |
 | `localize TARGET` | `localize` | find TARGET with the VLM and compute its GPS position (flat ground, camera tilted 20 degrees down); TARGET is an **English** noun phrase, always `the ...`. The position comes from the pixel where the object touches the ground (the middle of the bottom edge of its box), the camera's intrinsics and mount (`ducale/camera_model.json`), the drone's GNSS position, height above home and attitude, assuming a flat ground at home's height. The camera does not move. Several matches: the nearest and up to four more, each with its distance, bearing and an uncertainty (about a metre or two close to the drone, more toward the horizon) |
+| `circle TARGET` | `orbit_object` | find TARGET with the VLM, compute its GPS position, and orbit it for one lap; TARGET is an **English** noun phrase, always `the ...`. Encodes the current view (the whole field of view if it is not there), finds the object, computes its position on a flat ground like `localize` (camera 20 degrees down, drone height above home), then orbits around the nearest match: the radius is the drone's distance from it, same altitude, one lap, then it holds. Not found, or not placeable: nothing flies. `orbit LAT LON` is the same orbit around coordinates you give |
 | `untrack` | `stop_track` | stop following the tracked object; Does nothing if nothing is being tracked. The camera stays where it is |
 | `vlm QUESTION` | `ask_vlm` | ask the VLM a question about what the camera sees; QUESTION is **English** (the VLM is English only; French prompts are translated by the model); the answer is one short sentence about what the video stream shows right now (the current crop). Not for the drone's own state: that is `q` |
 | `q WHAT` | `query` | ask the autopilot; WHAT is one of `gps`, `altitude`, `battery`, `speed`, `heading`, `flight_mode`, `home_distance`, `armed`; answered from telemetry |
@@ -263,6 +264,23 @@ step late). The step shows as running (spinner, time) all that while and is done
 `ORBIT_LAPS` (1) in the same file sets the number of laps; 0 would mean "go on until `hover` or Esc" (not reachable from a sentence yet). The gate wants the drone flying with a GPS fix, refuses invalid coordinates, and refuses a centre more than 1000 m away
 (`MAX_ORBIT_RADIUS`: the radius is the distance, so a typo in the coordinates would be a circle of kilometres); the distance is measured from where the plan leaves the drone, so `forward 500 m` then `orbit ...` is judged from there. If the drone is over the centre it flies out to 3 m first. In a `--dry-run` nothing flies, so the lap is not waited for ("dry run: the 1 lap not flown, then hold").
 In manual mode it asks before starting, like the other flight actions. Not set from the sentence for now: radius, speed, direction, number of laps (see the backlog).
+
+### Orbit around an object: `orbit around the table`, `circle the person`, `fais le tour de la voiture`
+
+The two tools that exist already, chained: `ducale` encodes the current view, finds the object (the whole field of view if it is not in the current one), **computes its GPS position** like `localize`, and **orbits around that position** like
+`orbit LAT LON` (`orbit_object`, compact `circle the table`; the numbers form keeps `orbit`):
+
+```
+✓ 1  grab and encode the current view                 encoded in 1.9 s
+✓ 2  detect 'the table' in it                         found 1 'table'
+✓ 3  compute where 'the table' is on the ground       'table': 47.000163, 8.000084  (18.2 m away, bearing 011° N, ±2.1 m)
+✓ 4  orbit around 'the table'                         orbited 47.000163, 8.000084: 1 lap in 23 s (radius 18 m, 5.0 m/s clockwise, 10 m up, nose to the centre); holding position
+```
+
+The radius is the drone's distance from the position found (at least 3 m), the altitude is kept, one lap at 5 m/s, then it holds (all as in the orbit section above). Several matches: the **nearest** is orbited (the third step says "nearest 'table'"). **Nothing flies until
+the position is known**: not found, above the horizon, no GPS, a position more than 1000 m away (`MAX_ORBIT_RADIUS`, "the position is probably wrong"): the plan stops before step 4. The centre carries the uncertainty of `localize` (a metre or two near the drone,
+more toward the horizon: the printed ±), so the circle is around where the object is *estimated* to be; the flat-ground assumptions of `localize` apply (the object stands on the ground at home's height). The pose is read when the picture is taken and the position is absolute, so
+the drone moving during the VLM's seconds does not matter. In manual mode it asks before it starts (it flies). A tracking in progress goes on.
 
 ### Tracking: `track the person`, `suis la voiture`, `untrack`
 

@@ -48,6 +48,7 @@ class Tool:
     needs_airborne: bool = False          # the gate refuses it unless the vehicle is flying
     examples: tuple = ()                  # (sentence, compact text) pairs: docs and consistency tests
     notes: str = ""
+    moves_vehicle: bool = False           # a camera tool whose last step flies the drone (orbit around an object): manual mode asks before it
     needs_telemetry: bool = False         # a camera tool that also reads the vehicle's state (position, attitude): needs the drone connected
     stages: Optional[Callable] = None     # args -> [(plan line, run)]: the call as several steps of the plan; run(executor, state)
                                           # -> result text, `state` is a dict shared by the stages of one call. `run` still works alone
@@ -60,7 +61,7 @@ class Tool:
     @property
     def needs_confirmation(self):
         """Manual mode asks before these: every flight action except holding position and setting the speed."""
-        return self.category == "flight" and self.name not in ("hover", "set_speed")
+        return (self.category == "flight" and self.name not in ("hover", "set_speed")) or self.moves_vehicle
 
     @property
     def needs_camera(self):

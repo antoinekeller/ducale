@@ -1,10 +1,12 @@
 """Camera tools: the Jetson's video API. They need no vehicle and no GPS fix."""
+import math
 import re
 import time
 
 from .. import zoom as zm
 from ..compact import noargs, numbers, text
 from ..errors import CameraError, ExecError
+from ..geometry import ne_between
 from ..registry import Arg, Compact, Tool, register
 
 # What the VLM is asked to find: anything the user can name (USB, Eiffel tower, "red 2CV", accents). Only what would break the
@@ -64,9 +66,11 @@ def _zoom_stages(a, mode="zoom"):
     ducale/zoom.py). mode "track" is the plan of `track`: the same three steps (on the largest match, not on every match), then
     a fourth that starts following the object (ducale/tracking.py); a recorder takes pictures from before the encode request so that the
     tracker can catch up with the object, which moved while the VLM was working. mode "localize" is the plan of `localize`: the same search,
-    but instead of zooming a last step computes where each match is on the ground (ducale/geolocate.py): the camera does not move."""
+    but instead of zooming a last step computes where each match is on the ground (ducale/geolocate.py): the camera does not move.
+    mode "orbit" is `circle the table`: the same, then one more step that orbits around the nearest match's position (the drone flies one lap)."""
     target = a["target"]
     tracking = mode == "track"
+    locating = mode in ("localize", "orbit")
 
     def shown(ex, res, text):
         """The step's result line, then the request that was made (a dry run says it did not send it)."""
@@ -76,7 +80,7 @@ def _zoom_stages(a, mode="zoom"):
         """Encode a picture of the camera (the current view, or the whole field of view) and remember when, for the tracker's catch-up."""
         cam = ex.require_camera()
         st["t_encode"] = time.time()
-        if mode == "localize":
+        if locating:
             st["pose"] = ex.link.state()                          # where the drone is and how it is turned when the picture is taken
         res = _cam(cam.encode, source)
         st["image_id"] = res["image_id"]
@@ -85,7 +89,7 @@ def _zoom_stages(a, mode="zoom"):
 
     def grab(ex, st):
         cam = ex.require_camera()
-        if mode != "localize":                                    # (localize does not move the view: a tracking in progress goes on)
+        if not locating:                                          # (localizing, or orbiting, does not move the view: a tracking in progress goes on)
             ex.stop_tracking("another camera command")            # the view is about to move: anything following must let go
         if tracking and not cam.is_dry_run:
             from ..tracking import Recorder, cv
@@ -109,7 +113,7 @@ def _zoom_stages(a, mode="zoom"):
             ex.stop_tracking("nothing found")                     # the recorder of a track plan is of no use any more
             raise ExecError(f"no '{st['noun']}' found, in the current view or in the whole field of view: the view was not moved")
         st["boxes"] = boxes
-        if mode == "localize":                                    # every match gets a position
+        if locating:                                              # every match gets a position
             st["box"], st["final"], note = None, None, ""
             return shown(ex, res, f"found {len(boxes)} '{st['noun']}'")
         if tracking:                                              # one object to follow: the biggest match
@@ -155,6 +159,7 @@ def _zoom_stages(a, mode="zoom"):
             raise ExecError(problems[0])
         rows.sort(key=lambda r: r["distance_m"])
         noun = st["noun"]
+        st["center"] = (rows[0]["lat"], rows[0]["lon"])           # (for an orbit: the nearest match)
         head = geolocate.describe(rows[0], f"'{noun}'" if len(rows) == 1 else f"nearest '{noun}'")
         extra = [f"{i}: {geolocate.describe(r)}" for i, r in enumerate(rows[1:], 2)]
         if problems:
@@ -165,9 +170,21 @@ def _zoom_stages(a, mode="zoom"):
                f"drone heading {pose.heading:.0f}°, roll {pose.roll:+.1f}°, pitch {pose.pitch:+.1f}°)")
         return "\n      ".join([head] + extra + [why, f"(flat ground at the height of home, drone {pose.rel_alt:.1f} m up, camera tilted down {model['mount']['pitch_down_deg']:g}°)"])
 
+    def circle(ex, st):
+        from .flight import MAX_ORBIT_RADIUS, _orbit_run
+        lat, lon = st["center"]
+        s = ex.link.state()
+        n, e = ne_between(s.lat, s.lon, lat, lon)
+        if math.hypot(n, e) > MAX_ORBIT_RADIUS:                   # (the gate cannot know it: the centre was found just now)
+            raise ExecError(f"'{st['noun']}' is placed {math.hypot(n, e):.0f} m away: an orbit through where the drone is would be a circle that wide "
+                            f"(limit {MAX_ORBIT_RADIUS:.0f} m), the position is probably wrong")
+        return _orbit_run(ex, lat, lon)
+
     stages = [("grab and encode the current view", grab), (f"detect '{target}' in it", detect)]
-    if mode == "localize":
+    if locating:
         stages.append((f"compute where '{target}' is on the ground", where))
+        if mode == "orbit":
+            stages.append((f"orbit around '{target}'", circle))
     else:
         stages.append((f"zoom the camera on '{target}'", zoom))
     if tracking:
@@ -187,6 +204,10 @@ def _localize_stages(a):
     return _zoom_stages(a, "localize")
 
 
+def _orbit_object_stages(a):
+    return _zoom_stages(a, "orbit")
+
+
 def _run_stages(ex, stages):
     """A tool with stages outside a plan (a call made by hand): the stages one after the other, including the ones a stage adds (the search in the whole view)."""
     state, queue, out = {}, list(stages), None
@@ -203,6 +224,10 @@ def _track_run(ex, target):
 
 def _localize_run(ex, target):
     return _run_stages(ex, _localize_stages({"target": target}))
+
+
+def _orbit_object_run(ex, target):
+    return _run_stages(ex, _orbit_object_stages({"target": target}))
 
 
 def _stop_track_run(ex):
@@ -273,6 +298,16 @@ register(Tool("localize", "camera", "find TARGET with the VLM and compute its GP
                     "the horizon)",
               examples=(("localize the person", "localize the person"), ("what is the person GPS", "localize the person"),
                         ("donne la position GPS de la voiture", "localize the car"))))
+register(Tool("orbit_object", "camera", "find TARGET with the VLM, compute its GPS position, and orbit it for one lap",
+              (Arg("target", str),), text("circle", "orbit_object", "target", "circle TARGET"),
+              lambda a: f"orbit around '{a['target']}'", run=_orbit_object_run, check=_zoom_on_check, stages=_orbit_object_stages,
+              needs_airborne=True, needs_telemetry=True, moves_vehicle=True,
+              notes="TARGET is an **English** noun phrase, always `the ...`. Encodes the current view (the whole field of view if it is not there), "
+                    "finds the object, computes its position on a flat ground like `localize` (camera 20 degrees down, drone height above home), then orbits around the "
+                    "nearest match: the radius is the drone's distance from it, same altitude, one lap, then it holds. Not found, or not placeable: nothing flies. "
+                    "`orbit LAT LON` is the same orbit around coordinates you give",
+              examples=(("orbit around the table", "circle the table"), ("fais le tour de la voiture", "circle the car"),
+                        ("circle around the person", "circle the person"))))
 register(Tool("stop_track", "camera", "stop following the tracked object", (),
               noargs("untrack"), lambda a: "stop tracking", run=_stop_track_run,
               notes="Does nothing if nothing is being tracked. The camera stays where it is",

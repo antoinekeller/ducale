@@ -194,7 +194,7 @@ class ZoomPlan(unittest.TestCase):
 
     def test_a_tool_without_stages_is_still_one_step(self):
         from ducale.registry import TOOLS
-        self.assertEqual([n for n, t in TOOLS.items() if t.stages], ["zoom_on", "track", "localize"])
+        self.assertEqual([n for n, t in TOOLS.items() if t.stages], ["zoom_on", "track", "localize", "orbit_object"])
 
 
 class SameGeometryAsTheVisionApi(unittest.TestCase):

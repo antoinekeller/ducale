@@ -222,6 +222,27 @@ def gen_orbit(rng, lang, pool):
     return pick(rng, T_ORBIT[lang], pool).format(lat=lat, lon=lon), [call("orbit", lat=lat, lon=lon)]
 
 
+# Orbit around an object (orbit_object, compact `circle the table`): the drone finds it, computes where it is and orbits it. The numbers form (`orbit LAT LON`)
+# is gen_orbit; here a noun phrase, as for zoom_on / track / localize (never the drone itself).
+T_ORBIT_OBJECT = {
+    "en": ["orbit around {t}", "circle around {t}", "fly around {t}", "do a circle around {t}", "orbit {t}", "go around {t} in a circle",
+           "fly a circle around {t}", "do an orbit around {t}", "circle {t}", "find {t} and orbit around it", "find {t} and fly around it",
+           "make a circle around {t}", "fly in a circle around {t}", "do a lap around {t}", "orbit once around {t}"],
+    "fr": ["orbite autour {dt}", "tourne autour {dt}", "fais un cercle autour {dt}", "fais le tour {dt}", "fais une orbite autour {dt}",
+           "vole en cercle autour {dt}", "tourne en rond autour {dt}", "trouve {t} et fais le tour", "fais un tour autour {dt}",
+           "fais un tour complet autour {dt}", "décris un cercle autour {dt}", "trouve {t} et orbite autour"],
+}
+
+
+def gen_orbit_object(rng, lang, pool):
+    global _TAG
+    t_txt, label = track_target(rng, lang, pool)
+    tag = _TAG
+    text = pick(rng, T_ORBIT_OBJECT[lang], pool).format(t=t_txt, dt=fr_de(t_txt))
+    _TAG = tag
+    return text, [call("orbit_object", target=label)]
+
+
 SIMPLE = {
     "arm": {"en": ["arm", "arm the motors", "arm the drone", "get ready to fly", "arm it", "spin up the motors"],
             "fr": ["arme le drone", "arme les moteurs", "arme", "prépare-toi à voler", "active les moteurs"]},
@@ -1067,9 +1088,9 @@ QUERY_KEYS = list(T_QUERY)
 SINGLE = [(gen_move, 12), (gen_move_verb, 12), (gen_move2, 5), (gen_takeoff, 6), (gen_alt, 6), (gen_speed, 5),
           (gen_rotate, 8), (gen_look, 3), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
           (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12), (gen_see, 18),
-          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 7), (gen_zoom_on_confusable, 8), (gen_orbit, 5)]
+          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 7), (gen_zoom_on_confusable, 8), (gen_orbit, 5), (gen_orbit_object, 6)]
 CHAINABLE = [(gen_move, 3), (gen_move_verb, 3), (gen_takeoff, 2), (gen_alt, 2), (gen_speed, 1), (gen_rotate, 3),
-             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 1), (gen_zoom_on_confusable, 2), (gen_orbit, 1)]
+             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 1), (gen_zoom_on_confusable, 2), (gen_orbit, 1), (gen_orbit_object, 1)]
 JOIN = {"en": [" then ", " and then ", ", then ", " and ", ". Then ", ", after that "],
         "fr": [" puis ", " et ensuite ", ", puis ", " et ", ". Ensuite ", ", après "]}
 
@@ -1143,7 +1164,7 @@ def make_split(rng, n, pool, seen=None):
         global _TAG
         _TAG = None
         text, calls = gen(rng, lang, pool)
-        tag = _TAG if any(c["fn"] in ("zoom_on", "track", "localize") for c in calls) else None
+        tag = _TAG if any(c["fn"] in ("zoom_on", "track", "localize", "orbit_object") for c in calls) else None
         text = noisy(rng, text, lang, pool)
         if text in texts or (seen and text in seen):
             continue

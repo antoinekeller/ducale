@@ -84,8 +84,7 @@ Flight
   distance from the centre (at least 3 m) so that it enters the orbit at once; same altitude; clockwise; nose to the centre; speed 5 m/s (`sqrt(3 x radius)` for small circles). Tested with the dry-run link and a mocked MAVLink (the message
   is the one tried on SITL on 2026-11-18: accepted, POSCTL / orbit sub-mode, held the radius within 0.3 m, `DO_SET_MODE` LOITER stopped it). **Not yet run through ducale on SITL**: take off, `orbit` around a point 30 m
   away, watch the mode and the distance, `hover`. PX4's own limits on the radius and speed are not measured (a huge radius may be clamped or refused; the gate caps the distance at 1000 m). **One lap by default, the step stays running until it is flown, then it holds (2026-11-19; `ORBIT_LAPS`).** Left: radius, speed,
-  direction and laps from the sentence ("orbit 20 m around ...", "counter-clockwise", "two laps"; a lap is `2*pi*radius/speed`, then hover); "orbit around the person" (the position from `localize`: the drone must then orbit
-  where the camera sees it; the two tools are ready for it); a negative radius (counter-clockwise), a far centre and the yaw behaviours were never tried; the real drone.
+  direction and laps from the sentence ("orbit 20 m around ...", "counter-clockwise", "two laps"; a lap is `2*pi*radius/speed`, then hover); "orbit around the person" is DONE in the code (`circle the person`, `orbit_object`: localize, then orbit; docs/ducale.md), **needs the v16 retrain** (the data is in the generator) and a try on the real drone; a negative radius (counter-clockwise), a far centre and the yaw behaviours were never tried; the real drone.
 
 Calibration
 - **Camera intrinsics: first result in, a second recording would improve it** (docs/calibration.md, `tools/calibration/`). Done: fisheye
