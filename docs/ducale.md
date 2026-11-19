@@ -303,8 +303,12 @@ Where is it, on the map? `ducale` finds the object like `zoom on` does (the curr
 ✓ 1  grab and encode the current view                 encoded in 2.0 s
 ✓ 2  detect 'the person' in it                        found 1 'person'
 ✓ 3  compute where 'the person' is on the ground      'person': 47.000163, 8.000084  (18.2 m away, bearing 011° N, ±2.1 m)
+        (pixel 1845,1259 looks 4° to the right of the nose and 29° below the horizon; drone heading 30°, roll +0.0°, pitch +0.0°)
         (flat ground at the height of home, drone 10.0 m up, camera tilted down 20°)
 ```
+
+The line with the pixel is there to check an answer by eye: **which way the pixel looks relative to the nose** (right or left, how many degrees) and how far below the horizon, with the heading and attitude that were used. The bearing of the answer is the heading plus that
+angle to the right; if it is not what you see in the image, one of them is wrong (the pose, or the camera model).
 
 The chain: the pixel where the object touches the ground (the middle of the bottom edge of its box) -> a ray through the lens (the fisheye intrinsics of
 `docs/calibration.md`, undone by Newton's method) -> the drone's frame (the camera looks **20° below the nose**: `mount` in `ducale/camera_model.json`) -> north / east / down with the

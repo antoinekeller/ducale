@@ -109,7 +109,8 @@ def compass(bearing_deg):
 
 def locate(pixel, pose, model=None):
     """The ground point seen at `pixel` (u, v) from `pose` (a link.State: lat, lon, rel_alt, roll, pitch, heading).
-    Returns {lat, lon, north_m, east_m, distance_m (horizontal), bearing_deg, range_m (along the ray), depression_deg, sigma_m};
+    Returns {lat, lon, north_m, east_m, distance_m (horizontal), bearing_deg, range_m (along the ray), depression_deg (below the horizon),
+    azimuth_deg (from the nose, positive = to the right), pixel, sigma_m};
     raises ValueError with the reason when there is no such point (on the ground, above the horizon, no position)."""
     model = model or load_model()
     if any(math.isnan(x) for x in (pose.lat, pose.lon)):
@@ -131,8 +132,9 @@ def locate(pixel, pose, model=None):
     s_side = dist * math.radians(SIGMA_AZIMUTH_DEG)
     sigma = math.sqrt(s_range ** 2 + s_side ** 2 + SIGMA_GNSS_M ** 2)
     lat, lon = offset_latlon(pose.lat, pose.lon, north, east)
+    azimuth = (bearing - pose.heading + 180.0) % 360.0 - 180.0         # relative to the nose: positive = to the right
     return {"lat": lat, "lon": lon, "north_m": north, "east_m": east, "distance_m": dist, "bearing_deg": bearing,
-            "range_m": t, "depression_deg": depression, "sigma_m": sigma}
+            "range_m": t, "depression_deg": depression, "sigma_m": sigma, "azimuth_deg": azimuth, "pixel": (pixel[0], pixel[1])}
 
 
 def describe(r, noun=None):

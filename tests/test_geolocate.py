@@ -86,6 +86,17 @@ class Signs(unittest.TestCase):
         self.assertAlmostEqual(n, 0.0, delta=1e-3)
         self.assertAlmostEqual(e, r["distance_m"], delta=1e-3)
 
+    def test_the_azimuth_is_relative_to_the_nose_and_the_bearing_is_the_heading_plus_it(self):
+        for heading in (0.0, 15.9, 200.0, 350.0):
+            for dx in (-700, 0, 650):
+                r = g.locate((CX + dx, CY), pose(heading=heading), MODEL)
+                self.assertAlmostEqual(((heading + r["azimuth_deg"]) % 360.0), r["bearing_deg"] % 360.0, places=6)
+                if dx:
+                    self.assertEqual(r["azimuth_deg"] > 0, dx > 0)                    # to the right of the image = to the right of the nose
+                else:
+                    self.assertAlmostEqual(r["azimuth_deg"], 0.0, places=6)
+                self.assertEqual(r["pixel"], (CX + dx, CY))
+
     def test_the_uncertainty_grows_toward_the_horizon(self):
         near = g.locate((CX, CY + 500), pose(), MODEL)
         far = g.locate((CX, CY - 300), pose(), MODEL)
@@ -229,6 +240,7 @@ class Tool(unittest.TestCase):
         self.assertIn(f"{lat:.6f}, {lon:.6f}", last)                                # to the micro-degree: 11 cm
         self.assertIn("'person':", last)
         self.assertIn("flat ground at the height of home, drone 10.0 m up, camera tilted down 20°", last)
+        self.assertRegex(last, r"looks \d+° to the (right|left) of the nose and \d+° below the horizon; drone heading 30°, roll \+0\.0°, pitch \+0\.0°")
 
     def test_the_object_point_can_be_the_middle_of_the_box_instead_of_its_feet(self):
         import json

@@ -159,7 +159,11 @@ def _zoom_stages(a, mode="zoom"):
         extra = [f"{i}: {geolocate.describe(r)}" for i, r in enumerate(rows[1:], 2)]
         if problems:
             extra.append(f"({len(problems)} more not placed: {problems[0]})")
-        return "\n      ".join([head] + extra + [f"(flat ground at the height of home, drone {pose.rel_alt:.1f} m up, camera tilted down {model['mount']['pitch_down_deg']:g}°)"])
+        r = rows[0]                                               # what the answer was made of, to check it by eye: where the pixel looks, relative to the nose
+        side = "right" if r["azimuth_deg"] >= 0 else "left"
+        why = (f"(pixel {r['pixel'][0]:.0f},{r['pixel'][1]:.0f} looks {abs(r['azimuth_deg']):.0f}° to the {side} of the nose and {r['depression_deg']:.0f}° below the horizon; "
+               f"drone heading {pose.heading:.0f}°, roll {pose.roll:+.1f}°, pitch {pose.pitch:+.1f}°)")
+        return "\n      ".join([head] + extra + [why, f"(flat ground at the height of home, drone {pose.rel_alt:.1f} m up, camera tilted down {model['mount']['pitch_down_deg']:g}°)"])
 
     stages = [("grab and encode the current view", grab), (f"detect '{target}' in it", detect)]
     if mode == "localize":
