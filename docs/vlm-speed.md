@@ -1,47 +1,19 @@
-# moondream2 on TensorRT
+# VLM speed on the Jetson: what was measured
 
-Goal: run the VLM (moondream2, `vikhyatk/moondream2` revision `6b714b26`) on TensorRT instead of PyTorch/CUDA on the
-Jetson, **without quantisation** (bf16 weights, as in the checkpoint), and measure VRAM and inference time of both.
-Code: `platform/jetson/services/drone-ai/trt/` (deployed to `/home/nano/drone-ai/trt/` by `scripts/deploy.sh trt`).
+moondream2 (`vikhyatk/moondream2` revision `6b714b26`) runs on the Jetson Orin Nano (8 GB, 15 W mode) as int8 PyTorch/CUDA (`drone_ai_server.py`, `int8_loader.py`,
+`int8_kernels.py`, `decode_graph.py`). This page keeps what was measured while making it faster, including **a TensorRT port that was built, measured and then removed**.
+The benchmark that produced the numbers is `platform/jetson/services/drone-ai/bench.py` (deployed to `/home/nano/drone-ai/bench.py` by `scripts/deploy.sh bench`).
 
-## How it is built
-
-```
-thor (RTX 4090)                                    Jetson (TensorRT 10.3, sm_87)
-  export_onnx.py  torch -> ONNX (bf16)   ──scp──►  build_engines.py  ONNX -> vision.plan, text.plan
-  compare_e2e.py  torch vs TensorRT                runtime.attach(model, plans)  swaps the model's three hooks
-```
-
-- 13 engines: the **vision encoder** (`[N,3,378,378]` crops -> `[N,729,1152]`, run in chunks of at most 4 crops) and the
-  **text step** in 12 groups of 2 consecutive decoder layers (`TEXT_GROUPS`; each over T new tokens, three optimisation
-  profiles: T=1 decode, the 730-token image at position 0 with an empty cache, and the prompt after it, T<=128 in chunks). The embedding lookup, `lm_head`, the vision projection, the box/point heads, sampling and the
-  tokenizer stay in PyTorch (tiny, and then exactly the model's own code).
-- `runtime.attach` replaces `_vis_enc`, `_prefill` and `_decode_one_tok`, the hooks the model already has for
-  `torch.compile`. `encode_image`, `query`, `caption`, `detect`, `point` and `EncodedImage` work unchanged.
-- The KV cache stays in the model's buffers (views of one tensor). The text engine reads the cache (positions < pos)
-  and the keys/values of the new tokens separately (two matmuls, one softmax) and returns the new keys/values, which the
-  host writes with one `index_copy_`. Concatenating them in the graph would copy 400 MB per token.
-- **Strongly typed** networks: the engine uses exactly the dtypes of the ONNX graph, TensorRT never picks a lower precision.
-- Numerics: PyTorch's kernels compute softmax, layer norm and gelu in fp32 internally and round to bf16. A plain bf16 graph
-  rounds after every elementary operation and was 3x further from the fp32 truth than PyTorch; with norm and gelu written out
-  in fp32 (`modules.Num`) the engine is as close to the fp32 truth as PyTorch is (vision: 0.024 / 0.052 / 0.022 / 0.027
-  vs PyTorch 0.0235 / 0.054 / 0.021 / 0.028 relative error on four images). The vision attention is left as the plain
-  SDPA op so that TensorRT fuses it (see below); the text step keeps fp32 scores (two-part attention, no fusion possible).
-- Engines are specific to the GPU and the TensorRT version: build them on the machine that runs them.
-
-## Building on the Jetson (what went wrong first)
-
-The builder needs far more RAM than the weights: the vision engine (0.8 GB of weights) peaks at about 4 GB resident, and the
-text engine built in one piece needs more than the board has. An exhausted Jetson does not kill the process, it hangs and
-**reboots** (the first attempt did, and left no log: the journal is not persistent). So: one engine per process
-(`build_all.sh text0 text1 ...`), the text part in 2-layer groups (about 2.5 GB peak each), `vlm-server` stopped, and a guard in
-`build_all.sh` that kills the build below 350 MB available. `memlog.sh` writes a fsynced 1 Hz trace of memory, GPU load and
-temperature. A workspace cap of 512 MB was too small for the prompt-prefill profile ("could not find any implementation"):
-768 MB and `PREFILL_MAX=128` build.
+**The TensorRT code is gone from the repo** (it gave no gain, see below). Everything is in git history: the last commit that has it is `a037d18`, e.g.
+`git show a037d18:platform/jetson/services/drone-ai/trt/build_engines.py`, or `git checkout a037d18 -- platform/jetson/services/drone-ai/trt` to bring the whole folder back
+(it also had the ONNX export, the runtime hooks, the PyTorch-vs-TensorRT comparison tools and the W8A8 calibration). What it was, in four lines: the vision encoder and the text decoder (12 groups of 2 layers) exported to ONNX in bf16,
+built into 13 strongly typed TensorRT 10.3 engines on the Jetson itself (plans are specific to the GPU), and swapped into the model's three `torch.compile` hooks (`_vis_enc`, `_prefill`, `_decode_one_tok`) so that
+the rest of the model worked unchanged. Building needed about 4 GB of RAM per engine, and an exhausted Jetson hangs and reboots (it did once, with no log: the journal is not persistent), hence one engine per process,
+2-layer groups and a memory guard.
 
 ## Result on the Jetson Orin Nano (8 GB, 15 W mode, default clocks, vlm-server stopped)
 
-`run_bench.sh`: three images (lena, parking, f450), greedy decoding, 3 repetitions, each backend in its own process.
+`bench.py` (a script then ran each mode in its own process): three images (lena, parking, f450), greedy decoding, 3 repetitions, each backend in its own process.
 Memory is the system-wide increase (CPU and GPU share one pool).
 
 | | int8 PyTorch (vlm-server today) | bf16 PyTorch | bf16 TensorRT |
@@ -66,7 +38,7 @@ A bare PyTorch CUDA context (with cuBLAS) costs only 221 MB.
   `gemm_mha` kernel (125 ms) and the engine takes 519 ms.
 - The bf16 weights (about 3.9 GB with the embeddings and `lm_head`) are the memory problem, not the CUDA runtime. Less memory
   needs fewer bytes per weight (weight-only int8/fp8 or int4), i.e. quantisation, with a fast kernel instead of today's.
-- Not measured: the TensorRT engines against PyTorch on the Jetson with `compare_e2e.py` (too much memory for both in one
+- Not measured: the TensorRT engines against PyTorch on the Jetson side by side (too much memory for both in one
   process); the 9 saved greedy answers per backend agree in 7 of 9 cases (TensorRT vs bf16) and 5 of 9 (int8 vs bf16).
 
 ## Is the output the same?
@@ -83,7 +55,7 @@ decoder following the PyTorch token path (teacher forcing) so one flip does not 
 
 TensorRT disagrees with PyTorch exactly as much as PyTorch disagrees with itself when only its attention kernel changes.
 Short answers ("is it day or night?", counts, colours, boxes) are identical; long free-form answers (captions) diverge at a
-near-tie and then take another, equally valid path. `python compare_e2e.py PLAN_DIR|--control IMAGE...` reproduces this.
+near-tie and then take another, equally valid path.
 
 ## After this: the int8 path was the problem, and it is fixed without TensorRT
 
@@ -107,7 +79,7 @@ the differences are paraphrases at near-ties. Decode is now bound by PyTorch's k
 ## INT8 TensorRT for the vision encoder (W8A8): tried, not viable with plain post-training quantisation
 
 The idea: Orin's tensor cores run int8 at twice the bf16 rate, and the vision encoder (1.1 s of the 1.8 s encoding) is
-compute-bound. `quant_vision.py` builds the encoder with explicit Q/DQ nodes (per-channel int8 weights, per-tensor int8
+compute-bound. A tool (`quant_vision.py`, removed with the rest, see above) built the encoder with explicit Q/DQ nodes (per-channel int8 weights, per-tensor int8
 activations at the input of every block's qkv, proj, fc1 and fc2; attention, norms, gelu and softmax unchanged), calibrated on
 6 images, evaluated on 4 held-out ones against an fp32 run (relative error of the features: bf16 0.021 to 0.054):
 

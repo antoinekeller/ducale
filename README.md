@@ -38,7 +38,7 @@ platform/jetson/   what is deployed on the Jetson: camera/RTSP, VLM + LLM server
 scripts/           deploy.sh + manifest.sh (laptop to Jetson), thor.sh (laptop to the training box)
 tools/calibration/ camera calibration: the checkerboard, the estimation, the result (intrinsics_3840x2160.json)
 tests/             offline tests, no hardware needed
-docs/              architecture, api, ducale, testing, drone-ai, llm-training, zoom-api, vision-api, network, calibration
+docs/              architecture, api, ducale, testing, drone-ai, llm-training, zoom-api, vision-api, vlm-speed, network, calibration
 ```
 
 ## Camera calibration
@@ -83,6 +83,7 @@ The laptop environment is `requirements-dev.txt`.
 | `docs/ducale.md` | the commands, the safety gate, running it on the Jetson, cautions for the real vehicle |
 | `docs/drone-ai.md` | the model server (int8 moondream2; Qwen is served by ducale.service), memory on the Jetson |
 | `docs/llm-training.md` | data, training, results, the frozen test set |
+| `docs/vlm-speed.md` | what was measured to make the VLM fast on the Jetson (int8 kernels, CUDA graph) and the TensorRT port that was tried and removed |
 | `docs/calibration.md` | the camera's intrinsics: result, the models compared, what limits it |
 | `platform/jetson/README.md` | deploying to the Jetson, video streaming, vision API, network, secrets |
 

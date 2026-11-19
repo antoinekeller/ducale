@@ -58,17 +58,15 @@ checked in the code; otherwise it is a guess and says so.
   To do: add a `max_crops` option to the VLM server (default unchanged), run 12/8/6 on real camera frames and typical questions
   with greedy decoding on the Jetson (`vlm-server` stopped), compare the answers and the timings. `8` is the likely candidate (keeps
   the vertical resolution); `6` only for coarse questions such as "describe the scene". Not for `zoom_on`/detect without checking it.
-  Also tried and rejected as a speed-up (no gain, see docs/tensorrt.md): the HF quantised variants (GGUF, ONNX); llama.cpp has no
+  Also tried and rejected as a speed-up (no gain, see docs/vlm-speed.md): the HF quantised variants (GGUF, ONNX); llama.cpp has no
   detect/point and would mean a second runtime in an already swapping Jetson.
 - **Qwen takes about 30 s to load on the Jetson (was about 7 s).** The model file reads in about 4 s but does not stay in the page
   cache; the Jetson has under 1.2 GB available with the VLM server running and uses swap. Not yet known where the rest goes
   (imports, CUDA setup, memory pressure): time the phases in `qwen_worker`. The first VLM encode after a quiet spell is also
   slower (3.4 s vs 2 s), probably the GPU clock idling at 306 MHz; `sudo jetson_clocks` would pin it (untested).
-- **moondream2 on TensorRT: done as an experiment, no gain (docs/tensorrt.md).** bf16 TensorRT engines (validated: same outputs as
-  PyTorch within bf16 noise) are not faster than PyTorch bf16 on the Orin Nano and use more memory (5.1 vs 4.2 GB): vision is
-  compute-bound, decode is bandwidth-bound. Left to try: TensorRT with weight-only int8 (only if it runs a fused dequantise
-  kernel; test on one text group first), which is the only way TensorRT could beat the fixed PyTorch int8 path on memory.
-  W8A8 INT8 for the vision encoder was tried and does not work with plain calibration (activation outliers; see docs/tensorrt.md).
+- **moondream2 on TensorRT: tried, measured, no gain, and the code is removed (docs/vlm-speed.md; last commit that had it: `a037d18`).** bf16 TensorRT engines (same outputs as PyTorch within bf16 noise) were not faster than PyTorch bf16 on the Orin Nano and used more memory (5.1 vs 4.2 GB): vision is
+  compute-bound, decode is bandwidth-bound. W8A8 INT8 for the vision encoder does not work with plain calibration (activation outliers). The only thing left that could beat the PyTorch int8 path on memory is weight-only int8 under TensorRT with a fused dequantise
+  kernel, which was not tried: reconsider only if memory becomes the problem.
 
 ## Ideas (not started; written down from a brainstorm, nothing here is checked against the code)
 

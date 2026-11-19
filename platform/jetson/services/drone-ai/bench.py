@@ -1,13 +1,15 @@
-"""Benchmark moondream2 on the machine it runs on: memory and time per stage.
+"""Benchmark moondream2 on the Jetson: memory and time per stage, for the int8 path the service runs and for plain bf16.
 
-    python bench.py int8|bf16|trt [--plans DIR] [--images A B ..] [--reps N] [--json FILE]
+    python bench.py ctx|int8|bf16 [--images A B ..] [--reps N] [--graph] [--json FILE]
 
-  int8   what vlm-server runs today (int8_loader: int8 linears, bf16 activations, PyTorch/CUDA)
+  ctx    PyTorch's CUDA runtime alone (context + cuBLAS), no model: the floor of every number below
+  int8   what vlm-server runs (int8_loader: int8 linears, bf16 activations, PyTorch/CUDA); --graph also replays the decode step as a CUDA graph (decode_graph.py)
   bf16   the checkpoint as it is (no quantisation), PyTorch/CUDA
-  trt    the engines of build_engines.py, bf16 (the PyTorch model without block weights + attach)
 
-Memory is read from the system (MemAvailable, sampled at 50 Hz: the Jetson's CPU and GPU share one pool and TensorRT
-allocates outside PyTorch's allocator) and from CUDA (mem_get_info). Greedy decoding, so answers can be compared."""
+Run each mode in its own process (memory is only comparable that way), with vlm-server stopped (the Jetson has no room for both), e.g.
+    for m in ctx int8 bf16; do /home/nano/vlm/env/bin/python3 bench.py $m --json $m.json; done
+Memory is read from the system (MemAvailable, sampled at 50 Hz: the Jetson's CPU and GPU share one pool) and from CUDA (mem_get_info). Greedy decoding, so
+answers can be compared between runs (the server samples at temperature 0.5: only greedy output is reproducible). Results and what they led to: docs/vlm-speed.md."""
 import argparse
 import json
 import os
@@ -20,12 +22,34 @@ import torch
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-sys.path.insert(1, os.path.dirname(HERE))      # int8_loader.py sits next to trt/
+sys.path.insert(0, HERE)                        # int8_loader.py, decode_graph.py
 if os.environ.get("LOADER_DIR"):                # try another int8_loader.py without deploying it
     sys.path.insert(0, os.environ["LOADER_DIR"])
-from common import GREEDY, QUESTIONS, REPO, REVISION, load_model, snapshot
 
+REVISION = "6b714b26eea5cbd9f31e4edb2541c170afa935ba"
+REPO = "vikhyatk/moondream2"
+GREEDY = {"temperature": 0}
+QUESTIONS = [
+    "describe the scene. Answer in a single short sentence.",
+    "What is in this image?",
+    "Is it day or night? Answer in a single short sentence.",
+    "how many people are there?",
+    "What colour is the main object?",
+]
+
+
+def snapshot():
+    return os.path.expanduser(f"~/.cache/huggingface/hub/models--vikhyatk--moondream2/snapshots/{REVISION}")
+
+
+def load_model(device="cuda"):
+    """-> the MoondreamModel (HfMoondream.model), bf16 on `device`, KV caches allocated."""
+    from transformers import AutoModelForCausalLM
+    # by repo id + pinned revision (not the snapshot folder: transformers would copy only part of the helper modules)
+    hf = AutoModelForCausalLM.from_pretrained(REPO, revision=REVISION, trust_remote_code=True, dtype=torch.bfloat16,
+                                              device_map=device, local_files_only=True).eval()
+    hf._setup_caches()
+    return hf.model
 
 def mem_available_mib():
     for line in open("/proc/meminfo"):
@@ -81,8 +105,7 @@ class Timers:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["ctx", "int8", "bf16", "trt"])
-    ap.add_argument("--plans", default="plans")
+    ap.add_argument("mode", choices=["ctx", "int8", "bf16"])
     ap.add_argument("--images", nargs="*", default=["/home/nano/vlm/lena.png", "/home/nano/vlm/parking.png", "/home/nano/vlm/f450.png"])
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--json")
@@ -108,13 +131,8 @@ def main():
         from int8_loader import load_moondream_int8
         hf = load_moondream_int8(snapshot(), log=lambda *x: None)
         hf._setup_caches(); m = hf.model
-    elif a.mode == "bf16":
-        m = load_model()
     else:
-        from runtime import attach, load_for_trt
-        hf = load_for_trt(log=lambda *x: None)
-        hf._setup_caches(); m = hf.model
-        attach(m, a.plans)
+        m = load_model()
     if a.graph:
         import decode_graph
         decode_graph.enable(m)

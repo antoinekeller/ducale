@@ -69,24 +69,8 @@ MANIFEST=(
   "qwen|platform/jetson/services/ducale/wait-for-vlm|/home/nano/drone-ai/bin/wait-for-vlm|775|nano"
   "qwen|platform/jetson/services/ducale/ducale.service|/etc/systemd/system/ducale.service|644|root"
 
-  # moondream2 on TensorRT (experimental, not used by the service yet): ONNX export, engine build, runtime hooks and the
-  # PyTorch-vs-TensorRT comparison tools, see docs/tensorrt.md. Engines are built on the Jetson (plans are specific to the GPU).
-  "trt|platform/jetson/services/drone-ai/trt/bench.py|/home/nano/drone-ai/trt/bench.py|664|nano"
-  "trt|platform/jetson/services/drone-ai/trt/build_all.sh|/home/nano/drone-ai/trt/build_all.sh|775|nano"
-  "trt|platform/jetson/services/drone-ai/trt/memlog.sh|/home/nano/drone-ai/trt/memlog.sh|775|nano"
-  "trt|platform/jetson/services/drone-ai/trt/build_engines.py|/home/nano/drone-ai/trt/build_engines.py|664|nano"
-  "trt|platform/jetson/services/drone-ai/trt/run_bench.sh|/home/nano/drone-ai/trt/run_bench.sh|775|nano"
-  "trt|platform/jetson/services/drone-ai/trt/check_modules.py|/home/nano/drone-ai/trt/check_modules.py|664|nano"
-  "trt|platform/jetson/services/drone-ai/trt/common.py|/home/nano/drone-ai/trt/common.py|664|nano"
-  "trt|platform/jetson/services/drone-ai/trt/compare_e2e.py|/home/nano/drone-ai/trt/compare_e2e.py|664|nano"
-  "trt|platform/jetson/services/drone-ai/trt/engine.py|/home/nano/drone-ai/trt/engine.py|664|nano"
-  "trt|platform/jetson/services/drone-ai/trt/export_onnx.py|/home/nano/drone-ai/trt/export_onnx.py|664|nano"
-  "trt|platform/jetson/services/drone-ai/trt/modules.py|/home/nano/drone-ai/trt/modules.py|664|nano"
-  "trt|platform/jetson/services/drone-ai/trt/noise_floor.py|/home/nano/drone-ai/trt/noise_floor.py|664|nano"
-  "trt|platform/jetson/services/drone-ai/trt/quant_vision.py|/home/nano/drone-ai/trt/quant_vision.py|664|nano"
-  "trt|platform/jetson/services/drone-ai/trt/noise_vision.py|/home/nano/drone-ai/trt/noise_vision.py|664|nano"
-  "trt|platform/jetson/services/drone-ai/trt/runtime.py|/home/nano/drone-ai/trt/runtime.py|664|nano"
-  "trt|platform/jetson/services/drone-ai/trt/test_vision.py|/home/nano/drone-ai/trt/test_vision.py|664|nano"
+  # the benchmark of the VLM on the Jetson (int8 / bf16, CUDA graph): a tool, run by hand with vlm-server stopped, never restarts anything
+  "bench|platform/jetson/services/drone-ai/bench.py|/home/nano/drone-ai/bench.py|664|nano"
 
   # the `vlm` console: a plain HTTP client, so changing it never reloads the model
   "console|platform/jetson/services/vlm/vlm|/home/nano/vlm/vlm|775|nano"
@@ -115,7 +99,7 @@ declare -A RESTART=(
   [model]=""                # no restart here: ducale.service picks up a new run when it is restarted (deploy.sh qwen, or systemctl restart ducale)
   [qwen]="ducale"           # the model service: restarting it reloads the model (about 30 s)
   [console]=""
-  [trt]=""                  # nothing runs it as a service
+  [bench]=""                # a tool run by hand
   [ducale]=""
   [image]="image-server"
   [vision]="vision-api"
