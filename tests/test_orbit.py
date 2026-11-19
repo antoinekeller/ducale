@@ -12,6 +12,7 @@ sys.path.insert(0, ROOT)
 from ducale import link as L
 from ducale.agent import Agent
 from ducale.events import StepFailed, StepFinished, Unsafe
+from ducale.errors import ExecError, StopRequested
 from ducale.executor import Executor
 from ducale.geometry import ne_between, offset_latlon
 from ducale.language import decode, encode, validate_calls
@@ -122,6 +123,126 @@ class Mavlink(unittest.TestCase):
         self.assertEqual(s.mode, "POSCTL.ORBIT")
 
 
+class CirclingLink(DryRunLink):
+    """A vehicle that really circles: every poll of a wait moves it 0.2 s along the circle (simulated time, nothing sleeps)."""
+    simulated = False
+
+    def __init__(self, state, clockwise=True, stall=False, on_poll=None):
+        super().__init__(state, echo=False)
+        self.clockwise, self.stall, self.on_poll, self.polls, self.circle, self.angle = clockwise, stall, on_poll, 0, None, 0.0
+
+    def orbit(self, lat, lon, amsl, radius_m, speed_ms):
+        super().orbit(lat, lon, amsl, radius_m, speed_ms)
+        n, e = ne_between(lat, lon, self.s.lat, self.s.lon)
+        self.circle, self.angle = (lat, lon, radius_m, speed_ms), math.atan2(e, n)
+
+    def wait_until(self, pred, timeout, period=0.2):
+        t = 0.0
+        while t <= timeout:
+            if pred(self.s):
+                return True
+            if self.circle and self.s.mode.endswith("ORBIT") and not self.stall:
+                lat, lon, r, v = self.circle
+                self.angle += (1 if self.clockwise else -1) * v / r * period
+                self.s.lat, self.s.lon = offset_latlon(lat, lon, r * math.cos(self.angle), r * math.sin(self.angle))
+                self.polls += 1
+                if self.on_poll:
+                    self.on_poll(self.polls)
+            t += period
+        return False
+
+
+class TheLap(unittest.TestCase):
+    """The step is done only when the drone has flown the lap, and the orbit is then ended by holding position."""
+
+    def run_orbit(self, link, laps=1):
+        ex = Executor(link)
+        lat, lon = offset_latlon(*HOME, 30.0, 40.0)                                # 50 m from the drone
+        return ex, lat, lon, flight._orbit_run(ex, lat, lon, laps)
+
+    def test_the_step_lasts_a_full_lap_then_holds(self):
+        link = CirclingLink(flying())
+        ex, lat, lon, text = self.run_orbit(link)
+        lap_polls = 2 * math.pi * 50.0 / 5.0 / 0.2                                 # a lap of 50 m at 5 m/s, in 0.2 s polls: about 314
+        self.assertGreater(link.polls, lap_polls - 3)
+        self.assertLess(link.polls, lap_polls + 8)                                 # and it stops right after the lap, not later
+        self.assertTrue(text.startswith("orbited "), text)
+        self.assertIn("1 lap", text)
+        self.assertIn("radius 50 m", text)
+        self.assertIn("holding position", text)
+        self.assertEqual(link.s.mode, "AUTO.HOLD")
+        self.assertIn("DO_SET_MODE custom main=AUTO sub=LOITER", link.sent[-1])
+        self.assertLess(link.sent.index([m for m in link.sent if "DO_ORBIT" in m][0]), len(link.sent) - 1)       # the hold came after the orbit command
+
+    def test_a_counter_clockwise_circle_also_counts_as_a_lap(self):
+        link = CirclingLink(flying(), clockwise=False)
+        self.run_orbit(link)
+        self.assertGreater(link.polls, 300)
+        self.assertEqual(link.s.mode, "AUTO.HOLD")
+
+    def test_two_laps_take_twice_as_long(self):
+        one, two = CirclingLink(flying()), CirclingLink(flying())
+        self.run_orbit(one, 1)
+        self.run_orbit(two, 2)
+        self.assertAlmostEqual(two.polls / one.polls, 2.0, delta=0.05)
+
+    def test_zero_laps_is_an_orbit_that_goes_on_until_stopped(self):
+        link = CirclingLink(flying())
+        ex, lat, lon, text = self.run_orbit(link, 0)
+        self.assertIn("`hover` (or Esc) stops it", text)
+        self.assertEqual(link.s.mode, "POSCTL.ORBIT")                              # not held: still orbiting
+
+    def test_a_drone_that_does_not_circle_times_out_and_is_held(self):
+        link = CirclingLink(flying(), stall=True)
+        with self.assertRaisesRegex(ExecError, "did not complete the lap"):
+            self.run_orbit(link)
+        self.assertEqual(link.s.mode, "AUTO.HOLD")                                 # it is not left orbiting
+
+    def test_escape_during_the_lap_stops_the_wait(self):
+        link = CirclingLink(flying())
+        ex = Executor(link)
+        link.on_poll = lambda n: ex.stop() if n == 40 else None                    # the user presses Esc a little way into the lap
+        lat, lon = offset_latlon(*HOME, 30.0, 40.0)
+        with self.assertRaises(StopRequested):
+            flight._orbit_run(ex, lat, lon)
+        self.assertLess(link.polls, 60)
+
+
+class Counter(unittest.TestCase):
+    def positions(self, centre, radius, start_deg, steps_deg):
+        angle = math.radians(start_deg)
+        for d in steps_deg:
+            angle += math.radians(d)
+            lat, lon = offset_latlon(*centre, radius * math.cos(angle), radius * math.sin(angle))
+            yield State(lat=lat, lon=lon)
+
+    def feed(self, steps, laps=1, start=0.0):
+        c = flight.LapCounter(*HOME, laps=laps)
+        results = [c.feed(s) for s in self.positions(HOME, 30.0, start, steps)]
+        return c, results
+
+    def test_it_counts_through_north_where_the_bearing_wraps(self):
+        steps = [10] * 40                                                                 # starts at 300 degrees, crosses north (0 / 360)
+        c, done = self.feed(steps, start=300.0)
+        self.assertAlmostEqual(c.total, math.radians(sum(steps[1:])), delta=0.01)         # the first position only says where it is
+        self.assertFalse(any(done[:34]))
+        self.assertTrue(done[-1])
+
+    def test_jitter_backwards_does_not_count_twice(self):
+        steps = [20, -10] * 10                                                            # 10 degrees net per pair
+        c, _ = self.feed(steps)
+        self.assertAlmostEqual(c.total, math.radians(sum(steps[1:])), delta=0.01)
+        self.assertFalse(c.done())
+
+    def test_it_is_done_a_few_degrees_early_and_fraction_reports_progress(self):
+        self.assertTrue(self.feed([1] * 359)[0].done())                                   # 358 of 360 degrees: inside the 3 degree tolerance
+        self.assertFalse(self.feed([1] * 356)[0].done())                                  # 355 degrees: not yet
+        c2, _ = self.feed([1] * 361, laps=2)
+        self.assertAlmostEqual(c2.fraction, 0.5, delta=0.01)
+        self.assertFalse(c2.done())
+        self.assertFalse(flight.LapCounter(*HOME, laps=0).done())                         # 0 laps: never
+
+
 class InAPlan(unittest.TestCase):
     def test_it_orbits_from_where_it_is_with_the_distance_as_radius_at_the_same_altitude(self):
         lat, lon = offset_latlon(*HOME, 30.0, 40.0)                                # 50 m from the drone
@@ -131,14 +252,15 @@ class InAPlan(unittest.TestCase):
         self.assertIn("radius 50 m", text)
         self.assertIn("5.0 m/s clockwise", text)
         self.assertIn("10 m up", text)
-        self.assertIn("`hover`", text)
+        self.assertIn("dry run: the 1 lap not flown, then hold", text)
         entry = [m for m in link.sent if "DO_ORBIT" in m][0]
         self.assertIn("radius=50.0", entry)
         self.assertIn("speed=5.00", entry)
         self.assertIn("alt_amsl=498.00", entry)                                    # the same altitude
         n, e = ne_between(lat, lon, link.s.lat, link.s.lon)
         self.assertAlmostEqual(math.hypot(n, e), 50.0, delta=0.5)                  # it did not have to move: it was on the circle
-        self.assertEqual(link.s.mode, "POSCTL.ORBIT")
+        self.assertIn("DO_SET_MODE custom main=AUTO sub=LOITER", link.sent[-1])    # the orbit is ended by holding position
+        self.assertEqual(link.s.mode, "AUTO.HOLD")
 
     def test_over_the_centre_it_flies_out_to_the_minimum_radius(self):
         link, events = plan(f"orbit {HOME[0]:.6f} {HOME[1]:.6f}")

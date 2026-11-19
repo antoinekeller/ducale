@@ -3,8 +3,10 @@
 Each tool's check() runs on the safety gate's predicted state (see safety.Sim) and returns an error text or None;
 run() gets the Executor (link, camera, speed, wait(), go()) and returns the line shown as the step's result."""
 import math
+import time
 
 from ..compact import fmt, need, noargs, num, numbers, optional_number
+from ..errors import ExecError
 from ..geometry import NAN, angle_diff, body_to_ne, ne_between, offset_latlon
 from ..registry import Arg, Compact, Tool, register
 
@@ -125,6 +127,7 @@ def _goto_compact():
 # -- orbit around a GPS position: the radius is the drone's own distance from it, so that it is on the circle at once
 MIN_ORBIT_RADIUS = 3.0         # m: when the drone is (almost) over the centre, it flies out to this radius
 MAX_ORBIT_RADIUS = 1000.0      # m: a centre farther than this is a typo, not an orbit (it would be a circle of kilometres)
+ORBIT_LAPS = 1                 # laps flown before the orbit is ended (the drone then holds its position); 0 = go on until stopped
 ORBIT_SPEED = 5.0              # m/s tangential, the default
 ORBIT_MAX_ACCEL = 3.0          # m/s2 sideways the circle may ask for (v^2 / radius): a small circle gets a lower speed, v = sqrt(3 x radius), 0.5 m/s at least
 
@@ -149,7 +152,34 @@ def _orbit_check(sim, a, lim):
     return None
 
 
-def _orbit_run(ex, lat, lon):
+class LapCounter:
+    """The angle travelled around the centre, from the drone's positions: feed it each position, ask whether the laps are done.
+    The bearing from the centre to the drone grows when the circle is clockwise; the sum is of the signed steps (each wrapped to -pi..pi), so it
+    does not jump at north and a position that jitters back does not count twice."""
+
+    def __init__(self, lat, lon, laps=ORBIT_LAPS):
+        self.lat, self.lon, self.laps, self.prev, self.total = lat, lon, laps, None, 0.0
+
+    def feed(self, st):
+        north, east = ne_between(self.lat, self.lon, st.lat, st.lon)
+        angle = math.atan2(east, north)
+        if self.prev is not None:
+            self.total += (angle - self.prev + math.pi) % (2 * math.pi) - math.pi
+        self.prev = angle
+        return self.done()
+
+    def done(self):
+        return self.laps > 0 and abs(self.total) >= 2 * math.pi * self.laps - 0.05      # 0.05 rad (3 degrees): the poll may be a step late
+
+    @property
+    def fraction(self):
+        return min(1.0, abs(self.total) / (2 * math.pi * self.laps)) if self.laps else 0.0
+
+
+def _orbit_run(ex, lat, lon, laps=ORBIT_LAPS):
+    """Start the orbit, wait until the drone is on the circle, then stay in this step for the laps (one by default), and end the orbit by holding
+    position. The step is done only then: while the drone circles, the plan shows it running (and Esc ends it, holding the vehicle)."""
+    t0 = time.time()
     s = ex.link.state()
     north, east = ne_between(lat, lon, s.lat, s.lon)                    # from the centre to the drone
     distance = math.hypot(north, east)
@@ -161,9 +191,22 @@ def _orbit_run(ex, lat, lon):
         return st.mode.endswith("ORBIT") and abs(math.hypot(n, e) - radius) <= max(3.0, 0.3 * radius)
 
     ex.wait(on_the_circle, 15 + 2 * abs(radius - distance) / speed, "did not enter the orbit")
-    return (f"orbiting {lat:.6f}, {lon:.6f}: radius {radius:.0f} m"
-            f"{' (the drone was ' + format(distance, '.0f') + ' m from it)' if radius - distance > 0.5 else ''}, {speed:.1f} m/s clockwise, "
-            f"{s.rel_alt:.0f} m up, nose to the centre; `hover` (or Esc) stops it")
+    how = (f"radius {radius:.0f} m{' (the drone was ' + format(distance, '.0f') + ' m from it)' if radius - distance > 0.5 else ''}, "
+           f"{speed:.1f} m/s clockwise, {s.rel_alt:.0f} m up, nose to the centre")
+    if getattr(ex.link, "simulated", False) or not laps:
+        if laps and getattr(ex.link, "simulated", False):
+            ex.link.hold()
+            return f"orbit around {lat:.6f}, {lon:.6f}: {how}; dry run: the {laps} lap{'s' if laps > 1 else ''} not flown, then hold"
+        return f"orbiting {lat:.6f}, {lon:.6f}: {how}; `hover` (or Esc) stops it"
+    counter = LapCounter(lat, lon, laps)
+    lap_s = 2 * math.pi * radius / speed
+    try:
+        ex.wait(counter.feed, laps * lap_s * 1.5 + 20, f"did not complete {'the lap' if laps == 1 else str(laps) + ' laps'}")
+    except ExecError:
+        ex.link.hold()                                                  # it is not circling as it should: do not leave it orbiting
+        raise
+    ex.link.hold()                                                      # the laps are flown: end the orbit where the drone is
+    return (f"orbited {lat:.6f}, {lon:.6f}: {laps} lap{'s' if laps > 1 else ''} in {time.time() - t0:.0f} s ({how}); holding position")
 
 
 def _orbit_compact():
@@ -258,7 +301,8 @@ register(Tool("orbit", "flight", "circle around a GPS position, at the current a
               lambda a: f"orbit around {a['lat']:.6f}, {a['lon']:.6f}",
               run=_orbit_run, check=_orbit_check, needs_airborne=True,
               notes="MAV_CMD_DO_ORBIT: the radius is the drone's distance from the centre (at least 3 m), so it is on the circle at once; same altitude; "
-                    "clockwise; nose to the centre. It never ends by itself: `hover` or Esc stops it, any other flight command replaces it",
+                    "clockwise; nose to the centre. The step lasts for ONE full lap (the drone's positions are followed), then the drone holds its position; "
+                    "Esc during the lap stops it at once (holding)",
               examples=(("orbit around 37.411670, -121.998513", "orbit 37.41167 -121.998513"),)))
 register(Tool("set_altitude", "flight", "go to altitude A, metres above home", (Arg("alt_m", float, M),),
               numbers("alt", ("alt_m",), "alt A"), lambda a: f"go to altitude {a['alt_m']:g} m",

@@ -164,7 +164,7 @@ GPS coordinate is about 1 m.
 | `hover` | `hover` | hold position |
 | `mv F R U` | `move_relative` | move relative to the vehicle, metres; forward, right and up in the body frame, e.g. `mv 10 0 0` |
 | `goto LAT LON ALT` | `goto_gps` | go to a GPS position; `-` as the altitude keeps the current one |
-| `orbit LAT LON` | `orbit` | circle around a GPS position, at the current altitude, starting from where the drone is; MAV_CMD_DO_ORBIT: the radius is the drone's distance from the centre (at least 3 m), so it is on the circle at once; same altitude; clockwise; nose to the centre. It never ends by itself: `hover` or Esc stops it, any other flight command replaces it |
+| `orbit LAT LON` | `orbit` | circle around a GPS position, at the current altitude, starting from where the drone is; MAV_CMD_DO_ORBIT: the radius is the drone's distance from the centre (at least 3 m), so it is on the circle at once; same altitude; clockwise; nose to the centre. The step lasts for ONE full lap (the drone's positions are followed), then the drone holds its position; Esc during the lap stops it at once (holding) |
 | `alt A` | `set_altitude` | go to altitude A, metres above home |
 | `rot DEG / face DEG` | `rotate` | turn, relative or to an absolute heading; `rot`: positive is clockwise; `face`: 0 = north, 90 = east |
 | `speed S` | `set_speed` | set the speed, m/s |
@@ -248,14 +248,18 @@ so the camera (20° down) looks at it all the way round.
 
 ```
 > orbit around 37.411670, -121.998513
-  model: orbit 37.41167 -121.998513
+  model: orbit 37.411670 -121.998513
   plan: orbit around 37.411670, -121.998513
-  [1/1] orbit around 37.411670, -121.998513 ... orbiting 37.411670, -121.998513: radius 50 m, 5.0 m/s clockwise, 10 m up, nose to the centre; `hover` (or Esc) stops it
+  [1/1] orbit around 37.411670, -121.998513 ... (running: the drone is circling)
+        orbited 37.411670, -121.998513: 1 lap in 82 s (radius 65 m, 5.0 m/s clockwise, 11 m up, nose to the centre); holding position
 ```
 
-The step waits until the vehicle reports the orbit mode (position control, orbit sub-mode) and is within 3 m (or 30 %) of the radius, then ends: **the orbit goes on**, DO_ORBIT never ends by itself. `hover` (or Esc) stops it, and any other flight
-command replaces it (`orbit ...` then `land` lands). The gate wants the drone flying with a GPS fix, refuses invalid coordinates, and refuses a centre more than 1000 m away (`MAX_ORBIT_RADIUS` in `ducale/tools/flight.py`: the radius
-is the distance, so a typo in the coordinates would be a circle of kilometres); the distance is measured from where the plan leaves the drone, so `forward 500 m` then `orbit ...` is judged from there. If the drone is over the centre it flies out to 3 m first.
+**The step lasts for one full lap.** After sending the command it waits until the vehicle reports the orbit mode (position control, orbit sub-mode) and is within 3 m (or 30 %) of the radius, then follows the drone's positions
+around the centre (`LapCounter` in `ducale/tools/flight.py`: the angle travelled, summed step by step, so north does not break it and a jitter backwards does not count twice) until the angle reaches a full turn (3° early: the poll can be a
+step late). The step shows as running (spinner, time) all that while and is done only then; **the orbit is then ended by holding position** (`DO_SET_MODE` LOITER, the same as `hover`). So a lap of 65 m at 5 m/s is a step of about 80 s.
+**Esc during the lap stops it at once** and holds the vehicle, like any step. If the drone does not circle (the lap is not done in 1.5 times its time plus 20 s) the step fails with "did not complete the lap" and the drone is held, not left orbiting.
+`ORBIT_LAPS` (1) in the same file sets the number of laps; 0 would mean "go on until `hover` or Esc" (not reachable from a sentence yet). The gate wants the drone flying with a GPS fix, refuses invalid coordinates, and refuses a centre more than 1000 m away
+(`MAX_ORBIT_RADIUS`: the radius is the distance, so a typo in the coordinates would be a circle of kilometres); the distance is measured from where the plan leaves the drone, so `forward 500 m` then `orbit ...` is judged from there. If the drone is over the centre it flies out to 3 m first. In a `--dry-run` nothing flies, so the lap is not waited for ("dry run: the 1 lap not flown, then hold").
 In manual mode it asks before starting, like the other flight actions. Not set from the sentence for now: radius, speed, direction, number of laps (see the backlog).
 
 ### Tracking: `track the person`, `suis la voiture`, `untrack`

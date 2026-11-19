@@ -318,6 +318,8 @@ class DryRunLink:
     def state(self):
         return replace(self.s)
 
+    simulated = True          # nothing really moves: a step that waits for the vehicle to do something over time (a lap of an orbit) does not wait
+
     def wait_until(self, pred, timeout, period=0.2):
         return pred(self.s)
 
