@@ -31,11 +31,11 @@ MAVLink goes to PX4 (UDP 14540 for the simulator, `tcp:127.0.0.1:5760` on the Je
 | land / atterris | `land` | `MAV_CMD_DO_SET_MODE` custom main=AUTO sub=LAND, waits until disarmed (120 s) |
 | come back home / retourne à la maison | `rtl` | `MAV_CMD_NAV_RETURN_TO_LAUNCH`, waits until disarmed (300 s). Needs the drone to be flying |
 | stop | `hover` | `MAV_CMD_DO_SET_MODE` AUTO sub=LOITER: holds position. Needs the drone to be flying |
-| go forward by 10m | `mv 10 0 0` | `COMMAND_INT MAV_CMD_DO_REPOSITION` to a point 10 m ahead (forward, right, up are in the drone's own frame), waits until it has arrived and settled |
+| go forward by 10m | `mv 10 0 0` | `COMMAND_INT MAV_CMD_DO_REPOSITION` to a point 10 m ahead (forward, right, up are in the drone's own frame) **with the current heading as the yaw (param4), so the drone translates and does not turn**, waits until it has arrived and settled |
 | recule de 3 m | `mv -3 0 0` | same, 3 m backwards |
 | go left 5 meters | `mv 0 -5 0` | same, 5 m to the left |
 | go to 47.39774, 8.54559 | `goto 47.39774 8.54559 -` | `DO_REPOSITION` to that latitude and longitude, `-` keeps the current altitude |
-| go to altitude 30 m | `alt 30` | `DO_REPOSITION` on the spot, to 30 m above home |
+| go to altitude 30 m | `alt 30` | `DO_REPOSITION` on the spot, to 30 m above home (heading held) |
 | turn right 90 degrees | `rot 90` | `DO_REPOSITION` on the spot with a yaw 90 degrees clockwise, waits until the heading is within 5 degrees |
 | tourne de 45 degrés à gauche | `rot -45` | same, counter-clockwise |
 | face east | `face 90` | same, to an absolute heading (0 = north, 90 = east) |

@@ -94,11 +94,18 @@ def _move_check(sim, a, lim):
     return sim.go(sim.n + dn, sim.e + de, sim.z + u, lim)
 
 
+def hold_yaw(heading_deg):
+    """The yaw to send with a reposition so that the drone KEEPS its heading while it moves (radians, -pi..pi, from north). Without it
+    (yaw NaN) PX4 points the nose along the way it goes: 'go right 20 m' would turn the drone to face right."""
+    return math.radians(heading_deg if heading_deg <= 180 else heading_deg - 360)
+
+
 def _move_run(ex, forward_m, right_m, up_m):
+    """A translation only: the heading is held (see hold_yaw), whichever way the drone goes."""
     s = ex.link.state()
     n, e = body_to_ne(forward_m, right_m, s.heading)
     lat, lon = offset_latlon(s.lat, s.lon, n, e)
-    return ex.go(lat, lon, s.alt_amsl + up_m)
+    return ex.go(lat, lon, s.alt_amsl + up_m, yaw_rad=hold_yaw(s.heading))
 
 
 def _goto_check(sim, a, lim):
@@ -230,7 +237,7 @@ def _alt_check(sim, a, lim):
 
 def _alt_run(ex, alt_m):
     s = ex.link.state()
-    return ex.go(s.lat, s.lon, s.home_amsl + alt_m)
+    return ex.go(s.lat, s.lon, s.home_amsl + alt_m, yaw_rad=hold_yaw(s.heading))
 
 
 def _rotate_check(sim, a, lim):

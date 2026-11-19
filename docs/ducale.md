@@ -208,6 +208,8 @@ Not covered: distance from home, altitude, size of a move, obstacles, terrain, n
 Motion is a MAVLink `DO_REPOSITION` (lat/lon as int x 1e7, altitude AMSL, so every user altitude is converted from
 "above home" with `home_amsl = alt_amsl - rel_alt`), then the executor waits until the vehicle is there and settled
 (horizontal < 0.8 m, vertical < 0.5 m, ground speed and vertical speed < 0.4 m/s) or times out and stops the plan.
+**Moves are translations: the heading is held.** `go right 20 m`, `go backward 20 m` and every other relative move (and an altitude change) send the drone's *current heading* as the yaw of the reposition command (`hold_yaw` in `ducale/tools/flight.py`, DO_REPOSITION param4, in radians from north, -pi to pi). Without it (yaw NaN) PX4 points the nose along the way it goes, so a move to the right turned the drone to face right. `goto` (a GPS position) still leaves the yaw to the autopilot. A turn is its own command (`rotate`).
+
 Rotation waits for a heading within 5 degrees. Takeoff arms first when needed and waits for the altitude minus 0.5 m.
 `land` and `hover` use PX4 modes; speed is `DO_CHANGE_SPEED`. A failed step stops the plan; later steps are skipped.
 
