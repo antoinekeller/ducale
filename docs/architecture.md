@@ -67,7 +67,7 @@ on the laptop against the simulator. Each turn shows how the prompt became a cal
  ◇ understood  zoomon the flowers                (qwen 0.5B, 0.5 s)
  ◇ plan        1 camera.zoom_on                  ✓ safety ok
    ▸ 1 zoom_on 'the flowers' … found 2, zoom x4.1 ✓
- battery 78% │ GPS 3D, 14 sats │ alt 12 m │ HOLD │ zoom x4.1 │ VLM ready
+ battery 78% │ Hold · Flying │ GPS 3D, 14 sats │ alt 12 m │ zoom x4.1
 ```
 
 The agent already yields every step as an event (`ducale/events.py`) and the plain CLI only renders them; the TUI is a

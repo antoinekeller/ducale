@@ -129,13 +129,13 @@ the two test setups (PX4 SITL without camera, the Jetson's camera and VLM withou
      ✓ 1  take off (default altitude)   at 2.5 m
      ▸ 2  move forward 10 m, right 0 m, up 0 m
  ❯ tell the drone what to do
- battery 78% 15.8 V │ GPS 3D, 14 sats │ alt 2.5 m │ hdg 90° │ ARMED AUTO.TAKEOFF │ no camera
+ battery 78% 15.8 V │ Hold · Flying │ GPS 3D, 14 sats │ alt 2.5 m │ zoom x3
 ```
 
 - Every prompt is a turn: how it was understood (the model's command and its latency), the plan with each step's status
   (`○` waiting, `▸` running, `✓` done, `✗` failed) and its result, or the safety gate's reasons for rejecting it.
-- The status bar shows the battery, GPS fix, altitude, heading, flight mode and arming, and with a camera the zoom and
-  the VLM state. It updates while a step is running (every poll of the executor), and once a second when idle.
+- The status bar shows the battery, then the flight mode and the status in words (`Position · Ready to fly`, `Hold · Flying`, `Orbit · Flying`, `Stabilized · Not ready`; `ducale/status.py`), the GPS fix, the altitude, and with a camera the zoom
+  (and `tracking ...` while it follows something). The heading and a working VLM are not shown; the VLM appears only when it is not working (`VLM loading`, `VLM failed`, ...). It updates while a step is running (every poll of the executor), and once a second when idle.
 - **Esc or Ctrl-C holds the vehicle**: the running step stops waiting and the vehicle is put in hold, also when nothing
   is running. Ctrl-D on an empty line, or `/quit`, leaves; with text
   typed Ctrl-D deletes to the right as in a shell, and it does not leave while a command is running. Up and down walk through the history (`~/.ducale_history`). `/state`, `/hold`

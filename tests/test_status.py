@@ -108,3 +108,16 @@ class InTheBar(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(make_app is None, "textual not installed")
+class TheVlmOnlyWhenItIsNotWorking(unittest.IsolatedAsyncioTestCase):
+    async def test_the_vlm_is_named_when_it_is_loading_or_down_and_silent_when_ready(self):
+        app, link = make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.pause(0.5)
+            for state, shown in (("ready", False), ("dry-run", False), ("loading", True), ("failed", True), ("camera unreachable", True)):
+                app.info["vlm"] = state
+                bar = app._status_text()
+                self.assertEqual(f"VLM {state}" in bar, shown, (state, bar))
+            self.assertNotIn("hdg", bar)

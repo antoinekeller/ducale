@@ -578,14 +578,17 @@ class DucaleApp(App):
         else:
             volts = "" if math.isnan(st.battery_v) else f" {st.battery_v:.1f} V"
             parts += [f"battery {st.battery_pct}%{volts}" if st.battery_pct >= 0 else "battery ?", status.label(st),
-                      f"GPS {GPS_FIX.get(st.gps_fix, st.gps_fix)}, {st.sats} sats", f"alt {st.rel_alt:.1f} m", f"hdg {st.heading:.0f}°"]
+                      f"GPS {GPS_FIX.get(st.gps_fix, st.gps_fix)}, {st.sats} sats", f"alt {st.rel_alt:.1f} m"]
         if self.loading:
             parts.append("loading model…")
         if self.camera is None:
             parts.append("no camera (looking)" if self.retry.get("camera") else "no camera")
         else:
             zoom = self.info.get("zoom")
-            parts += [f"zoom x{zoom:g}" if zoom else "zoom ?", f"VLM {self.info.get('vlm', '?')}"]
+            parts.append(f"zoom x{zoom:g}" if zoom else "zoom ?")
+            vlm = self.info.get("vlm", "?")
+            if vlm not in ("ready", "dry-run"):                  # nothing to say when it works: only when it is loading, down or unknown
+                parts.append(f"VLM {vlm}")
             if self.info.get("tracking"):
                 parts.append(f"tracking {self.info['tracking']}")
         return " │ ".join(parts)
