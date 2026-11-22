@@ -180,7 +180,7 @@ Tooling
 
 - The terminal UI has never run on a real PX4 or on the Jetson. `textual` is not installed on the Jetson yet
   (`pip install --user textual`; the plain prompt works meanwhile). Its memory use there is unmeasured (about 0.8 GB free).
-- A bare `ducale` on the Jetson looking for the Pixhawk through mavlink-router (`tcp:127.0.0.1:5760`) has not been tried.
+- A bare `ducale` on the Jetson looking for the Pixhawk through mavlink-router (`tcp:127.0.0.1:5760`) was tried on 2026-11-22 with the real Pixhawk on a desk: it connected but called the drone absent because the vehicle had no GPS position (fixed: it now connects without a position), and its retries leaked connections (fixed). Never tried with a GPS fix, and never flown from the Jetson.
 - No limit on distance, altitude or move size any more (by choice): a negative altitude or a move below ground goes to PX4.
 - A camera HTTP call cannot be interrupted midway by Esc.
 - `scripts/thor.sh` has never been run against thor.

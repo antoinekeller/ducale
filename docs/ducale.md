@@ -64,6 +64,27 @@ the terminal opens with the model already there; if you type `ducale` in the fir
   (`state` is `loading`, `ready` or `failed`). If it is down, `ducale` falls back to loading the model itself. Stop it with `sudo systemctl stop ducale`
   to free the memory; `disable` to not start it at boot.
 
+### The real drone: which MAVLink address, and "drone connected but ducale says no drone"
+
+The Pixhawk is wired to the Jetson (`/dev/ttyTHS1`, 921600 baud). `mavlink-router` (a service on the Jetson) reads it and offers it as a **TCP server on :5760** (any number of clients) and as UDP broadcast to the hotspot (QGC, port 14550). So:
+
+| where `ducale` runs | address | how |
+|---|---|---|
+| on the Jetson | `tcp:127.0.0.1:5760` | the launcher sets it: just type `ducale` |
+| on the laptop, USB link to the Jetson | `tcp:192.168.55.1:5760` | `ducale --connect tcp:192.168.55.1:5760` (or `DRONE_MAVLINK=...`) |
+| on the laptop, PX4 SITL | `udpin:0.0.0.0:14540` | the default of a bare `ducale` on the laptop |
+
+A bare `ducale` on the laptop only looks for the simulator, on purpose: it must never connect to the real vehicle by itself while you think you are in simulation.
+Only one program should use the SITL's 14540; the Jetson's 5760 takes many clients.
+
+`ducale` connects when it hears a **PX4 heartbeat** (autopilot 12; an ArduPilot or another GCS does not count), then asks for the position and attitude messages. **A vehicle with no GPS fix (indoors, on a desk) has no global position estimate, so it
+streams no `GLOBAL_POSITION_INT`**: before 2026-11-22 `ducale` called that "no drone (looking)" and retried every few seconds. Now it connects (the position is unknown, not zero) and says "drone connected ... no GPS position yet: flight commands wait for a 3D fix": telemetry
+questions work (battery, mode, attitude), and every flight command is refused with "no 3D GPS fix (fix type 0)" until the vehicle has a 3D fix. `GPS no GPS, 0 sats` in the status bar means the Pixhawk reports no GPS receiver at all (fix type 0), `no fix` that it has one and no satellites yet.
+A failed connection attempt also used to leave its TCP connection and its GCS heartbeat thread behind, one more at every retry (53 clients and 50 heartbeats a second after 20 minutes): fixed, each failed attempt now closes what it opened.
+
+To look at what an endpoint says, **sending nothing**: `.venv/bin/python tools/mavlink/peek.py [ADDRESS]` (default the Jetson over USB): who is on it (PX4? how many GCS clients?), armed, mode, GPS fix and satellites, attitude, battery, which streams, and whether a global position is there.
+On the Jetson: `systemctl status mavlink-router`, `journalctl -u mavlink-router -n 20` (a line "Connection accepted" every few seconds with no "closed" is a client that keeps reconnecting), `ss -ltn | grep 5760`.
+
 Install it with `scripts/deploy.sh ducale` (the package goes to `~/drone-ai/ducale/`, the launcher to
 `~/drone-ai/bin/ducale`), then once on the Jetson `ln -s ~/drone-ai/bin/ducale ~/.local/bin/ducale`.
 

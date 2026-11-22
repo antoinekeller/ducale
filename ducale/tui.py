@@ -485,7 +485,10 @@ class DucaleApp(App):
                 self.agent.attach(got["link"], self.camera)
                 old.close()
                 self.info["state"] = None
-                self._event("ok", "drone connected", f"PX4  ·  {got['link'].conn}")
+                if getattr(got["link"], "no_position", False):
+                    self._event("warn", "drone connected", f"PX4  ·  {got['link'].conn}  ·  no GPS position yet: flight commands wait for a 3D fix")
+                else:
+                    self._event("ok", "drone connected", f"PX4  ·  {got['link'].conn}")
             if "camera" in got:
                 self.agent.attach(self.link, got["camera"])
                 self._event("ok", "camera API connected", got["camera"].url)

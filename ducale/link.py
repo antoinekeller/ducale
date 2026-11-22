@@ -69,7 +69,11 @@ class State:
 class MavLink:
     """pymavlink connection to PX4. PX4 SITL sends to the onboard API on UDP 14540."""
 
-    def __init__(self, conn="udpin:0.0.0.0:14540", timeout=3):
+    HEARTBEAT_PERIOD = 1.0
+
+    def __init__(self, conn="udpin:0.0.0.0:14540", timeout=3, settle=10.0):
+        """Connect: wait up to `timeout` s for a PX4 heartbeat, then up to `settle` s for the first telemetry. A vehicle without a position estimate
+        (indoors, no GPS fix yet) still connects: its position is unknown (NaN) until it has one, and the gate refuses the flight commands meanwhile."""
         from pymavlink import mavutil
         self.m = mavutil.mavlink_connection(conn, source_system=255, source_component=190)
         self.msgs, self.acks = {}, {}
@@ -89,26 +93,29 @@ class MavLink:
             raise LinkError(f"no PX4 heartbeat on {conn} after {timeout}s")
         self.sys, self.comp = hb.get_srcSystem(), hb.get_srcComponent()
         self._lock = threading.Lock()
-        threading.Thread(target=self._heartbeat, daemon=True).start()  # PX4 wants a GCS heartbeat to arm
-        for msg_id, hz in ((1, 2), (24, 2), (33, 10), (74, 5), (245, 2), (30, 10)):    # 30 = ATTITUDE
-            self._cmd(CMD_SET_MESSAGE_INTERVAL, msg_id, 1e6 / hz, name="set_interval", check=False)
-        self._request(242)  # HOME_POSITION
-        self.msgs["HEARTBEAT"] = hb
-        wanted = ("GLOBAL_POSITION_INT", "GPS_RAW_INT", "SYS_STATUS", "EXTENDED_SYS_STATE", "HOME_POSITION")
-        end = time.time() + 10
-        while not all(t in self.msgs for t in wanted) and time.time() < end:
-            self._recv(0.2)
-        if "GLOBAL_POSITION_INT" not in self.msgs:
-            raise LinkError("connected, but no GLOBAL_POSITION_INT (no position estimate yet?)")
-        alt = self.get_param("MIS_TAKEOFF_ALT")
-        if alt is not None:
-            self.takeoff_alt = float(alt)
+        try:
+            threading.Thread(target=self._heartbeat, daemon=True).start()  # PX4 wants a GCS heartbeat to arm
+            for msg_id, hz in ((1, 2), (24, 2), (33, 10), (74, 5), (245, 2), (30, 10)):    # 30 = ATTITUDE
+                self._cmd(CMD_SET_MESSAGE_INTERVAL, msg_id, 1e6 / hz, name="set_interval", check=False)
+            self._request(242)  # HOME_POSITION
+            self.msgs["HEARTBEAT"] = hb
+            wanted = ("GLOBAL_POSITION_INT", "GPS_RAW_INT", "SYS_STATUS", "EXTENDED_SYS_STATE", "HOME_POSITION")
+            end = time.time() + settle
+            while not all(t in self.msgs for t in wanted) and time.time() < end:
+                self._recv(0.2)
+            self.no_position = "GLOBAL_POSITION_INT" not in self.msgs      # no estimate (yet): it comes by itself when there is one
+            alt = self.get_param("MIS_TAKEOFF_ALT")
+            if alt is not None:
+                self.takeoff_alt = float(alt)
+        except BaseException:
+            self.close()                    # a failed attempt must not leave its socket and its heartbeat thread behind (the retries add up)
+            raise
 
     def _heartbeat(self):
         while not self._closed:
             with self._lock:
                 self.m.mav.heartbeat_send(6, 8, 0, 0, 4)  # MAV_TYPE_GCS, MAV_AUTOPILOT_INVALID
-            time.sleep(1.0)
+            time.sleep(self.HEARTBEAT_PERIOD)
 
     def age(self):
         """Seconds since the autopilot last sent anything: how long it has been silent."""
@@ -189,9 +196,12 @@ class MavLink:
         if "HOME_POSITION" not in self.msgs and time.time() - self._home_req > 3:
             self._home_req = time.time()
             self._request(242)
-        g = self.msgs["GLOBAL_POSITION_INT"]
-        s = State(takeoff_alt=self.takeoff_alt, lat=g.lat / 1e7, lon=g.lon / 1e7, alt_amsl=g.alt / 1e3, rel_alt=g.relative_alt / 1e3,
-                  heading=(g.hdg / 100.0) if g.hdg != 65535 else 0.0, vz=g.vz / 100.0)
+        g = self.msgs.get("GLOBAL_POSITION_INT")
+        if g is None:                                  # no position estimate: unknown, not zero (the gate then refuses what needs a position)
+            s = State(takeoff_alt=self.takeoff_alt)
+        else:
+            s = State(takeoff_alt=self.takeoff_alt, lat=g.lat / 1e7, lon=g.lon / 1e7, alt_amsl=g.alt / 1e3, rel_alt=g.relative_alt / 1e3,
+                      heading=(g.hdg / 100.0) if g.hdg != 65535 else 0.0, vz=g.vz / 100.0)
         att = self.msgs.get("ATTITUDE")
         if att is not None:                           # the attitude the autopilot estimates: what the camera is looking along
             s.roll, s.pitch = math.degrees(att.roll), math.degrees(att.pitch)
