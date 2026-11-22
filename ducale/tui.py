@@ -19,6 +19,7 @@ from textual.widgets import Input, Static
 
 from . import connect
 from . import events as ev
+from . import status
 from .link import NoLink
 
 HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom sur les fleurs\", \"what is my battery?\"\n"
@@ -576,9 +577,8 @@ class DucaleApp(App):
             parts.append("telemetry …")
         else:
             volts = "" if math.isnan(st.battery_v) else f" {st.battery_v:.1f} V"
-            parts += [f"battery {st.battery_pct}%{volts}" if st.battery_pct >= 0 else "battery ?",
-                      f"GPS {GPS_FIX.get(st.gps_fix, st.gps_fix)}, {st.sats} sats", f"alt {st.rel_alt:.1f} m",
-                      f"hdg {st.heading:.0f}°", ("ARMED " if st.armed else "") + st.mode]
+            parts += [f"battery {st.battery_pct}%{volts}" if st.battery_pct >= 0 else "battery ?", status.label(st),
+                      f"GPS {GPS_FIX.get(st.gps_fix, st.gps_fix)}, {st.sats} sats", f"alt {st.rel_alt:.1f} m", f"hdg {st.heading:.0f}°"]
         if self.loading:
             parts.append("loading model…")
         if self.camera is None:

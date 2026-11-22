@@ -191,7 +191,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause(0.5)
             bar = str(app.query_one("#status", Static).render())
-        for want in ("battery 100%", "GPS 3D, 12 sats", "alt 0.0 m", "AUTO.READY", "zoom x3", "VLM dry-run"):
+        for want in ("battery 100%", "battery 100% 16.2 V │ Ready to fly │ GPS 3D, 12 sats", "alt 0.0 m", "zoom x3", "VLM dry-run"):
             self.assertIn(want, bar)
 
     async def test_the_status_bar_follows_the_vehicle_during_a_command(self):

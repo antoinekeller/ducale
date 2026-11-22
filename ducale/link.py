@@ -52,6 +52,8 @@ class State:
     armed: bool = False
     airborne: bool = False
     mode: str = "UNKNOWN"
+    mav_state: int = -1        # MAVLink system status of the heartbeat: 3 STANDBY (ready to fly), 4 ACTIVE, 5 CRITICAL...; -1 = not reported
+    landed_state: int = 0      # EXTENDED_SYS_STATE: 1 on the ground, 2 in the air, 3 taking off, 4 landing; 0 = not reported
     battery_pct: int = -1
     battery_v: float = NAN
     gps_fix: int = 0
@@ -211,6 +213,7 @@ class MavLink:
         hb = self.msgs.get("HEARTBEAT")
         if hb is not None:
             s.armed = bool(hb.base_mode & 128)
+            s.mav_state = getattr(hb, "system_status", -1)
             main, sub = (hb.custom_mode >> 16) & 0xFF, (hb.custom_mode >> 24) & 0xFF
             s.mode = MAIN_NAMES.get(main, f"MODE{main}")
             if main == MAIN_AUTO:
@@ -219,6 +222,7 @@ class MavLink:
                 s.mode += ".ORBIT"
         ext = self.msgs.get("EXTENDED_SYS_STATE")
         s.airborne = (ext.landed_state in (2, 3, 4)) if ext is not None else (s.armed and s.rel_alt > 1.0)
+        s.landed_state = ext.landed_state if ext is not None else 0
         if "SYS_STATUS" in self.msgs:
             ss = self.msgs["SYS_STATUS"]
             s.battery_pct = ss.battery_remaining
@@ -317,7 +321,7 @@ class DryRunLink:
         lat, lon = 47.397742, 8.545594
         self.s = state or State(lat=lat, lon=lon, alt_amsl=488.0, rel_alt=0.0, heading=0.0,
                                 gps_fix=3, sats=12, battery_pct=100, battery_v=16.2,
-                                mode="AUTO.READY", home_lat=lat, home_lon=lon)
+                                mode="AUTO.READY", mav_state=3, home_lat=lat, home_lon=lon)
         self.sent, self.echo = [], echo
 
     def _log(self, text):
