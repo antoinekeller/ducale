@@ -118,7 +118,7 @@ class Mavlink(unittest.TestCase):
         hb = mock.Mock(base_mode=128, custom_mode=(1 << 24) | (3 << 16))
         fake = mock.Mock()
         fake.msgs = {"GLOBAL_POSITION_INT": mock.Mock(lat=int(47.4e7), lon=int(8.5e7), alt=500000, relative_alt=10000, hdg=0, vz=0), "HEARTBEAT": hb}
-        fake.takeoff_alt, fake._home_req = 2.5, 1e18
+        fake.takeoff_alt, fake._home_req, fake.params = 2.5, 1e18, {}
         s = L.MavLink.state(fake)
         self.assertEqual(s.mode, "POSCTL.ORBIT")
 

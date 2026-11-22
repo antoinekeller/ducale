@@ -107,6 +107,48 @@ class WithoutAPosition(unittest.TestCase):
             link.close()
 
 
+class ConnectIsQuick(unittest.TestCase):
+    """Without a fix no position is coming: connect does not wait out `settle` for it (it took 10 s, then 3 s more for a parameter)."""
+    NOFIX = WithoutAPosition.TELEMETRY
+    POS = msg("GLOBAL_POSITION_INT", lat=int(47.4e7), lon=int(8.5e7), alt=500000, relative_alt=10000, hdg=9000, vz=0)
+
+    def timed(self, script, settle):
+        fake = FakeConn(script)
+        ack, param = quick()
+        with mock.patch("pymavlink.mavutil.mavlink_connection", return_value=fake), ack, param:
+            L.MavLink.HEARTBEAT_PERIOD = 0.05
+            try:
+                t0 = time.time()
+                link = L.MavLink("tcp:test:5760", timeout=0.5, settle=settle)
+                return link, fake, time.time() - t0
+            finally:
+                L.MavLink.HEARTBEAT_PERIOD = 1.0
+
+    def test_no_fix_returns_after_about_half_a_second_not_the_whole_settle_time(self):
+        link, fake, dt = self.timed([heartbeat()] + self.NOFIX, settle=5.0)
+        link.close()
+        self.assertLess(dt, 1.5)
+        self.assertTrue(link.no_position)
+
+    def test_a_3d_fix_waits_for_the_position_that_is_coming(self):
+        gps = msg("GPS_RAW_INT", fix_type=3, satellites_visible=9)
+        script = [heartbeat(), msg("SYS_STATUS", battery_remaining=87, voltage_battery=16200), gps]
+        link, fake, dt = self.timed(script + [msg("VFR_HUD", groundspeed=0.0)], settle=0.6)
+        link.close()
+        self.assertGreaterEqual(dt, 0.55)                 # waited for the position until `settle`
+        self.assertTrue(link.no_position)
+
+    def test_the_takeoff_altitude_answer_is_picked_up_later_without_blocking(self):
+        link, fake, dt = self.timed([heartbeat()] + self.NOFIX, settle=5.0)
+        try:
+            self.assertEqual(link.takeoff_alt, 2.5)
+            link.params["MIS_TAKEOFF_ALT"] = 7.0
+            link.state()
+            self.assertEqual(link.takeoff_alt, 7.0)
+        finally:
+            link.close()
+
+
 class AFailedAttemptLeavesNothingRunning(unittest.TestCase):
     def wait_quiet(self, fake, seconds=1.0):
         """True if the fake stops receiving heartbeats within `seconds`."""

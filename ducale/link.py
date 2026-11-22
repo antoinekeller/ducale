@@ -73,9 +73,11 @@ class MavLink:
 
     HEARTBEAT_PERIOD = 1.0
 
-    def __init__(self, conn="udpin:0.0.0.0:14540", timeout=3, settle=10.0):
-        """Connect: wait up to `timeout` s for a PX4 heartbeat, then up to `settle` s for the first telemetry. A vehicle without a position estimate
-        (indoors, no GPS fix yet) still connects: its position is unknown (NaN) until it has one, and the gate refuses the flight commands meanwhile."""
+    def __init__(self, conn="udpin:0.0.0.0:14540", timeout=3, settle=2.0):
+        """Connect: wait up to `timeout` s for a PX4 heartbeat, then for the first telemetry, at most `settle` s and usually about half a second: as soon as the
+        battery and the GPS state are known, and the position too when the GPS has a 3D fix (a vehicle that reports no fix will not send one: not worth waiting for).
+        A vehicle without a position estimate (indoors, no GPS fix yet) still connects: its position is unknown (NaN) until it has one, and the gate refuses the
+        flight commands meanwhile. What arrives later (position, home, the takeoff altitude parameter) is picked up by state()."""
         from pymavlink import mavutil
         self.m = mavutil.mavlink_connection(conn, source_system=255, source_component=190)
         self.msgs, self.acks = {}, {}
@@ -101,14 +103,16 @@ class MavLink:
                 self._cmd(CMD_SET_MESSAGE_INTERVAL, msg_id, 1e6 / hz, name="set_interval", check=False)
             self._request(242)  # HOME_POSITION
             self.msgs["HEARTBEAT"] = hb
+            self._request_param("MIS_TAKEOFF_ALT")      # the answer comes late on a busy link: not waited for, state() picks it up
             wanted = ("GLOBAL_POSITION_INT", "GPS_RAW_INT", "SYS_STATUS", "EXTENDED_SYS_STATE", "HOME_POSITION")
-            end = time.time() + settle
-            while not all(t in self.msgs for t in wanted) and time.time() < end:
-                self._recv(0.2)
+            start = time.time()
+            end = start + settle
+            while time.time() < end and not all(t in self.msgs for t in wanted):
+                if time.time() - start >= 0.5 and "SYS_STATUS" in self.msgs and "GPS_RAW_INT" in self.msgs and (
+                        "GLOBAL_POSITION_INT" in self.msgs or self.msgs["GPS_RAW_INT"].fix_type < 3):
+                    break                                                  # enough: a position that is coming has come, or none is coming
+                self._recv(0.1)
             self.no_position = "GLOBAL_POSITION_INT" not in self.msgs      # no estimate (yet): it comes by itself when there is one
-            alt = self.get_param("MIS_TAKEOFF_ALT")
-            if alt is not None:
-                self.takeoff_alt = float(alt)
         except BaseException:
             self.close()                    # a failed attempt must not leave its socket and its heartbeat thread behind (the retries add up)
             raise
@@ -182,6 +186,11 @@ class MavLink:
         with self._lock:
             self.m.mav.command_long_send(self.sys, self.comp, CMD_REQUEST_MESSAGE, 0, msg_id, 0, 0, 0, 0, 0, 0)
 
+    def _request_param(self, name):
+        """Ask for a parameter without waiting: the answer is stored by _recv in self.params."""
+        with self._lock:
+            self.m.mav.param_request_read_send(self.sys, self.comp, name.encode(), -1)
+
     def get_param(self, name, timeout=3.0):
         """Read one float parameter from the autopilot; None if it does not answer."""
         self.params.pop(name, None)
@@ -195,6 +204,8 @@ class MavLink:
     # -- telemetry
     def state(self):
         self._drain()
+        if "MIS_TAKEOFF_ALT" in self.params:               # asked at connect, answered when the link had time
+            self.takeoff_alt = float(self.params["MIS_TAKEOFF_ALT"])
         if "HOME_POSITION" not in self.msgs and time.time() - self._home_req > 3:
             self._home_req = time.time()
             self._request(242)
