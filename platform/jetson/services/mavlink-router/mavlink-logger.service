@@ -1,0 +1,15 @@
+[Unit]
+Description=Mavlink logger (PX4 ULog + telemetry log, from boot)
+After=mavlink-router.service
+Wants=mavlink-router.service
+
+[Service]
+Type=simple
+User=nano
+ExecStartPre=/bin/mkdir -p /home/nano/logs/mavlink
+ExecStart=/usr/bin/mavlink-routerd -c /etc/mavlink-router/logger.conf -l /home/nano/logs/mavlink -T
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

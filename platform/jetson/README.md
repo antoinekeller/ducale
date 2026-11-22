@@ -13,7 +13,7 @@ repo root with `scripts/deploy.sh`. The deploy tooling lives in
 ```
 services/
   video-streaming/   RTSP server + virtual zoom/gimbal (video-rtsp.py), unit file
-  mavlink-router/    main.conf (Pixhawk on /dev/ttyTHS1 -> TCP :5760 + UDP broadcast), debug.conf
+  mavlink-router/    main.conf (Pixhawk on /dev/ttyTHS1 -> TCP :5760 + UDP broadcast), debug.conf; logger.conf + mavlink-logger.service (logs, below)
   drone-ai/          the model server that runs as vlm-server.service: moondream2 (int8) only; the Qwen
                      drone-command model (served by ducale.service, not by this one) and the int8 loader
   vlm/               original fp16 server (vlm-server.py, no longer started), vlm_api.py (used by
@@ -93,3 +93,15 @@ deployed by `deploy.sh`.
   `docs/drone-ai.md`.
 - The Jetson's own `vlm` git repo (local only, no remote) still exists at
   `/home/nano/vlm/.git`; this repo now carries the same code. Prefer editing here.
+
+## Flight logs on the Jetson
+
+`mavlink-logger.service` is a second `mavlink-routerd` that connects to the routing instance (127.0.0.1:5760) and writes, to `/home/nano/logs/mavlink/`,
+the PX4 ULog (`.ulg`, streamed over MAVLink) and a telemetry log (`-T`), **from the moment it starts, so also before arm**. Old files are deleted when
+less than 500 MB is free or there are more than 60 (`logger.conf`). `scripts/deploy.sh mavlink` installs, enables and restarts it (it restarts the
+routing instance too: a few seconds without telemetry).
+
+- The `.ulg` only has pre-arm data if PX4 logs from boot: set `SDLOG_MODE = 1` and make sure `SDLOG_BACKEND` includes the MAVLink bit.
+- Not verified on the drone yet: whether the telemetry log contains the commands that QGC and ducale send (it may only hold the FC's stream). If not, add
+  `SnifferSysid=` to `main.conf`.
+- Look at what is there: `ls -lh /home/nano/logs/mavlink`, `journalctl -u mavlink-logger -n 20`.

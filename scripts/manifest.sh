@@ -18,6 +18,8 @@ MANIFEST=(
   "mavlink|platform/jetson/services/mavlink-router/main.conf|/etc/mavlink-router/main.conf|644|root"
   "mavlink|platform/jetson/services/mavlink-router/debug.conf|/etc/mavlink-router/debug.conf|644|root"
   "mavlink|platform/jetson/services/mavlink-router/mavlink-router.service|/etc/systemd/system/mavlink-router.service|644|root"
+  "mavlink|platform/jetson/services/mavlink-router/logger.conf|/etc/mavlink-router/logger.conf|644|root"
+  "mavlink|platform/jetson/services/mavlink-router/mavlink-logger.service|/etc/systemd/system/mavlink-logger.service|644|root"
 
   "vlm|platform/jetson/services/vlm/vlm-server.py|/home/nano/vlm/vlm-server.py|664|nano"
   "vlm|platform/jetson/services/vlm/vlm_api.py|/home/nano/vlm/vlm_api.py|664|nano"
@@ -94,7 +96,7 @@ MANIFEST=(
 # those by hand (over the USB link) when you change them.
 declare -A RESTART=(
   [video]="video-streaming video-keepalive"
-  [mavlink]="mavlink-router"
+  [mavlink]="mavlink-router mavlink-logger"
   [vlm]="vlm-server"
   [ai]="vlm-server"
   [model]=""                # no restart here: ducale.service picks up a new run when it is restarted (deploy.sh qwen, or systemctl restart ducale)
