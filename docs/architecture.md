@@ -63,10 +63,10 @@ and a live status bar (battery, GPS fix, altitude, mode, zoom, VLM state). It ru
 on the laptop against the simulator. Each turn shows how the prompt became a call:
 
 ```
- you   zoom sur les fleurs
- ◇ understood  zoomon the flowers                (qwen 0.5B, 0.5 s)
+ you   zoom on the car
+ ◇ understood  zoomon the car                    (qwen 0.5B, 0.5 s)
  ◇ plan        1 camera.zoom_on                  ✓ safety ok
-   ▸ 1 zoom_on 'the flowers' … found 2, zoom x4.1 ✓
+   ▸ 1 zoom_on 'the car' … found 1, zoom x4.1 ✓
  battery 78% │ Hold · Flying │ GPS 3D, 14 sats │ alt 12 m │ zoom x4.1
 ```
 

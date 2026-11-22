@@ -1,6 +1,6 @@
 """The agent: one line from the user in, a stream of events out.
 
-    for event in agent.handle("zoom sur les fleurs"):
+    for event in agent.handle("zoom on the car"):
         render(event)
 
 It asks the model for a command list (or takes JSON typed by hand), validates it, stops on a question or a refusal,

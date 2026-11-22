@@ -445,3 +445,25 @@ class TuiTracking(unittest.IsolatedAsyncioTestCase):
             await pilot.pause(0.3)
             self.assertNotIn("tracking the car", str(app.query_one("#status", Static).render()))
             self.assertIn("lost 'the car'", notes())
+
+
+@unittest.skipIf(DucaleApp is None, "textual not installed")
+class TuiExamples(unittest.IsolatedAsyncioTestCase):
+    async def test_the_header_hint_is_english_examples_and_examples_lists_more_that_all_work(self):
+        from ducale.tui import EXAMPLES, HELP
+        self.assertIn("zoom on the car", HELP)
+        self.assertNotIn("fleurs", HELP)
+        self.assertIn("/examples", HELP)
+        app, _ = make_app()
+        async with app.run_test(size=(140, 50)) as pilot:
+            await submit(app, pilot, "/examples")
+            await pilot.pause(0.1)
+            notes = "\n".join(str(w.render()) for w in app.query(".note"))
+        self.assertIn("look for the person", notes)
+        self.assertIn("orbit around the table", notes)
+        for word in ("fly", "telemetry", "camera", "ask", "find", "circle", "chains"):
+            self.assertIn(f"  {word} ", EXAMPLES)
+        import re
+        french = {"sur", "le", "la", "les", "de", "du", "des", "un", "une", "et", "puis", "autour", "vers", "fais", "zoome", "regarde", "cherche", "suis", "quelle", "est"}
+        for word in re.findall(r"[a-zà-ÿ']+", EXAMPLES.lower()):
+            self.assertNotIn(word, french, word)                                                   # English only

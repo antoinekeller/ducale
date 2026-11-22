@@ -3,7 +3,7 @@
 A prompt menu for a PX4 drone with a Jetson Orin Nano on board. Type a sentence in English or French:
 
 ```
-> zoom sur les fleurs            the camera finds the flowers and zooms on them
+> zoom on the car                the camera finds the car and zooms on it
 > go forward by 10 m             the autopilot moves the drone 10 m ahead
 > what is my battery level?      answered from the autopilot's telemetry
 ```

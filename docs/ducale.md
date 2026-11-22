@@ -3,13 +3,13 @@
 `ducale` takes a sentence in English or French and runs it:
 
 ```
-> zoom sur les fleurs
-  model: zoomon the flowers
-  plan: grab and encode the current view -> detect 'the flowers' in it -> zoom the camera on 'the flowers'
+> zoom on the car
+  model: zoomon the car
+  plan: grab and encode the current view -> detect 'the car' in it -> zoom the camera on 'the car'
   [1/3] grab and encode the current view ... encoded in 1.8 s
       $ curl -X POST http://127.0.0.1:8080/vlm/encode -d '{"source":"view"}'
-  [2/3] detect 'the flowers' in it ... found 2 'flowers'
-  [3/3] zoom the camera on 'the flowers' ... zoomed on 'flowers' (zoom x4.075)
+  [2/3] detect 'the car' in it ... found 1 'car'
+  [3/3] zoom the camera on 'the car' ... zoomed on 'car' (zoom x4.075)
 ```
 
 The pipeline: **Qwen** (`docs/drone-ai.md`) turns the sentence into a compact command list; the list is decoded and
@@ -138,8 +138,8 @@ the two test setups (PX4 SITL without camera, the Jetson's camera and VLM withou
   (and `tracking ...` while it follows something). The heading and a working VLM are not shown; the VLM appears only when it is not working (`VLM loading`, `VLM failed`, ...). It updates while a step is running (every poll of the executor), and once a second when idle.
 - **Esc or Ctrl-C holds the vehicle**: the running step stops waiting and the vehicle is put in hold, also when nothing
   is running. Ctrl-D on an empty line, or `/quit`, leaves; with text
-  typed Ctrl-D deletes to the right as in a shell, and it does not leave while a command is running. Up and down walk through the history (`~/.ducale_history`). `/state`, `/hold`
-  and `/help` work as in the plain prompt.
+  typed Ctrl-D deletes to the right as in a shell, and it does not leave while a command is running. Up and down walk through the history (`~/.ducale_history`). `/help` shows the hints of the header
+  and **`/examples`** lists sentences to try, English only, by what they do (fly, telemetry, camera, ask, find, circle, chains: `take off to 15 meters`, `zoom on the car`, `describe the scene`, `look for the person`, `localize the car`, `orbit around the table`, `look for the person then orbit around it`...); all were checked against the current model.
 - The input is locked while a command runs; Esc is the one key that works then. A camera call (an HTTP request, up to
   tens of seconds for `zoomon`) cannot be interrupted midway; the stop applies to the next step that waits.
 - The simulated link (`--dry-run`) does not print over the screen: its MAVLink messages appear under the step that sent

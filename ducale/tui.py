@@ -22,8 +22,16 @@ from . import events as ev
 from . import status
 from .link import NoLink
 
-HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom sur les fleurs\", \"what is my battery?\"\n"
-        "Esc or Ctrl-C: hold now      up/down: history      /quit or Ctrl-D on an empty line: leave")
+HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom on the car\", \"what is my battery?\"\n"
+        "Esc or Ctrl-C: hold now      up/down: history      /examples: more to try      /quit or Ctrl-D on an empty line: leave")
+EXAMPLES = """what ducale can do (each line is a sentence you can type; they can be chained with "then"):
+  fly        take off to 15 meters  ·  go forward 10 m  ·  go right 20 m  ·  go up 5 m  ·  turn right 90 degrees  ·  set speed to 3 m/s  ·  return to launch  ·  land
+  telemetry  what is my battery?  ·  what is my altitude?  ·  what is my heading?  ·  where am I?
+  camera     zoom on the car  ·  zoom x3  ·  zoom out
+  ask        describe the scene  ·  what is the person doing?  ·  how many cars are there?  ·  is it day or night?
+  find       look for the person (turns right until it sees one)  ·  localize the car (its GPS position)  ·  track the person  ·  stop tracking
+  circle     orbit around the table  ·  circle the car  ·  orbit around 47.397742, 8.545594
+  chains     take off to 10 m then go forward 20 m then land  ·  take off then look for the car  ·  look for the person then orbit around it"""
 LOST_AFTER = 5.0          # seconds of silence from the autopilot before the drone is given up
 GPS_FIX = {0: "no fix", 1: "no fix", 2: "2D", 3: "3D", 4: "3D DGPS", 5: "RTK float", 6: "RTK fixed"}
 LOGO = ("▀▓▀      ▀█▀ ",              # a drone seen from the front, 13 wide: rotors, body, eyes, feet
@@ -327,6 +335,9 @@ class DucaleApp(App):
         self._remember(line)
         if line == "/help":
             self._append(Static(HELP, classes="note"))
+            return
+        if line == "/examples":
+            self._append(Static(EXAMPLES, classes="note"))
             return
         view = TurnView(line)
         view.start()
