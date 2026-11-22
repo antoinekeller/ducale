@@ -97,7 +97,7 @@ deployed by `deploy.sh`.
 ## Flight logs on the Jetson
 
 `mavlink-logger.service` is a second `mavlink-routerd` that connects to the routing instance (127.0.0.1:5760) and writes, to `/home/nano/logs/mavlink/`,
-the PX4 ULog (`.ulg`, streamed over MAVLink) and a telemetry log (`-T`), **from the moment it starts, so also before arm**. Old files are deleted when
+the PX4 ULog (`.ulg`, streamed over MAVLink) and a telemetry log (`--telemetry-log`; the short `-T` is broken in v4-15: it demands an argument), **from the moment it starts, so also before arm**. Old files are deleted when
 less than 500 MB is free or there are more than 60 (`logger.conf`). `scripts/deploy.sh mavlink` installs, enables and restarts it (it restarts the
 routing instance too: a few seconds without telemetry).
 

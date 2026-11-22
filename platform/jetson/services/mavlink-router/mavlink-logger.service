@@ -7,7 +7,7 @@ Wants=mavlink-router.service
 Type=simple
 User=nano
 ExecStartPre=/bin/mkdir -p /home/nano/logs/mavlink
-ExecStart=/usr/bin/mavlink-routerd -c /etc/mavlink-router/logger.conf -l /home/nano/logs/mavlink -T
+ExecStart=/usr/bin/mavlink-routerd -c /etc/mavlink-router/logger.conf -l /home/nano/logs/mavlink --telemetry-log
 Restart=always
 RestartSec=5
 
