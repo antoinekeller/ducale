@@ -16,7 +16,6 @@ MANIFEST=(
   "video|platform/jetson/services/video-streaming/video-keepalive.service|/etc/systemd/system/video-keepalive.service|644|root"
 
   "mavlink|platform/jetson/services/mavlink-router/main.conf|/etc/mavlink-router/main.conf|644|root"
-  "mavlink|platform/jetson/services/mavlink-router/debug.conf|/etc/mavlink-router/debug.conf|644|root"
   "mavlink|platform/jetson/services/mavlink-router/mavlink-router.service|/etc/systemd/system/mavlink-router.service|644|root"
   "mavlink|platform/jetson/services/mavlink-router/logger.conf|/etc/mavlink-router/logger.conf|644|root"
   "mavlink|platform/jetson/services/mavlink-router/mavlink-logger.service|/etc/systemd/system/mavlink-logger.service|644|root"
