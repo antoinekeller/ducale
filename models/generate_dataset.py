@@ -298,10 +298,10 @@ T_QUERY = {
     # The clock: the time, the day or the date (one answer for all). Not the drone's flight time, not a clock seen in the picture (that is `vlm`).
     "time": {"en": ["what time is it?", "what's the time?", "what day is it?", "what's the date?", "what is today's date?", "which day are we?",
                     "tell me the time", "current time?", "what day is it today?", "do you have the time?", "what is the date today?",
-                    "what are the date and time?"],
+                    "what is the current time?"],
              "fr": ["quelle heure est-il ?", "il est quelle heure ?", "quel jour sommes-nous ?", "quelle est la date ?", "on est quel jour ?",
                     "donne-moi l'heure", "heure actuelle ?", "quelle est la date d'aujourd'hui ?", "tu as l'heure ?", "c'est quel jour aujourd'hui ?",
-                    "quel jour on est ?", "quelles sont la date et l'heure ?"]},
+                    "quel jour on est ?", "quelle heure avons-nous ?"]},
     "gps": {"en": ["what is my current GPS coordinate?", "where am I?", "give me the GPS position",
                    "what are the drone's coordinates?", "current lat/lon?", "what's our position?",
                    "what is my position?", "where is the drone?", "what are our coordinates?", "tell me where the drone is",
@@ -1017,6 +1017,8 @@ SEE_PRESENT = {
 # Free questions people really ask a VLM about a drone's view: (English prompt, French prompt[, the English question when it
 # differs from the prompt]). Train and test banks are separate lists, so the test measures questions never seen in training.
 SEE_BANK_TRAIN = [
+    ("what time does the clock show?", "quelle heure indique l'horloge ?", "what time does the clock show"),
+    ("read the time on the clock", "lis l'heure sur l'horloge", "what time does the clock show"),
     ("what is in the scene?", "qu'y a-t-il dans la scène ?"), ("guess the season", "devine la saison"),
     ("what time could it be?", "quelle heure peut-il être ?"), ("can you see a road?", "tu vois une route ?"),
     ("is it day or night?", "c'est le jour ou la nuit ?"), ("can you see water?", "tu vois de l'eau ?"),
@@ -1051,6 +1053,7 @@ SEE_BANK_TRAIN = [
     ("is the parking lot full?", "le parking est plein ?"), ("what is the person doing?", "que fait la personne ?"),
 ]
 SEE_BANK_TEST = [
+    ("what time is on the clock tower?", "quelle heure y a-t-il à la tour de l'horloge ?", "what time does the clock tower show"),
     ("which season is it?", "on est dans quelle saison ?", "guess the season"),
     ("is it daytime?", "il fait jour ?", "is it day or night"),
     ("where do you think this is?", "à ton avis, c'est où ?", "guess the location"),
@@ -1254,6 +1257,14 @@ def gen_simple(rng, lang, pool):
 def gen_query(rng, lang, pool):
     what = rng.choice(QUERY_KEYS)
     return pick(rng, T_QUERY[what][lang], pool), [call("query", what=what)]
+
+
+# A question about how long the flight can last is not about the clock ("how much flight time is left?" came out as `q time`): out of scope (no tool reads it).
+# Added at the end of the lists, so that the train / test split of the older rows (by index) does not move.
+REFUSE["en"] += [("how much flight time is left?", "out_of_scope"), ("how long can we still fly?", "out_of_scope"),
+                 ("how long will the battery last?", "out_of_scope"), ("how much time do we have left in the air?", "out_of_scope")]
+REFUSE["fr"] += [("combien de temps de vol reste-t-il ?", "out_of_scope"), ("on peut encore voler combien de temps ?", "out_of_scope"),
+                 ("combien de temps la batterie va-t-elle tenir ?", "out_of_scope"), ("il nous reste combien de temps en l'air ?", "out_of_scope")]
 
 
 def gen_time(rng, lang, pool):
