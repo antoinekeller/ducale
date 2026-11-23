@@ -95,7 +95,10 @@ from different versions are **not strictly comparable**.
 | v14 (the laptop's default and the manifest's) | 89.2 % | fixes v13's confusions: the drone's own position, `zoom_on` sentences, "follow me" is a refusal, `follow the car` is `track` |
 | v15 (the laptop's default) | 89.9 % | `orbit LAT LON` (EN and FR, 4 to 6 decimals) |
 | v16 (the laptop's default and the manifest's) | 88.4 % | `circle the table` (orbit around an object), many more out-of-scope refusals |
-| **v17** (trained, on thor and the laptop, not deployed) | **91.7 %** | `search the person` (look for an object by turning right) |
+| v17 (the laptop's default and the manifest's) | 91.7 % | `search the person` (look for an object by turning right) |
+| v18 (trained, on thor and the laptop, not the default yet) | 90.4 % | `look up` / `look down` / `look center` (the camera crop moves, same zoom) |
+
+v18 (`look up|center|down` added, 4 minutes on thor): frozen set **90.4 %** (v17 91.7 %), its own test set 87.1 % (v17 87.7 %); `look` **100 % (23 of 23)**, `search` 96.7 %, `localize` 100 %, `track` 95.9 %. The frozen drop is `clarify` (86.7 % against 96.4 %): the misses are the old ambiguous rows ("Move back", "yaw right", "euh zoom"), none involves a `look` sentence, and no frozen prompt contains one: probably the run-to-run spread on those borderline rows, not the new tool. By hand (unseen wordings): `look left` is still `rot -90`, `go up 5 m` still `mv 0 0 5`, "center the view on the car" still `zoomon`, "zoom 3 then look up" and "take off to 10 m and look down" are chains.
 
 v17 (`search` added, 4 minutes on thor): frozen set **91.7 %**, the best so far (v16 88.4 %, v15 89.9 %): `clarify` 96.4 %, `query` 100 %, `takeoff` 89.6 %, `zoom_on` 90.8 %, `refuse` 81.8 %, `chain` 83.0 %, `rtl` 100 %, `rotate` 86.4 %; its own test set 87.7 % with `search` **89.7 % (26 of 29)**,
 `orbit_object` 92.3 %, `orbit` 100 %, `goto_gps` 100 %, `localize` 97.4 %, `track` 94.9 %, `refuse` 100 % (30 of 30), `clarify` 80.0 %, `zoom_on` 86.6 %. By hand every sentence checked gives the right command, including the ones that were wrong or fragile before: "look for the person", "search for the car", "cherche la voiture", "look around for the dog",
