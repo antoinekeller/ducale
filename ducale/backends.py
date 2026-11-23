@@ -76,7 +76,7 @@ class HttpModel:
         self._urlopen, self._Request = urllib.request.urlopen, urllib.request.Request
         self.base = url.rstrip("/")
         self.url = self.base + "/llm"
-        self.run = None     # the fine-tune the server runs (qwen05_v18), for the header; an older server may not say
+        self.run = None     # the fine-tune the server runs (qwen05_v21), for the header; an older server may not say
         deadline = time.time() + wait
         while True:
             try:
@@ -113,7 +113,7 @@ class HttpModel:
 
 def default_model_path():
     """$DRONE_MODEL, else the merged Qwen in the repo's (git-ignored) models/runs/ folder."""
-    return os.environ.get("DRONE_MODEL") or str(Path(__file__).resolve().parent.parent / "models" / "runs" / "qwen05_v18" / "merged")
+    return os.environ.get("DRONE_MODEL") or str(Path(__file__).resolve().parent.parent / "models" / "runs" / "qwen05_v21" / "merged")
 
 
 def model_label(spec, path, model=None):

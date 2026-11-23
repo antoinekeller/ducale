@@ -7,7 +7,7 @@
 # MODEL_DIR/<QWEN_RUN> on the Jetson by the "model" target (which also writes MODEL_DIR/current = the run name). ducale.service loads
 # that run at boot (it reads `current`); without the service `ducale` loads it itself when it starts. vlm-server holds the VLM only (--no-llm).
 # Older runs stay on the Jetson (deploy never deletes).
-QWEN_RUN="qwen05_v18"
+QWEN_RUN="qwen05_v21"
 MODEL_DIR="/home/nano/drone-ai/models"
 
 MANIFEST=(

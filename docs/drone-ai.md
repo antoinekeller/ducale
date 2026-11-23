@@ -15,7 +15,7 @@ commands from `platform/jetson/services/vlm/vlm_api.py`, imported from `/home/na
 
 ```
 POST http://127.0.0.1:8091/llm   {"text": "zoom sur la porte"}  ->  {"out": "zoomon the door", "ms": 465}
-GET  http://127.0.0.1:8091/llm/health                           ->  {"ok": true, "model": "qwen05_v18"}
+GET  http://127.0.0.1:8091/llm/health                           ->  {"ok": true, "model": "qwen05_v21"}
 ```
 
 The endpoint is bound to 127.0.0.1 (`--llm-host` to change it); it only translates text, nothing it returns is
@@ -87,8 +87,8 @@ Things that went wrong on the way, and why the code looks as it does:
 ## Install and roll back
 
 The Qwen weights are not in the git repo (like the VLM weights) but `scripts/deploy.sh` copies them: get the folder once with
-`scripts/thor.sh pull qwen05_v18` (it lands in `models/runs/qwen05_v18/merged`), and the `model` target rsyncs it to
-`/home/nano/drone-ai/models/qwen05_v18` on the Jetson (about 1 GB, as `nano`, no sudo, only the files that differ, compared by
+`scripts/thor.sh pull qwen05_v21` (it lands in `models/runs/qwen05_v21/merged`), and the `model` target rsyncs it to
+`/home/nano/drone-ai/models/qwen05_v21` on the Jetson (about 1 GB, as `nano`, no sudo, only the files that differ, compared by
 checksum). On the way it fixes the tokenizer config for the Jetson's transformers 4.57, which reads `extra_special_tokens` as a dict
 while the transformers 5 that trained the model wrote a list. The run name is `QWEN_RUN` in `scripts/manifest.sh`; the unit's
 `--llm-path` and the server's default must agree with it (a test checks). Older runs stay on the Jetson: deploy never deletes.
@@ -110,7 +110,7 @@ Jetson the replaced unit was also saved as `/etc/systemd/system/vlm-server.servi
 | flag | default | |
 |---|---|---|
 | `--vlm-snapshot` | HF cache snapshot `6b714b26...` | folder with `model.safetensors` |
-| `--llm-path` | `/home/nano/drone-ai/models/qwen05_v18` | Qwen model folder |
+| `--llm-path` | `/home/nano/drone-ai/models/qwen05_v21` | Qwen model folder |
 | `--no-int8` | off | load moondream the original way, for an A/B comparison (needs about 1.3 GB more) |
 | `--no-llm` | off (**on in the service**) | VLM only: the Qwen model is left to `ducale` |
 | `--compile` | off | `torch.compile` the VLM like `vlm-server.py` did |

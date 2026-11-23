@@ -29,7 +29,7 @@ ducale
 It listens for a PX4 heartbeat on UDP 14540 for about 2 s, finds no camera API, and says so in the header; start the
 simulator before or after, ducale notices within a few seconds. With no camera, a plan with a camera call is refused before
 anything moves, so a "zoom" cannot half-run (`--no-camera` just stops it looking for one). The model runs on
-the laptop GPU (`--llm local`, the default: 50 to 300 ms a command) from `models/runs/qwen05_v18/merged`, or from `$DRONE_MODEL`;
+the laptop GPU (`--llm local`, the default: 50 to 300 ms a command) from `models/runs/qwen05_v21/merged`, or from `$DRONE_MODEL`;
 `--llm none` types JSON by hand instead.
 
 Before connecting, make sure nothing else listens on UDP 14540 that you did not mean to command (`ss -lun | grep 14540`):
