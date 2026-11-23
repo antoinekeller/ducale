@@ -297,10 +297,10 @@ SIMPLE = {
 T_QUERY = {
     # The clock: the time, the day or the date (one answer for all). Not the drone's flight time, not a clock seen in the picture (that is `vlm`).
     "time": {"en": ["what time is it?", "what's the time?", "what day is it?", "what's the date?", "what is today's date?", "which day are we?",
-                    "tell me the time", "current time?", "what day is it today?", "do you have the time?", "what is the date today?",
+                    "got the time?", "current time?", "what day is it today?", "do you have the time?", "what is the date today?",
                     "what is the current time?"],
              "fr": ["quelle heure est-il ?", "il est quelle heure ?", "quel jour sommes-nous ?", "quelle est la date ?", "on est quel jour ?",
-                    "donne-moi l'heure", "heure actuelle ?", "quelle est la date d'aujourd'hui ?", "tu as l'heure ?", "c'est quel jour aujourd'hui ?",
+                    "t'as l'heure ?", "heure actuelle ?", "quelle est la date d'aujourd'hui ?", "tu as l'heure ?", "c'est quel jour aujourd'hui ?",
                     "quel jour on est ?", "quelle heure avons-nous ?"]},
     "gps": {"en": ["what is my current GPS coordinate?", "where am I?", "give me the GPS position",
                    "what are the drone's coordinates?", "current lat/lon?", "what's our position?",
