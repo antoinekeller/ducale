@@ -139,9 +139,10 @@ class DryRunCamera(Camera):
     def __init__(self):
         super().__init__("http://127.0.0.1:8080")
         self.zoom = 1.0  # the video API's default view is x1
+        self.cx, self.cy = 1920.0, 1080.0
 
     def view(self):
-        return {"cx": 1920.0, "cy": 1080.0, "zoom": self.zoom}
+        return {"cx": self.cx, "cy": self.cy, "zoom": self.zoom}
 
     def health(self):
         return {"vlm": {"state": "dry-run"}, "ok": True}
@@ -166,6 +167,8 @@ class DryRunCamera(Camera):
     def set_view(self, cx, cy, zoom, duration):
         self.last_curl = self.curl("/view", {"cx": round(cx, 1), "cy": round(cy, 1), "zoom": round(zoom, 4), "duration": duration})
         self.zoom = float(zoom)
+        half_w = 3840 / self.zoom / 2.0                  # the real video API clamps the centre to what is reachable at this zoom
+        self.cx, self.cy = min(max(cx, half_w), 3840 - half_w), min(max(cy, half_w * 9 / 16), 2160 - half_w * 9 / 16)
         return {"dry_run": True}
 
     def settle(self):

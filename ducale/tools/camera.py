@@ -4,7 +4,7 @@ import re
 import time
 
 from .. import zoom as zm
-from ..compact import noargs, numbers, text
+from ..compact import noargs, numbers, text, word
 from ..errors import CameraError, ExecError
 from ..geometry import ne_between
 from ..registry import Arg, Compact, Tool, register
@@ -28,6 +28,23 @@ def _zoom_run(ex, level):
     except CameraError as e:
         raise ExecError(str(e)) from None
     return f"zoom x{got:g}\n      $ {cam.last_curl}"
+
+
+LOOK_WHERE = ["up", "center", "down"]
+
+
+def _look_run(ex, direction):
+    cam = ex.require_camera()
+    ex.stop_tracking("another camera command")
+    v = _cam(cam.view)
+    cx, cy, zoom = zm.look_view((v["cx"], v["cy"], v["zoom"]), direction)
+    if abs(cy - v["cy"]) < 1.0:
+        if zoom < 1.001:
+            return "zoom x1 is the whole field of view, there is nothing to look up or down at: zoom in first"
+        return f"already looking {direction} (zoom x{zoom:.3g})"
+    res = _cam(cam.set_view, cx, cy, zoom, zm.DURATION)
+    _cam(cam.settle)
+    return f"{'dry run, not sent' if res.get('dry_run') else f'looking {direction}'} (zoom x{zoom:.3g}, the same)\n      $ {cam.last_curl}"
 
 
 def _zoom_on_check(sim, a, lim):
@@ -332,6 +349,13 @@ register(Tool("zoom", "camera", "camera zoom level", (Arg("level", float, "x"),)
               run=_zoom_run, check=_zoom_check,
               notes='1 = the whole sensor; "zoom out" is `zoom 1`; the range is the camera API\'s, x1 to x6',
               examples=(("zoom x2", "zoom 2"), ("zoom out", "zoom 1"))))
+register(Tool("look", "camera", "move the camera crop to the top, the middle or the bottom of the frame, same zoom", (Arg("direction", LOOK_WHERE),),
+              word("look", "direction", "look up / center / down"), lambda a: f"look {a['direction']} with the camera (same zoom)",
+              run=_look_run,
+              notes="Only the video crop moves (the drone does not): `up` puts it at the top edge of the sensor, `down` at the bottom edge, `center` in the middle, "
+                    "keeping the zoom and the horizontal position. At x1 the crop is the whole frame, so there is nothing to move. `look left` / `look right` "
+                    "are a turn of the drone (`rot`), not this",
+              examples=(("look up", "look up"), ("look down", "look down"), ("regarde en bas", "look down"), ("look center", "look center"))))
 register(Tool("zoom_on", "camera", "find TARGET with the VLM and zoom on it", (Arg("target", str),),
               text("zoomon", "zoom_on", "target", "zoomon TARGET"), lambda a: f"zoom camera on '{a['target']}'",
               run=_zoom_on_run, check=_zoom_on_check, stages=_zoom_on_stages,

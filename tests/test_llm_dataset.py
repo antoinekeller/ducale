@@ -122,6 +122,48 @@ class FrozenTestSet(unittest.TestCase):
         self.assertFalse({r["prompt"] for r in train} & frozen)
 
 
+class LookView(unittest.TestCase):
+    """`look up / center / down` moves the camera crop; `look left / right` stays a turn of the drone."""
+
+    def rows(self, pool, n=4000):
+        return [r for r in g.make_split(random.Random(11), n, pool) if r["kind"] == "look"]
+
+    def test_look_rows_are_valid_in_both_languages_and_pools_for_all_three_directions(self):
+        for pool in ("train", "test"):
+            rows = self.rows(pool)
+            self.assertGreater(len(rows), 60, pool)
+            self.assertEqual({r["lang"] for r in rows}, {"en", "fr"})
+            self.assertEqual({r["label"]["calls"][0]["args"]["direction"] for r in rows}, {"up", "center", "down"})
+            for r in rows:
+                self.assertEqual(validate_calls(r["label"]), [], r["prompt"])
+                self.assertEqual(decode(encode(r["label"]["calls"])), r["label"], r["prompt"])
+
+    def test_no_phrase_is_in_both_pools_and_none_is_used_by_another_tool(self):
+        train = {p for d in g.T_LOOK_VIEW.values() for ps in d.values() for i, p in enumerate(ps) if i % 4 != 3}
+        test = {p for d in g.T_LOOK_VIEW.values() for ps in d.values() for i, p in enumerate(ps) if i % 4 == 3}
+        self.assertFalse(train & test)
+        mine = train | test
+        others = set()
+        for name in dir(g):
+            v = getattr(g, name)
+            if name.startswith("T_") and name != "T_LOOK_VIEW" and isinstance(v, dict):
+                for lang in v.values():
+                    if isinstance(lang, list):
+                        others |= {x if isinstance(x, str) else x[0] for x in lang}
+        self.assertFalse({m for m in mine if m in others}, "a look phrase is also a prompt of another tool")
+
+    def test_looking_left_right_and_behind_are_still_turns(self):
+        for text in ("look left", "look to the right", "look behind you", "regarde à gauche"):
+            for r in g.make_split(random.Random(5), 3000, "train"):
+                if r["prompt"].lower().strip(" .!") == text:
+                    self.assertEqual(r["label"]["calls"][0]["fn"], "rotate", r["prompt"])
+
+    def test_look_rows_appear_alone_and_in_chains(self):
+        rows = g.make_split(random.Random(2), 6000, "train")
+        self.assertTrue(any(r["kind"] == "look" for r in rows))
+        self.assertTrue(any(r["kind"] == "chain" and any(c["fn"] == "look" for c in r["label"]["calls"]) for r in rows))
+
+
 if __name__ == "__main__":
     unittest.main()
 

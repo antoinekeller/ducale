@@ -16,6 +16,14 @@ def clamp(v, lo, hi):
     return max(lo, min(hi, v))
 
 
+def look_view(view, where):
+    """(cx, cy, zoom) of the window moved to the top ("up"), the middle ("center") or the bottom ("down") of the frame: same zoom, same horizontal
+    position. At x1 the window is the whole frame, so all three are the same view."""
+    cx, cy, zoom = view
+    half_h = SRC_H / zoom / 2.0
+    return cx, {"up": half_h, "center": SRC_H / 2.0, "down": SRC_H - half_h}[where], zoom
+
+
 def enclosing(boxes):
     return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
 

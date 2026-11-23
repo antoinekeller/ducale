@@ -179,7 +179,7 @@ T_ROT_FIXED = {  # (text list, yaw, mode)
            ("quart de tour à gauche", -90)],
 }
 # "look left" is a turn of the drone (the camera is fixed to it): a quarter turn when no angle is given, unlike "turn left"
-# which asks for one. Looking up or down is not supported (no gimbal tool), so those sentences are not here.
+# which asks for one. "look up" / "look down" / "look center" move the camera crop (the `look` tool, T_LOOK_VIEW below), not the drone.
 T_LOOK = {
     "en": ["look {side}", "look to the {side}", "glance {side}", "look over to the {side}", "look {side} please",
            "take a look {side}", "look towards the {side}", "now look {side}"],
@@ -1186,6 +1186,34 @@ def gen_rotate(rng, lang, pool):
     return text, [call("rotate", yaw_deg=yaw, mode="relative")]
 
 
+# Camera crop (look, compact `look up|center|down`): the video crop goes to the top, the middle or the bottom of the frame, same zoom. Only the crop moves: "look left"
+# / "look right" stay a turn of the drone (T_LOOK). Every phrase names the camera, the view or the direction, so that none can be read as a flight command ("go up").
+T_LOOK_VIEW = {
+    "up": {"en": ["look up", "look upward", "tilt the camera up", "camera up", "point the camera up", "move the view up", "look towards the sky",
+                  "pan the camera up", "shift the camera crop up", "look higher", "aim the camera up", "move the camera view up"],
+           "fr": ["regarde en haut", "regarde vers le haut", "incline la caméra vers le haut", "caméra en haut", "pointe la caméra vers le haut",
+                  "déplace la vue vers le haut", "regarde vers le ciel", "lève la caméra", "décale le cadrage vers le haut", "regarde plus haut",
+                  "oriente la caméra vers le haut", "monte le cadrage"]},
+    "down": {"en": ["look down", "look downward", "tilt the camera down", "camera down", "point the camera down", "move the view down",
+                    "look towards the ground", "pan the camera down", "shift the camera crop down", "look lower", "aim the camera down",
+                    "move the camera view down"],
+             "fr": ["regarde en bas", "regarde vers le bas", "incline la caméra vers le bas", "caméra en bas", "pointe la caméra vers le bas",
+                    "déplace la vue vers le bas", "regarde vers le sol", "baisse la caméra", "décale le cadrage vers le bas", "regarde plus bas",
+                    "oriente la caméra vers le bas", "descends le cadrage"]},
+    "center": {"en": ["look center", "look centre", "look straight ahead", "camera center", "center the camera", "recenter the view",
+                      "look in the middle", "re-center the camera", "put the camera crop back in the middle", "look level", "level the camera",
+                      "center the camera view"],
+               "fr": ["regarde au centre", "regarde droit devant", "centre la caméra", "caméra au centre", "recentre la vue", "regarde au milieu",
+                      "remets la caméra au centre", "recentre la caméra", "remets le cadrage au milieu", "regarde à plat",
+                      "mets la caméra à l'horizontale", "centre la vue verticalement"]},
+}
+
+
+def gen_look_view(rng, lang, pool):
+    where = rng.choice(["up", "down", "center"])
+    return pick(rng, T_LOOK_VIEW[where][lang], pool), [call("look", direction=where)]
+
+
 def gen_look(rng, lang, pool):
     r = rng.random()
     if r < 0.15:
@@ -1236,9 +1264,9 @@ QUERY_KEYS = list(T_QUERY)
 SINGLE = [(gen_move, 12), (gen_move_verb, 12), (gen_move2, 5), (gen_takeoff, 6), (gen_alt, 6), (gen_speed, 5),
           (gen_rotate, 8), (gen_look, 3), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
           (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12), (gen_see, 18),
-          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 7), (gen_zoom_on_confusable, 8), (gen_orbit, 5), (gen_orbit_object, 6), (gen_search, 7)]
+          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 7), (gen_zoom_on_confusable, 8), (gen_orbit, 5), (gen_orbit_object, 6), (gen_search, 7), (gen_look_view, 6)]
 CHAINABLE = [(gen_move, 3), (gen_move_verb, 3), (gen_takeoff, 2), (gen_alt, 2), (gen_speed, 1), (gen_rotate, 3),
-             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 1), (gen_zoom_on_confusable, 2), (gen_orbit, 1), (gen_orbit_object, 1), (gen_search, 1)]
+             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 1), (gen_zoom_on_confusable, 2), (gen_orbit, 1), (gen_orbit_object, 1), (gen_search, 1), (gen_look_view, 1)]
 JOIN = {"en": [" then ", " and then ", ", then ", " and ", ". Then ", ", after that "],
         "fr": [" puis ", " et ensuite ", ", puis ", " et ", ". Ensuite ", ", après "]}
 

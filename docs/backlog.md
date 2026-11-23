@@ -27,7 +27,7 @@ checked in the code; otherwise it is a guess and says so.
 - **v13 confusions and "follow me": fixed in v14** (docs/llm-training.md): the drone's own position, `zoom_on` vs `localize` / `vlm`, "follow me" as a refusal. To check on the Jetson once deployed. Left from the same work: "where is the person?" gives `localize` (decide whether that is what you want), rare French nouns are sometimes translated wrongly, `ask_vlm` exact match is 64 % because of paraphrases.
 - **Weak command kinds in Qwen v10 to v14** (frozen set, docs/llm-training.md): `arm` 0 % ("get ready to fly" is read as `takeoff`; the rows say arm), `takeoff` 67 % to 90 % depending on the run (rtl is fixed). Cause not checked in
   the data generator (to look at: how those prompts are phrased in the data versus the frozen set, and whether they collide with
-  another tool). Candidate for a v11. "Look up/down" is still not covered (there is no gimbal tool).
+  another tool). Candidate for a v11. "Look up/down/center" is covered since v18 (`look`: it moves the camera crop, same zoom).
 
 ## Improvements
 
