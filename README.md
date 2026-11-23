@@ -21,7 +21,7 @@ the line-by-line prompt). See `docs/architecture.md` for the plan.
 ```
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt    # once, on the laptop (about 5.6 GB with torch)
 ln -s "$PWD/ducale/bin/ducale" ~/.local/bin/ducale                          # once: then just type `ducale`
-scripts/thor.sh pull qwen05_v17                                              # once: the Qwen model into models/runs/ (git-ignored)
+scripts/thor.sh pull qwen05_v18                                              # once: the Qwen model into models/runs/ (git-ignored)
 ducale                      # finds the PX4 (SITL on UDP 14540, or the Jetson's) and the camera API by itself, in about 2 s,
                             # and keeps looking for whatever is missing: start the simulator or the drone before or after
 ducale --dry-run            # nothing connected: simulated vehicle and camera
