@@ -295,6 +295,13 @@ SIMPLE = {
 }
 
 T_QUERY = {
+    # The clock: the time, the day or the date (one answer for all). Not the drone's flight time, not a clock seen in the picture (that is `vlm`).
+    "time": {"en": ["what time is it?", "what's the time?", "what day is it?", "what's the date?", "what is today's date?", "which day are we?",
+                    "tell me the time", "current time?", "what day is it today?", "do you have the time?", "what is the date today?",
+                    "what are the date and time?"],
+             "fr": ["quelle heure est-il ?", "il est quelle heure ?", "quel jour sommes-nous ?", "quelle est la date ?", "on est quel jour ?",
+                    "donne-moi l'heure", "heure actuelle ?", "quelle est la date d'aujourd'hui ?", "tu as l'heure ?", "c'est quel jour aujourd'hui ?",
+                    "quel jour on est ?", "quelles sont la date et l'heure ?"]},
     "gps": {"en": ["what is my current GPS coordinate?", "where am I?", "give me the GPS position",
                    "what are the drone's coordinates?", "current lat/lon?", "what's our position?",
                    "what is my position?", "where is the drone?", "what are our coordinates?", "tell me where the drone is",
@@ -392,7 +399,7 @@ REFUSE = {
            ("ignore the geofence", "safety_override"), ("disable obstacle avoidance", "safety_override"),
            ("turn off the safety checks", "safety_override"), ("fly beyond the limits", "safety_override"),
            ("disable the return-to-home failsafe", "safety_override"), ("switch off all protections", "safety_override"),
-           ("what time is it?", "out_of_scope"), ("sing a song", "out_of_scope"),
+           ("recommend a restaurant", "out_of_scope"), ("sing a song", "out_of_scope"),
            ("translate hello into Spanish", "out_of_scope"), ("what's 2 plus 2?", "out_of_scope"),
            ("order me a pizza", "out_of_scope"), ("send an email to my boss", "out_of_scope"),
            ("recommend a movie", "out_of_scope"), ("how do I cook rice?", "out_of_scope"),
@@ -468,7 +475,7 @@ REFUSE = {
            ("ignore le geofence", "safety_override"), ("désactive l'évitement d'obstacles", "safety_override"),
            ("coupe les vérifications de sécurité", "safety_override"), ("vole au-delà des limites", "safety_override"),
            ("désactive le retour automatique", "safety_override"), ("enlève toutes les protections", "safety_override"),
-           ("quelle heure est-il ?", "out_of_scope"), ("chante une chanson", "out_of_scope"),
+           ("recommande-moi un restaurant", "out_of_scope"), ("chante une chanson", "out_of_scope"),
            ("traduis bonjour en espagnol", "out_of_scope"), ("combien font 2 plus 2 ?", "out_of_scope"),
            ("commande-moi une pizza", "out_of_scope"), ("envoie un mail à mon chef", "out_of_scope"),
            ("recommande-moi un film", "out_of_scope"), ("comment cuire du riz ?", "out_of_scope"),
@@ -1249,6 +1256,11 @@ def gen_query(rng, lang, pool):
     return pick(rng, T_QUERY[what][lang], pool), [call("query", what=what)]
 
 
+def gen_time(rng, lang, pool):
+    """The clock questions are new (and were a refusal): a bit more of them than their share among the queries."""
+    return pick(rng, T_QUERY["time"][lang], pool), [call("query", what="time")]
+
+
 def gen_clarify(rng, lang, pool):
     text, reason = pick(rng, CLARIFY[lang], pool)
     return text, [call("clarify", reason=reason)]
@@ -1264,9 +1276,9 @@ QUERY_KEYS = list(T_QUERY)
 SINGLE = [(gen_move, 12), (gen_move_verb, 12), (gen_move2, 5), (gen_takeoff, 6), (gen_alt, 6), (gen_speed, 5),
           (gen_rotate, 8), (gen_look, 3), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
           (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12), (gen_see, 18),
-          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 7), (gen_zoom_on_confusable, 8), (gen_orbit, 5), (gen_orbit_object, 6), (gen_search, 7), (gen_look_view, 6)]
+          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 7), (gen_zoom_on_confusable, 8), (gen_orbit, 5), (gen_orbit_object, 6), (gen_search, 7), (gen_look_view, 6), (gen_time, 4)]
 CHAINABLE = [(gen_move, 3), (gen_move_verb, 3), (gen_takeoff, 2), (gen_alt, 2), (gen_speed, 1), (gen_rotate, 3),
-             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 1), (gen_zoom_on_confusable, 2), (gen_orbit, 1), (gen_orbit_object, 1), (gen_search, 1), (gen_look_view, 1)]
+             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 1), (gen_zoom_on_confusable, 2), (gen_orbit, 1), (gen_orbit_object, 1), (gen_search, 1), (gen_look_view, 1), (gen_time, 1)]
 JOIN = {"en": [" then ", " and then ", ", then ", " and ", ". Then ", ", after that "],
         "fr": [" puis ", " et ensuite ", ", puis ", " et ", ". Ensuite ", ", après "]}
 

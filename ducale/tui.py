@@ -26,7 +26,7 @@ HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom on 
         "Esc or Ctrl-C: hold now      up/down: history      /examples: more to try      /quit or Ctrl-D on an empty line: leave")
 EXAMPLES = """what ducale can do (each line is a sentence you can type; they can be chained with "then"):
   fly        take off to 15 meters  ·  go forward 10 m  ·  go right 20 m  ·  go up 5 m  ·  turn right 90 degrees  ·  set speed to 3 m/s  ·  return to launch  ·  land
-  telemetry  what is my battery?  ·  what is my altitude?  ·  what is my heading?  ·  where am I?
+  telemetry  what is my battery?  ·  what is my altitude?  ·  what is my heading?  ·  where am I?  ·  what time is it?  ·  what day is it?
   camera     zoom on the car  ·  zoom x3  ·  zoom out  ·  look up  ·  look down  ·  look center (moves the crop, same zoom)
   ask        describe the scene  ·  what is the person doing?  ·  how many cars are there?  ·  is it day or night?
   find       look for the person (turns right until it sees one)  ·  localize the car (its GPS position)  ·  track the person  ·  stop tracking

@@ -164,6 +164,26 @@ class LookView(unittest.TestCase):
         self.assertTrue(any(r["kind"] == "chain" and any(c["fn"] == "look" for c in r["label"]["calls"]) for r in rows))
 
 
+class TimeQuestions(unittest.TestCase):
+    """`q time`: the time, the day, the date. "what time is it?" used to be an out-of-scope refusal."""
+
+    def test_time_rows_are_valid_in_both_languages_and_pools(self):
+        for pool in ("train", "test"):
+            rows = [r for r in g.make_split(random.Random(4), 5000, pool) if r["kind"] == "query" and r["label"]["calls"][0]["args"]["what"] == "time"]
+            self.assertGreater(len(rows), 30, pool)
+            self.assertEqual({r["lang"] for r in rows}, {"en", "fr"})
+            for r in rows:
+                self.assertEqual(validate_calls(r["label"]), [], r["prompt"])
+                self.assertEqual(encode(r["label"]["calls"]), "q time")
+
+    def test_a_clock_question_is_never_a_refusal_or_a_vlm_question(self):
+        import re
+        mine = {re.sub(r"[^\w' ]", "", p.lower()).strip() for lang in g.T_QUERY["time"].values() for p in lang}
+        for r in g.make_split(random.Random(6), 30000, "train") + g.make_split(random.Random(7), 8000, "test"):
+            if r["kind"] != "query" and re.sub(r"[^\w' ]", "", r["prompt"].lower()).strip() in mine:
+                self.fail(f"{r['prompt']!r} is labelled {r['kind']}")
+
+
 if __name__ == "__main__":
     unittest.main()
 
