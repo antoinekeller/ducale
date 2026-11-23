@@ -12,7 +12,7 @@ a fixed 1280x720, so the RTSP stream never changes format.
 | field | meaning |
 |-------|---------|
 | `cx`, `cy` | centre of the window, in **full-frame source pixels** (0..3840, 0..2160) |
-| `zoom` | relative to the full frame: window width = 3840 / zoom. x1 = whole sensor, x3 = native 1:1 crop (default), above x3 is upscaled. Range 1..6 |
+| `zoom` | relative to the full frame: window width = 3840 / zoom. x1 = whole sensor (default), x3 = native 1:1 crop, above x3 is upscaled. Range 1..6 |
 
 The centre is clamped to what is reachable at the target zoom: at x1 it is always
 the frame centre, so zooming out then back in returns to the middle.
@@ -32,7 +32,7 @@ transition time and the RC wheel offset.
 | `duration` | transition seconds, 0..30 (default 2; 0 = instant) |
 
 Missing fields keep the current target value. `POST /view/reset` returns to the
-centre at x3 (accepts `duration`). Errors return 400 with `{"error": "..."}`.
+centre at x1 (accepts `duration`). Errors return 400 with `{"error": "..."}`.
 
 ## Examples
 

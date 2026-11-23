@@ -22,7 +22,7 @@ Virtual zoom / pan / tilt
   renegotiates. The window is described by (cx, cy, zoom):
     cx, cy  centre of the window, in FULL-FRAME source pixels (0..3840, 0..2160)
     zoom    relative to the full frame: window width = 3840 / zoom
-            x1 = whole sensor (downscaled), x3 = native 1:1 crop (the default),
+            x1 = whole sensor (downscaled, the default), x3 = native 1:1 crop,
             above x3 is upscaled.
   Changes are animated (default 2 s, geometric zoom + smoothstep easing).
 
@@ -33,7 +33,7 @@ Virtual zoom / pan / tilt
                  {"view_x": 900, "view_y": 200, "zoom": 5}
                       pixel of the CURRENT 1280x720 image to centre on
                  optional "duration": seconds (0 = instant, default 2)
-    POST /view/reset                                  back to centre, x3
+    POST /view/reset                                  back to centre, x1
     POST /zoom_on, /find, /vlm/query|detect|points|encode, GET /vlm/health|last|overlay/..
                  forwarded to the vision service (127.0.0.1:8090, services/vision-api),
                  so everything is reachable on this one port. 502 if it is down.
@@ -159,7 +159,7 @@ VIEW_API_PORT = int(os.environ.get("VIEW_API_PORT", "8080"))
 DEFAULT_DURATION = float(os.environ.get("VIEW_DURATION", "2.0"))
 ZOOM_MIN = 1.0
 ZOOM_MAX = float(os.environ.get("VIEW_ZOOM_MAX", "6"))
-DEFAULT_VIEW = (SRC_W / 2.0, SRC_H / 2.0, 3.0)    # centre, native 1:1 crop
+DEFAULT_VIEW = (SRC_W / 2.0, SRC_H / 2.0, 1.0)    # centre, the whole sensor (x3 is the native 1:1 crop)
 ANIM_HZ = 20.0
 
 

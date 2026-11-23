@@ -138,7 +138,7 @@ class DryRunCamera(Camera):
 
     def __init__(self):
         super().__init__("http://127.0.0.1:8080")
-        self.zoom = 3.0  # the video API's default view is x3
+        self.zoom = 1.0  # the video API's default view is x1
 
     def view(self):
         return {"cx": 1920.0, "cy": 1080.0, "zoom": self.zoom}
