@@ -461,6 +461,7 @@ class TuiExamples(unittest.IsolatedAsyncioTestCase):
             notes = "\n".join(str(w.render()) for w in app.query(".note"))
         self.assertIn("look for the person", notes)
         self.assertIn("orbit around the table", notes)
+        self.assertIn("look up", notes)
         for word in ("fly", "telemetry", "camera", "ask", "find", "circle", "chains"):
             self.assertIn(f"  {word} ", EXAMPLES)
         import re
