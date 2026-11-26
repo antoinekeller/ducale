@@ -131,4 +131,4 @@ The board is an Orin Nano **Super** dev kit; every table above was measured in t
 - 25W gives about 85 % of the gain; MAXN_SUPER (no power cap) adds only 4 to 8 % more for a higher draw and more heat. **25W is the chosen mode.**
 - Decode gained as much as the compute-bound stages (x1.47): the CPU clock rises too, and it still launches the graph.
 - Not measured: board power (`tegrastats` VDD_IN) and temperature under a sustained load, and the other services running at the same time.
-- Set with `sudo nvpmodel -m 1`; the mode is stored by `nvpmodel` and re-applied at boot (check with `sudo nvpmodel -q` after a reboot).
+- Set with `sudo nvpmodel -m 1`; the mode is stored by `nvpmodel` and re-applied at boot (verified: still `25W` after a reboot).
