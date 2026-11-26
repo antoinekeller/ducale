@@ -73,6 +73,9 @@ scripts/thor.sh eval NAME                 # score a model on the frozen test set
 
 The laptop environment is `requirements-dev.txt`.
 
+On the Jetson, run the `25W` power mode (`sudo nvpmodel -m 1`, persistent across reboots): the VLM is about 1.4x faster than in `15W`
+(`docs/vlm-speed.md`, "Power mode").
+
 ## Where to read next
 
 | | |

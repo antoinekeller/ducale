@@ -64,6 +64,7 @@ checked in the code; otherwise it is a guess and says so.
   cache; the Jetson has under 1.2 GB available with the VLM server running and uses swap. Not yet known where the rest goes
   (imports, CUDA setup, memory pressure): time the phases in `qwen_worker`. The first VLM encode after a quiet spell is also
   slower (3.4 s vs 2 s), probably the GPU clock idling at 306 MHz; `sudo jetson_clocks` would pin it (untested).
+  At 25W (the chosen power mode) the first `describe the scene` after boot took 2.7 s of encoding against 1.4 s for the next ones: still a cold first call.
 - **moondream2 on TensorRT: tried, measured, no gain, and the code is removed (docs/vlm-speed.md; last commit that had it: `a037d18`).** bf16 TensorRT engines (same outputs as PyTorch within bf16 noise) were not faster than PyTorch bf16 on the Orin Nano and used more memory (5.1 vs 4.2 GB): vision is
   compute-bound, decode is bandwidth-bound. W8A8 INT8 for the vision encoder does not work with plain calibration (activation outliers). The only thing left that could beat the PyTorch int8 path on memory is weight-only int8 under TensorRT with a fused dequantise
   kernel, which was not tried: reconsider only if memory becomes the problem.
