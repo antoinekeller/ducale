@@ -105,3 +105,8 @@ routing instance too: a few seconds without telemetry).
 - Not verified on the drone yet: whether the telemetry log contains the commands that QGC and ducale send (it may only hold the FC's stream). If not, add
   `SnifferSysid=` to `main.conf`.
 - Look at what is there: `ls -lh /home/nano/logs/mavlink`, `journalctl -u mavlink-logger -n 20`.
+
+## Power mode
+
+The Jetson is an Orin Nano Super. Run it in `25W` (`sudo nvpmodel -m 1`, check with `sudo nvpmodel -q`): the VLM is about 1.4x faster than in the
+default `15W` mode (`docs/vlm-speed.md`, "Power mode"). `MAXN_SUPER` (mode 2) is only a few percent faster and draws more; `7W` is mode 3.

@@ -111,3 +111,24 @@ Decode does not need it: it is bound by kernel launches and weight bytes, and th
 
 Capture happens at the first decode (the server's warm-up query). Anything not matching the static shapes, or a capture
 failure, decodes eagerly as before.
+
+## Power mode: 25W instead of 15W (the biggest cheap gain)
+
+The board is an Orin Nano **Super** dev kit; every table above was measured in the `15W` mode (GPU capped at 612 MHz, CPU 1.5 GHz).
+`/etc/nvpmodel.conf` has `0 = 15W`, `1 = 25W`, `2 = MAXN_SUPER`, `3 = 7W`. Same benchmark as above (`bench.py int8 --graph`, vlm-server stopped, medians,
+`sudo nvpmodel -m N` before each run):
+
+| | 15W | 25W | MAXN_SUPER |
+|---|---|---|---|
+| image encoding | 1897 ms | 1425 ms (x1.33) | 1344 ms (x1.41) |
+| vision stage | 1093 ms | 847 ms | 803 ms |
+| image prefill | 681 ms | 506 ms | 471 ms |
+| each generated token | 45.1 ms | 30.7 ms | 28.1 ms |
+| short question on an encoded image | 793 ms | 558 ms | 518 ms |
+| tokens per second | 18.7 | 26.2 | 29.4 |
+| steady memory | 2554 MiB | 2704 MiB | 2781 MiB |
+
+- 25W gives about 85 % of the gain; MAXN_SUPER (no power cap) adds only 4 to 8 % more for a higher draw and more heat. **25W is the chosen mode.**
+- Decode gained as much as the compute-bound stages (x1.47): the CPU clock rises too, and it still launches the graph.
+- Not measured: board power (`tegrastats` VDD_IN) and temperature under a sustained load, and the other services running at the same time.
+- Set with `sudo nvpmodel -m 1`; the mode is stored by `nvpmodel` and re-applied at boot (check with `sudo nvpmodel -q` after a reboot).
