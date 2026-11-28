@@ -115,7 +115,7 @@ Altitude hold in Altitude mode was good: with the throttle centred vertical spee
 
 ## 4. Other findings
 
-- **FC and Jetson clocks differ by 39 min 54 s** (the FC's UTC from `SYSTEM_TIME` against the tlog's host time). One is wrong; it affects `q time` and log names. Which one is open: the Jetson is synced over the internet at home but has none at the field, and GPS time is normally accurate to under a second, so a 40 minute error on the GPS side would itself point at the receiver. Check with `date` on the laptop (NTP) against `ssh nano@192.168.55.1 date`.
+- **The Jetson's clock was 39 min 54 s slow at the field; the FC's (GPS) clock was right** (confirmed against the actual flight times). Likely cause: the Jetson has no battery-backed RTC, so it restores the time of its last shutdown and has no internet at the field to correct it. It affects `q time` and the Jetson's log file names (the tlog and ULog names are 40 min early). GPS time being right shows the receiver decodes the satellite signals; it says nothing about the position quality.
 - **Compass:** the field shifts about 0.05 Ga at hover current (about 10 % of Earth's field).
 - Early in the session (53 to 97 s, on the ground) PX4 also reported "heading estimate not stable" and "Attitude failure (roll)"; I did not find the cause.
 - After the reboot the drone was armed and flying 12 s after boot, with the GPS still rejected by the EKF.
