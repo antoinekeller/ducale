@@ -88,6 +88,7 @@ On the Jetson, run the `25W` power mode (`sudo nvpmodel -m 1`, persistent across
 | `docs/llm-training.md` | data, training, results, the frozen test set |
 | `docs/vlm-speed.md` | what was measured to make the VLM fast on the Jetson (int8 kernels, CUDA graph) and the TensorRT port that was tried and removed |
 | `docs/calibration.md` | the camera's intrinsics: result, the models compared, what limits it |
+| `docs/flight-2026-11-28/report.md` | the 2026-11-28 flight logs analysed: weak GPS, hover thrust, vibration and yaw imbalance (figures and the script that makes them) |
 | `platform/jetson/README.md` | deploying to the Jetson, video streaming, vision API, network, secrets |
 
 The Jetson is a deployment target, not the source of truth: edit here, then deploy.
