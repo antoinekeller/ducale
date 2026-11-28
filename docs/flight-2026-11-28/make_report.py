@@ -393,5 +393,47 @@ ax[2].set_xlabel("s")
 ax[2].legend(fontsize=8, loc="upper left")
 save(fig, "10_flight5_rates_torque_altitude.png")
 
+# ------------------------------------------------------------------ balcony test (SD log copied to LOGS/balcony_sess104.ulg), optional
+BALCONY = os.path.join(LOGS, "balcony_sess104.ulg")
+if os.path.exists(BALCONY):
+    import datetime
+    ub = ULog(BALCONY)
+    g = topic(ub, "sensor_gps")
+    tg = g["timestamp"] / 1e6
+    utc = g["time_utc_usec"] / 1e6
+    shift = np.median(utc[utc > 1.7e9] - tg[utc > 1.7e9])
+    clock = np.array([datetime.datetime.fromtimestamp(t + shift, tz=datetime.timezone.utc).astimezone().replace(tzinfo=None) for t in tg])
+    lo, hi = datetime.datetime(2026, 11, 28, 14, 52), datetime.datetime(2026, 11, 28, 15, 16)
+    sel = (clock >= lo) & (clock <= hi)
+    fixed = sel & (g["fix_type"] >= 3) & (g["eph"] < 1e3)
+    fig, ax = plt.subplots(5, 1, figsize=(10, 9), sharex=True)
+    ax[0].plot(clock[fixed], g["satellites_used"][fixed], color=C["gps"])
+    ax[0].set_ylabel("satellites used")
+    ax[0].set_title("Balcony test, Jetson 25 W, then 15 W (15:08), then 7 W after a Jetson reboot (15:12): no step in any receiver value")
+    ax[1].plot(clock[fixed], g["eph"][fixed], color=C["bad"], label="hAcc")
+    ax[1].plot(clock[fixed], g["epv"][fixed], color=C["orange"], label="vAcc")
+    ax[1].set_ylabel("accuracy (m)")
+    ax[1].legend(fontsize=8, loc="upper left")
+    ax[2].plot(clock[sel], g["automatic_gain_control"][sel], color=C["gps"])
+    ax[2].set_ylabel("AGC")
+    ax[3].plot(clock[sel], g["noise_per_ms"][sel], color=C["bad"])
+    ax[3].set_ylabel("noise per ms")
+    ax[4].plot(clock[sel], g["jamming_indicator"][sel], color=C["orange"])
+    ax[4].set_ylabel("jamming indicator")
+    for a in ax:
+        for t, lab in ((datetime.datetime(2026, 11, 28, 14, 56, 41), "first fix"), (datetime.datetime(2026, 11, 28, 15, 8), "15 W"), (datetime.datetime(2026, 11, 28, 15, 12), "7 W")):
+            a.axvline(t, color=C["grey"], ls="--", lw=.8)
+        a.set_xlim(lo, hi)
+    for t, lab in ((datetime.datetime(2026, 11, 28, 14, 56, 41), "first fix"), (datetime.datetime(2026, 11, 28, 15, 8), "15 W"), (datetime.datetime(2026, 11, 28, 15, 12), "7 W")):
+        ax[0].text(t, 14.3, lab, fontsize=8, ha="left")
+    ax[0].set_ylim(0, 16)
+    ax[4].set_xlabel("FC (GPS) clock, local time")
+    save(fig, "11_balcony_power_modes.png")
+    R["balcony"] = {}
+    for name, a, b in (("25W", "14:58", "15:07"), ("15W", "15:08", "15:11"), ("7W_after_reboot", "15:13", "15:15")):
+        m = (clock >= datetime.datetime.strptime("2026-11-28 " + a, "%Y-%m-%d %H:%M")) & (clock < datetime.datetime.strptime("2026-11-28 " + b, "%Y-%m-%d %H:%M")) & fixed
+        R["balcony"][name] = {k: float(np.median(g[key][m])) for k, key in (("sats", "satellites_used"), ("hAcc", "eph"), ("vAcc", "epv"), ("agc", "automatic_gain_control"), ("noise", "noise_per_ms"), ("jam", "jamming_indicator"))}
+    R["balcony"]["first_fix"] = "14:56:41"
+
 json.dump(R, open(os.path.join(OUT, "results.json"), "w"), indent=1)
 print(json.dumps(R, indent=1))
