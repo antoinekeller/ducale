@@ -29,7 +29,7 @@ tools/               memory probe and smoke test of the model server (run on the
 
 ```
 scripts/deploy.sh -d            # (from the repo root) what differs between repo and Jetson (no changes)
-scripts/deploy.sh               # install changed files for video mavlink vlm ai ducale console vision image
+scripts/deploy.sh               # install changed files for video mavlink clock vlm ai ducale console vision image
 scripts/deploy.sh ai            # the model server (restarts vlm-server, ~90 s to reload)
 scripts/deploy.sh ducale        # the ducale package and its launcher (no restart)
 scripts/deploy.sh console       # only the `vlm` console (never reloads the model)
@@ -110,3 +110,13 @@ routing instance too: a few seconds without telemetry).
 
 The Jetson is an Orin Nano Super. Run it in `25W` (`sudo nvpmodel -m 1`, check with `sudo nvpmodel -q`): the VLM is about 1.4x faster than in the
 default `15W` mode (`docs/vlm-speed.md`, "Power mode"). `MAXN_SUPER` (mode 2) is only a few percent faster and draws more; `7W` is mode 3.
+
+## Clock
+
+The Jetson has no battery-backed clock: after a power-off it restarts from the time it last saved, and at the field it has no network to
+correct it (on 2026-11-28 it was 40 minutes slow). `clock-sync.service` (`scripts/deploy.sh clock`) listens to mavlink-router and, when
+the autopilot has a 3D fix (PX4 then has the GPS time) and the network has not set the clock, steps the Jetson's clock to it and writes the
+hardware clock. After a step over a minute it restarts `mavlink-logger` once, so that the logs opened from then on carry the right date in
+their names (the first minute of a boot stays under the old name; the tlog and ULog contents are right either way, the autopilot's time is
+inside them). It checks again every 10 minutes. At home, with internet, `systemd-timesyncd` sets the clock and the service does nothing.
+Check: `journalctl -u clock-sync -b`. A coin cell in the carrier's RTC socket, if it has one, keeps the time across a power-off.

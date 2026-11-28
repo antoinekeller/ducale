@@ -20,6 +20,10 @@ MANIFEST=(
   "mavlink|platform/jetson/services/mavlink-router/logger.conf|/etc/mavlink-router/logger.conf|644|root"
   "mavlink|platform/jetson/services/mavlink-router/mavlink-logger.service|/etc/systemd/system/mavlink-logger.service|644|root"
 
+  # the Jetson has no battery clock and no network at the field: this sets it from the autopilot's GPS time (platform/jetson/README.md, "Clock")
+  "clock|platform/jetson/services/clock-sync/clock-sync.py|/usr/local/bin/clock-sync.py|755|root"
+  "clock|platform/jetson/services/clock-sync/clock-sync.service|/etc/systemd/system/clock-sync.service|644|root"
+
   "vlm|platform/jetson/services/vlm/vlm-server.py|/home/nano/vlm/vlm-server.py|664|nano"
   "vlm|platform/jetson/services/vlm/vlm_api.py|/home/nano/vlm/vlm_api.py|664|nano"
 
@@ -96,6 +100,7 @@ MANIFEST=(
 declare -A RESTART=(
   [video]="video-streaming video-keepalive"
   [mavlink]="mavlink-router mavlink-logger"
+  [clock]="clock-sync"
   [vlm]="vlm-server"
   [ai]="vlm-server"
   [model]=""                # no restart here: ducale.service picks up a new run when it is restarted (deploy.sh qwen, or systemctl restart ducale)

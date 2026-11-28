@@ -1,0 +1,14 @@
+[Unit]
+Description=Set the system clock from the autopilot's GPS time when there is no network time
+After=mavlink-router.service
+Wants=mavlink-router.service
+
+[Service]
+Type=simple
+# root: it steps the clock (clock_settime) and restarts mavlink-logger
+ExecStart=/usr/bin/python3 /usr/local/bin/clock-sync.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
