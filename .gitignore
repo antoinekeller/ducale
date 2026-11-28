@@ -20,3 +20,4 @@ models/runs/
 # camera calibration data (large): the recording and the frames extracted from it
 calib.mkv
 calib_frames*/
+!docs/flight-2026-11-28/figs/*.png
