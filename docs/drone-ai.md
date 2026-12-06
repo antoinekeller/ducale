@@ -143,3 +143,15 @@ On the Jetson, from the laptop, with the service installed:
 - A first memory test that loaded the full fp16 model next to the desktop made the board unresponsive and it
   rebooted. Do not load a second copy of a model on this board without a memory watchdog (`--watchdog-mb`) and a
   log you can read after an SSH drop.
+
+## One process (experimental): the VLM and Qwen in `vlm-server`
+
+Default: `vlm-server` holds the VLM, `ducale.service` loads Qwen in a second process (two Pythons, two torch imports, two CUDA contexts: about 0.8 GB more, on a board that ends its boot with ~850 MB available).
+`platform/jetson/boot/one-process.sh on` turns the second one into a thread of the first: a systemd drop-in adds `--qwen-models /home/nano/drone-ai/models` to `drone_ai_server.py` and `ducale.service` is disabled.
+`off` puts everything back (`status` says which; `--now` restarts the services instead of waiting for the next boot).
+
+- It is the same service as before, `ducale.qwen_server.QwenServer` (`ducale.backends.LocalModel.translate`, the same HTTP protocol on 127.0.0.1:8091, its own lock), so `ducale` and the model files do not change. It is not the older `--llm-path` path of this file, which has its own prompt code and shares the VLM's lock.
+- Order: `transformers` is imported once by the main thread; the Qwen thread loads and warms up while the VLM weights stream in; **the VLM waits for Qwen's warm-up before its own** (the VLM captures a CUDA graph there, and no other thread may use the GPU meanwhile);
+  `/llm` answers 503 `loading` until the VLM is ready (`QwenServer(gate=...)`), then serves.
+- A Qwen that fails to load does not stop the VLM (`/llm/health` says `failed`). A new Qwen model (`deploy.sh qwen`) now needs the whole server to restart, which `deploy.sh qwen` does not do: use `systemctl restart vlm-server`.
+- Kept only if it measures better (boot time and the memory left at the end): see `platform/jetson/README.md`, "Boot time".

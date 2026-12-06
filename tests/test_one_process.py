@@ -1,0 +1,79 @@
+"""platform/jetson/boot/one-process.sh with a fake systemctl and a copy of the unit; and the guards of drone_ai_server.py's one-process mode."""
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..")
+SCRIPT = os.path.join(ROOT, "platform", "jetson", "boot", "one-process.sh")
+UNIT = os.path.join(ROOT, "platform", "jetson", "services", "drone-ai", "vlm-server.service")
+SERVER = os.path.join(ROOT, "platform", "jetson", "services", "drone-ai", "drone_ai_server.py")
+
+
+class OneProcess(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.log = os.path.join(self.tmp, "calls")
+        fake = os.path.join(self.tmp, "systemctl")
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\necho "$@" >> %s\n[ "$1" = is-enabled ] && echo enabled\nexit 0\n' % self.log)
+        os.chmod(fake, 0o755)
+        self.env = dict(os.environ, UNIT_FILE=UNIT, DROPIN_DIR=os.path.join(self.tmp, "vlm-server.service.d"), SYSTEMCTL=fake, QWEN_MODELS="/models")
+        self.dropin = os.path.join(self.env["DROPIN_DIR"], "one-process.conf")
+
+    def run_script(self, *args):
+        return subprocess.run(["bash", SCRIPT, *args], env=self.env, capture_output=True, text=True)
+
+    def calls(self):
+        return open(self.log).read().splitlines() if os.path.exists(self.log) else []
+
+    def test_on_adds_qwen_models_to_the_installed_exec_start_and_disables_ducale(self):
+        r = self.run_script("on")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = open(self.dropin).read()
+        orig = [l for l in open(UNIT).read().splitlines() if l.startswith("ExecStart=")][0]
+        self.assertEqual(text, "[Service]\nExecStart=\n" + orig + " --qwen-models /models\n")      # the empty ExecStart= resets the unit's own
+        self.assertIn("--no-llm", text)                                                              # the drone_ai_server.py guard needs it
+        self.assertIn("disable ducale.service", self.calls())
+        self.assertIn("daemon-reload", self.calls())
+        self.assertNotIn("restart vlm-server.service", self.calls())                                # not without --now
+
+    def test_now_restarts_the_services_and_off_undoes_everything(self):
+        self.run_script("on", "--now")
+        self.assertIn("stop ducale.service", self.calls())
+        self.assertIn("restart vlm-server.service", self.calls())
+        open(self.log, "w").close()
+        r = self.run_script("off", "--now")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(self.dropin))
+        self.assertIn("enable ducale.service", self.calls())
+        self.assertIn("start ducale.service", self.calls())
+
+    def test_status_says_which_layout_is_on(self):
+        self.assertIn("off", self.run_script("status").stdout)
+        self.run_script("on")
+        self.assertIn("one process: on", self.run_script("status").stdout)
+
+    def test_it_refuses_a_unit_that_is_not_the_vlm_only_one(self):
+        bad = os.path.join(self.tmp, "bad.service")
+        with open(bad, "w") as f:
+            f.write("[Service]\nExecStart=/usr/bin/python3 drone_ai_server.py\n")
+        self.env["UNIT_FILE"] = bad
+        r = self.run_script("on")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(os.path.exists(self.dropin))
+
+
+class ServerGuards(unittest.TestCase):
+    def test_the_one_process_mode_needs_no_llm_and_waits_for_qwen_before_the_cuda_graph(self):
+        src = open(SERVER).read()
+        self.assertIn('if args.qwen_models and not args.no_llm:', src)
+        self.assertLess(src.index("qwen_warmed.wait("), src.index('set_status("warming_up")'))     # no GPU work from the Qwen thread during the VLM warm-up (graph capture)
+        self.assertLess(src.index('set_status("ready")'), src.index("qwen_gate.set()"))            # /llm is served only once the VLM is ready
+        self.assertLess(src.index("import transformers"), src.index("threading.Thread(target=_start_qwen"))   # transformers is imported once, before the thread
+
+
+if __name__ == "__main__":
+    unittest.main()

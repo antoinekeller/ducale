@@ -39,8 +39,11 @@ def model_name(path):
 class QwenServer:
     """An HTTP front for a model with translate(text); `loader()` builds the model (in the background, after the port is open)."""
 
-    def __init__(self, loader, name, host="127.0.0.1", port=8091, log=print):
+    def __init__(self, loader, name, host="127.0.0.1", port=8091, log=print, warmed=None, gate=None):
+        """`warmed` (an Event) is set when the model is loaded and warmed up, or has failed; `gate` (an Event), when given, keeps the state at "loading" until it is
+        set: drone_ai_server.py hosts this service next to the VLM and opens the gate once the VLM is ready (see docs/drone-ai.md, "one process")."""
         self.loader, self.name, self.log = loader, name, log
+        self.warmed, self.gate = warmed or threading.Event(), gate
         self.state, self.error, self.model = "loading", None, None
         self._gpu = threading.Lock()                       # one generation at a time
         self.httpd = ThreadingHTTPServer((host, port), self._handler())
@@ -98,10 +101,15 @@ class QwenServer:
             t = time.time()
             out = self.model.translate(WARMUP)             # the first generation is slower (kernels): not the user's
             self.log(f"warm-up: {out!r} in {time.time() - t:.2f} s")
+            self.warmed.set()
+            if self.gate is not None:
+                self.gate.wait()
             self.state = "ready"
         except Exception as e:
             self.error, self.state = f"{type(e).__name__}: {e}", "failed"
             self.log(f"model failed to load: {self.error}")
+        finally:
+            self.warmed.set()
 
     def wait(self):
         while self.state == "loading":

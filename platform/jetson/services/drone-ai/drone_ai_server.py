@@ -23,6 +23,9 @@ ap.add_argument("--no-cuda-graph", action="store_true", help="decode eagerly ins
 ap.add_argument("--compile", action="store_true", help="torch.compile the VLM like vlm-server.py (off by default)")
 ap.add_argument("--no-llm", action="store_true", help="VLM only (for memory comparison)")
 ap.add_argument("--llm-path", default="/home/nano/drone-ai/models/qwen05_v21")
+ap.add_argument("--qwen-models", default=None, help="ONE-PROCESS MODE: serve the ducale command model (a models folder with a `current` file, or a model folder) "
+                "on --llm-host/--llm-port from a thread of this process, with ducale.qwen_server.QwenServer: the same service ducale.service runs, "
+                "without a second Python, torch import and CUDA context. Needs --no-llm. Disable ducale.service when using it (platform/jetson/boot/one-process.sh)")
 ap.add_argument("--llm-host", default="127.0.0.1")
 ap.add_argument("--llm-port", type=int, default=8091)
 ap.add_argument("--socket", default="/tmp/vlm.sock")
@@ -31,6 +34,8 @@ ap.add_argument("--warmup-image", default="/tmp/latest.jpg")
 ap.add_argument("--watchdog-mb", type=int, default=0, help="abort if MemAvailable drops below this (0 = off)")
 ap.add_argument("--protect", action="store_true", help="make this process the first OOM-kill victim (tests only)")
 args = ap.parse_args()
+if args.qwen_models and not args.no_llm:
+    sys.exit("--qwen-models needs --no-llm (the older in-process LLM path would load Qwen a second time)")
 
 T0 = time.time()
 def meminfo():
@@ -74,6 +79,29 @@ import msgpack, torch, cv2, numpy as np
 from PIL import Image
 from vlm_api import VlmApi
 say("imports done")
+
+qwen = {"server": None}
+qwen_warmed, qwen_gate = threading.Event(), threading.Event()
+if args.qwen_models:
+    # Qwen loads in a thread while the VLM weights stream in. transformers is imported here, once, because two threads importing it for the first time can race.
+    import transformers, accelerate
+    from transformers import AutoModelForCausalLM, AutoTokenizer, AutoConfig
+    say("transformers imported")
+
+    def _start_qwen():
+        try:
+            from ducale.qwen_server import QwenServer, resolve, model_name
+            from ducale.backends import LocalModel
+            path = resolve(args.qwen_models)
+            qwen["server"] = QwenServer(lambda: LocalModel(path), model_name(path), args.llm_host, args.llm_port,
+                                        log=lambda m: say("qwen: " + m), warmed=qwen_warmed, gate=qwen_gate)
+            say(f"qwen: serving {model_name(path)} on http://{args.llm_host}:{args.llm_port}/llm (loading, in a thread)")
+            qwen["server"].start()
+        except Exception as ex:
+            import traceback; traceback.print_exc()
+            say(f"qwen: could not start ({type(ex).__name__}: {ex}); the VLM goes on without it")
+            qwen_warmed.set()
+    threading.Thread(target=_start_qwen, daemon=True).start()
 
 try:
     if args.no_int8:
@@ -140,6 +168,12 @@ def draw_points(pil_image, points, label, out_path):
 api = VlmApi(vlm, _slot_get, _slot_set, sync=_sync, draw_boxes=draw_boxes, draw_points=draw_points)
 
 # ---- warm-up: first encode also creates the 0.4 GB KV cache and loads the lazily-loaded CUDA kernels
+if args.qwen_models:
+    # the VLM captures a CUDA graph during its warm-up: no other thread may touch the GPU then, so Qwen's load and first generation come first
+    # (they run while the weights stream in and are normally over by now); /llm answers 503 until the gate opens below
+    t_wait = time.time()
+    ok = qwen_warmed.wait(120)
+    say(f"qwen: {'ready to serve' if ok else 'still not warmed up after 120 s, going on'} (waited {time.time() - t_wait:.1f} s for it before the VLM warm-up)")
 set_status("warming_up")
 try:
     if os.path.exists(args.warmup_image):
@@ -217,6 +251,7 @@ server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 server.bind(args.socket)
 server.listen(1)
 set_status("ready")
+qwen_gate.set()                       # one-process mode: /llm goes from loading to ready now
 say("✅ Server ready")
 while True:
     conn, _ = server.accept()

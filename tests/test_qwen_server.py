@@ -58,6 +58,37 @@ class Service(unittest.TestCase):
         self.assertEqual(post(base, "/llm", {"text": "  \n "})[0], 400)       # empty
         self.assertEqual(post(base, "/nope", {})[0], 404)
 
+    def test_warmed_is_set_when_the_model_is_loaded_and_also_when_it_failed(self):
+        warmed = threading.Event()
+        s = qs.QwenServer(lambda: Fake(), "x", port=0, log=lambda m: None, warmed=warmed)
+        self.addCleanup(s.close)
+        s.start()
+        self.assertTrue(warmed.wait(5))
+        bad = threading.Event()
+
+        def broken():
+            raise RuntimeError("no model")
+        b = qs.QwenServer(broken, "x", port=0, log=lambda m: None, warmed=bad)
+        self.addCleanup(b.close)
+        b.start()
+        self.assertTrue(bad.wait(5))                                          # whoever waits for it (the VLM's warm-up) is never stuck
+        self.assertEqual(b.wait(), "failed")
+
+    def test_a_gate_keeps_the_service_loading_after_the_warm_up_until_it_opens(self):
+        """drone_ai_server.py hosts the service next to the VLM: no request may reach the GPU while the VLM captures its CUDA graph."""
+        warmed, gate = threading.Event(), threading.Event()
+        s = qs.QwenServer(lambda: Fake(), "x", port=0, log=lambda m: None, warmed=warmed, gate=gate)
+        self.addCleanup(s.close)
+        s.start()
+        base = f"http://127.0.0.1:{s.port}"
+        self.assertTrue(warmed.wait(5))                                       # loaded and warmed up ...
+        time.sleep(0.2)
+        self.assertEqual(get(base, "/llm/health")["state"], "loading")        # ... but not served yet
+        self.assertEqual(post(base, "/llm", {"text": "land"})[0], 503)
+        gate.set()
+        self.assertEqual(s.wait(), "ready")
+        self.assertEqual(post(base, "/llm", {"text": "land"})[0], 200)
+
     def test_while_loading_it_answers_503_and_health_says_so(self):
         gate = threading.Event()
 
