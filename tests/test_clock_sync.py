@@ -133,5 +133,14 @@ class Helpers(unittest.TestCase):
         self.assertEqual(cs.describe(-30), "30 s fast")
 
 
+class Unit(unittest.TestCase):
+    def test_root_can_import_pymavlink(self):
+        """The service runs as root, pymavlink is installed for nano: the unit must point root at nano's site-packages
+        (without it the service crash-looped on the Jetson: ModuleNotFoundError)."""
+        with open(os.path.join(HERE, "..", "platform", "jetson", "services", "clock-sync", "clock-sync.service")) as f:
+            unit = f.read()
+        self.assertIn("Environment=PYTHONPATH=/home/nano/.local/lib/python3.10/site-packages", unit)
+
+
 if __name__ == "__main__":
     unittest.main()

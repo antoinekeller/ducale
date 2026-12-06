@@ -5,7 +5,10 @@ Wants=mavlink-router.service
 
 [Service]
 Type=simple
-# root: it steps the clock (clock_settime) and restarts mavlink-logger
+# root: it steps the clock (clock_settime) and restarts mavlink-logger.
+# pymavlink is installed for the user nano (pip --user), which root does not see: without this line the service
+# dies with "No module named 'pymavlink'" and restarts every 10 s (seen on 2026-12-06, 48 restarts).
+Environment=PYTHONPATH=/home/nano/.local/lib/python3.10/site-packages
 ExecStart=/usr/bin/python3 /usr/local/bin/clock-sync.py
 Restart=always
 RestartSec=10
