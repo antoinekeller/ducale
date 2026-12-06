@@ -1,6 +1,8 @@
 [Unit]
 Description=Drone AI server: the VLM, moondream2 int8 (replaces the fp16 Moondream2 VLM Server). Qwen is not loaded here: ducale loads it itself
-After=network.target
+# basic.target, not network.target: the VLM only talks to a unix socket and to localhost. network.target waits for nv.service (5.6 s) and nvpmodel, so on 2026-12-06 the
+# server started at 21.6 s although basic.target was reached at 14.8 s. EXPERIMENT: the imports now run before nvpmodel sets the 25W mode; if the boot is not shorter, put network.target back.
+After=basic.target
 # stop retrying after 3 failed starts in 15 minutes: every attempt that gets past the imports costs ~90 s of full load
 StartLimitIntervalSec=900
 StartLimitBurst=3
