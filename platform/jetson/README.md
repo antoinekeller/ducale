@@ -175,3 +175,6 @@ through `/etc/fstab` (`nofail`: without the NVMe the SD files show again). It is
 Result (same day, after `nvme-data.sh` and a reboot, times since the kernel started): VLM weights 15 s (was 51), VLM ready at 63 s (was 108), Qwen loaded in 14 s (was 32), everything ready at 81 s (was 146).
 `systemd-analyze` 1 min 3 s (was 2 min 2 s). What is left: about 22 s before `vlm-server` starts (kernel 9 s plus the boot services), the VLM imports and warm-up (about 20 s), the Qwen load that waits for the VLM, and the desktop
 that is still running (gdm, gnome-software, packagekit, snapd: about 850 MB of free RAM only, 1.2 GB of swap used).
+
+`platform/jetson/boot/console-boot.sh` (as root, `--undo` reverses it from `/var/lib/console-boot.state`) boots to `multi-user.target` (no gdm, X or GNOME session) and disables the self-updating timers (apt, fwupd, motd-news,
+update-notifier, ua) and the CUPS snap. Nothing of the project uses the desktop. Updates are then manual: `sudo apt update && sudo apt upgrade`.
