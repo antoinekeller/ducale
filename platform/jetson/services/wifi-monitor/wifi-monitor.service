@@ -1,0 +1,18 @@
+[Unit]
+Description=Log the hotspot's Wi-Fi quality, the Jetson's load, temperatures, supply and power mode
+After=hotspot.service
+
+[Service]
+Type=simple
+# no root: it reads /sys and /proc and runs iw, nvpmodel -q and journalctl, which nano may do.
+# LogsDirectory creates /var/log/wifi-monitor owned by nano; the logs survive reboots (wifi-NNNN.jsonl, newest = highest number).
+User=nano
+LogsDirectory=wifi-monitor
+ExecStart=/usr/bin/python3 /usr/local/bin/wifi-monitor.py daemon --dir /var/log/wifi-monitor
+Restart=always
+RestartSec=5
+# the video encoder and the VLM come first
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

@@ -29,7 +29,7 @@ tools/               memory probe and smoke test of the model server (run on the
 
 ```
 scripts/deploy.sh -d            # (from the repo root) what differs between repo and Jetson (no changes)
-scripts/deploy.sh               # install changed files for video mavlink clock vlm ai ducale console vision image
+scripts/deploy.sh               # install changed files for video mavlink clock wifi journal vlm ai ducale console vision image
 scripts/deploy.sh ai            # the model server (restarts vlm-server, ~90 s to reload)
 scripts/deploy.sh ducale        # the ducale package and its launcher (no restart)
 scripts/deploy.sh console       # only the `vlm` console (never reloads the model)
@@ -111,6 +111,10 @@ routing instance too: a few seconds without telemetry).
 The Jetson is an Orin Nano Super. Run it in `25W` (`sudo nvpmodel -m 1`, check with `sudo nvpmodel -q`): the VLM is about 1.4x faster than in the
 default `15W` mode (`docs/vlm-speed.md`, "Power mode"). `MAXN_SUPER` (mode 2) is only a few percent faster and draws more; `7W` is mode 3.
 
+The mode is stored and survives reboots, so a test in another mode stays until it is undone. On 2026-12-05 the Jetson flew in `7W` (left there
+after the 11-28 balcony test): 4 cores capped at 960 MHz instead of 6, GPU at 408 MHz, while the CPU also encodes the video (software `x264enc`,
+there is no NVENC on the Orin Nano) and serves the hotspot. `wifi-monitor` logs the mode with every sample and flags anything but `25W`.
+
 ## Clock
 
 The Jetson has no battery-backed clock: after a power-off it restarts from the time it last saved, and at the field it has no network to
@@ -120,3 +124,25 @@ hardware clock. After a step over a minute it restarts `mavlink-logger` once, so
 their names (the first minute of a boot stays under the old name; the tlog and ULog contents are right either way, the autopilot's time is
 inside them). It checks again every 10 minutes. At home, with internet, `systemd-timesyncd` sets the clock and the service does nothing.
 Check: `journalctl -u clock-sync -b`. A coin cell in the carrier's RTC socket, if it has one, keeps the time across a power-off.
+
+## Wi-Fi monitor
+
+`wifi-monitor.service` (`scripts/deploy.sh wifi`, runs as `nano`, low priority) writes one JSON line every 2 s to `/var/log/wifi-monitor/wifi-NNNN.jsonl`
+(a new number at every start, the oldest files go past 200 MB). Each line: the hotspot dongle (present, channel, width), every client's signal,
+bit rate and TX retry %, the throughput of the interface, the channel busy time and noise, the state of the other radio, CPU use per core and
+frequency, temperatures, memory, the supply voltage and current (`VDD_IN`, INA3221) and the `nvpmodel` power mode. Between the samples it logs events:
+kernel messages about USB / Wi-Fi / thermal / reset, hostapd (clients joining and leaving, with the reason), and the dongle disappearing or coming back.
+Use `mono` (seconds since boot) to order and measure: the wall clock `t` is only right once the clock has been set.
+
+```
+wifi-monitor.py live                 # one refreshing line, e.g. over the USB link while you test (a wrong power mode shows "!! expected 25W")
+wifi-monitor.py report /var/log/wifi-monitor/wifi-0007.jsonl     # signal, retries, rates, busy time, CPU, VDD_IN min, gaps, events
+```
+
+## Journal
+
+By default the Jetson keeps the journal in RAM (`/var/log/journal` does not exist): every service log is gone after a power cycle, so on
+2026-12-05 the hotspot logs of the flight day could not be recovered. `scripts/deploy.sh journal` installs
+`/etc/systemd/journald.conf.d/persistent.conf` (persistent storage, 200 MB cap, written to disk every 10 s because the drone is powered
+off by pulling the battery) and restarts `systemd-journald`. Boots are then listed with `journalctl --list-boots`, and a flight day is
+`journalctl -b -1 -u hotspot`.

@@ -46,6 +46,7 @@ class Repo(unittest.TestCase):
     def test_every_target_has_a_restart_entry_and_services_exist(self):
         entries, restart = manifest()
         units = {os.path.basename(e[2])[:-8] for e in entries if e[2].endswith(".service")}
+        units |= {"systemd-journald"}              # a system unit: the "journal" target installs its config and restarts it
         for target in {e[0] for e in entries}:
             self.assertIn(target, restart, target)
         for target, services in restart.items():

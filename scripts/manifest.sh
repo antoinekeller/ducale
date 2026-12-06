@@ -24,6 +24,13 @@ MANIFEST=(
   "clock|platform/jetson/services/clock-sync/clock-sync.py|/usr/local/bin/clock-sync.py|755|root"
   "clock|platform/jetson/services/clock-sync/clock-sync.service|/etc/systemd/system/clock-sync.service|644|root"
 
+  # logs the hotspot's Wi-Fi quality, the load, temperatures, supply voltage and power mode to /var/log/wifi-monitor (platform/jetson/README.md, "Wi-Fi monitor")
+  "wifi|platform/jetson/services/wifi-monitor/wifi-monitor.py|/usr/local/bin/wifi-monitor.py|755|root"
+  "wifi|platform/jetson/services/wifi-monitor/wifi-monitor.service|/etc/systemd/system/wifi-monitor.service|644|root"
+
+  # keep the journal across reboots (it is in RAM by default: the logs of a flight day were lost)
+  "journal|platform/jetson/services/journald/persistent.conf|/etc/systemd/journald.conf.d/persistent.conf|644|root"
+
   "vlm|platform/jetson/services/vlm/vlm-server.py|/home/nano/vlm/vlm-server.py|664|nano"
   "vlm|platform/jetson/services/vlm/vlm_api.py|/home/nano/vlm/vlm_api.py|664|nano"
 
@@ -101,6 +108,8 @@ declare -A RESTART=(
   [video]="video-streaming video-keepalive"
   [mavlink]="mavlink-router mavlink-logger"
   [clock]="clock-sync"
+  [wifi]="wifi-monitor"
+  [journal]="systemd-journald"
   [vlm]="vlm-server"
   [ai]="vlm-server"
   [model]=""                # no restart here: ducale.service picks up a new run when it is restarted (deploy.sh qwen, or systemctl restart ducale)
