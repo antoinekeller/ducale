@@ -21,3 +21,4 @@ models/runs/
 calib.mkv
 calib_frames*/
 !docs/flight-2026-11-28/figs/*.png
+!docs/flight-2026-12-05/figs/*.png
