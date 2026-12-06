@@ -187,3 +187,6 @@ Swap in use went from 1.2 GB to 3 MB. The timeline now: kernel 8 s, boot service
 
 Result with `wait-for-vlm` on `warming_up` and docker off (times since the kernel started): `systemd-analyze` 50.1 s; Qwen starts loading at 50 s (the VLM's weights were in at 48 s), VLM ready at 57 s, Qwen loaded at 63.5 s, everything ready at 65.8 s.
 Memory at the end: 937 MB available, 92 MB of swap, no OOM message in the kernel log. Summary of the day: 146 s -> 81 s (NVMe) -> 73 s (console boot) -> 66 s.
+
+Result of `vlm-server` starting after `basic.target` instead of `network.target` (and the no-gc loader): the server starts at 14.8 s instead of 21.6 s, the imports take the same 11.5 s although `nvpmodel` applies the 25W mode during them, VLM ready at 51 s, Qwen loaded at 57 s,
+everything ready at 59.4 s; `systemd-analyze` 44.0 s. The day: 146 s -> 81 -> 73 -> 66 -> 59 s. Memory at the end: 858 MB available, 77 MB of swap, no OOM message.
