@@ -184,3 +184,6 @@ Swap in use went from 1.2 GB to 3 MB. The timeline now: kernel 8 s, boot service
 
 `wait-for-vlm` (the `ExecStartPre` of `ducale.service`) lets Qwen start loading as soon as the VLM server says `warming_up` (weights in memory) instead of `ready`: the VLM's warm-up is GPU work, Qwen's start is file and import work.
 `VLM_WAIT_FOR=ready` restores the old order if memory gets tight. `console-boot.sh` also disables `docker.service` and `containerd.service` (`docker.socket` stays: they start on demand); running it again only adds what is new.
+
+Result with `wait-for-vlm` on `warming_up` and docker off (times since the kernel started): `systemd-analyze` 50.1 s; Qwen starts loading at 50 s (the VLM's weights were in at 48 s), VLM ready at 57 s, Qwen loaded at 63.5 s, everything ready at 65.8 s.
+Memory at the end: 937 MB available, 92 MB of swap, no OOM message in the kernel log. Summary of the day: 146 s -> 81 s (NVMe) -> 73 s (console boot) -> 66 s.
