@@ -73,6 +73,14 @@ class ServerGuards(unittest.TestCase):
         self.assertLess(src.index("qwen_warmed.wait("), src.index('set_status("warming_up")'))     # no GPU work from the Qwen thread during the VLM warm-up (graph capture)
         self.assertLess(src.index('set_status("ready")'), src.index("qwen_gate.set()"))            # /llm is served only once the VLM is ready
         self.assertLess(src.index("import transformers"), src.index("threading.Thread(target=_start_qwen"))   # transformers is imported once, before the thread
+        self.assertIn("on_skeleton=start_qwen_once", src)                                          # Qwen starts when the VLM skeleton is built, not at the same time as it
+
+    def test_the_loader_calls_on_skeleton_after_the_model_is_built_and_before_the_weights_stream(self):
+        src = open(os.path.join(os.path.dirname(SERVER), "int8_loader.py")).read()
+        call = src.index("\n        on_skeleton()\n")                                         # the call itself, not the docstring
+        self.assertLess(src.index("from_config(config"), call)
+        self.assertLess(src.index("swapped for int8 shells"), call)
+        self.assertLess(call, src.index("safe_open(f"))
 
 
 if __name__ == "__main__":

@@ -74,7 +74,9 @@ class Int8Linear(nn.Module):
 
 
 def load_moondream_int8(snapshot, device="cuda", dtype=torch.bfloat16, log=print, quantize=True,
-                        repo="vikhyatk/moondream2"):
+                        repo="vikhyatk/moondream2", on_skeleton=None):
+    """`on_skeleton()`, if given, is called once the empty model is built and its Linear layers are swapped, before the weights stream in: building a model patches global
+    torch state (accelerate's init_empty_weights), so another model must not be built in another thread before this point (drone_ai_server.py --qwen-models starts Qwen here)."""
     from accelerate import init_empty_weights
     from accelerate.utils import set_module_tensor_to_device
     from safetensors import safe_open
@@ -107,6 +109,8 @@ def load_moondream_int8(snapshot, device="cuda", dtype=torch.bfloat16, log=print
             setattr(parent, cname, shell)
             shells[n] = shell
         log(f"{len(shells)} Linear layers swapped for int8 shells")
+    if on_skeleton is not None:
+        on_skeleton()
 
     n_int8 = n_other = 0
     spent = {"read": 0.0, "to_gpu": 0.0, "quantise": 0.0, "set_other": 0.0, "empty_cache": 0.0}     # where the time of the loop goes (logged below)

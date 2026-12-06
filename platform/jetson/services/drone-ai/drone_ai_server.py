@@ -101,7 +101,12 @@ if args.qwen_models:
             import traceback; traceback.print_exc()
             say(f"qwen: could not start ({type(ex).__name__}: {ex}); the VLM goes on without it")
             qwen_warmed.set()
-    threading.Thread(target=_start_qwen, daemon=True).start()
+    def start_qwen_once():
+        if not qwen.get("started"):
+            qwen["started"] = True
+            threading.Thread(target=_start_qwen, daemon=True).start()
+    # NOT started here: building a model patches global torch state (init_empty_weights), and Qwen's from_pretrained does the same. Run together on 2026-12-06 they made the
+    # VLM's skeleton take 21 s instead of 1 s (it was built with real allocations). So Qwen starts when the VLM skeleton is built (on_skeleton below), while the weights stream in.
 
 try:
     if args.no_int8:
@@ -110,10 +115,12 @@ try:
                                                    device_map="cuda", local_files_only=True).eval()
     else:
         from int8_loader import load_moondream_int8
-        vlm = load_moondream_int8(args.vlm_snapshot, log=say)
+        vlm = load_moondream_int8(args.vlm_snapshot, log=say, on_skeleton=start_qwen_once if args.qwen_models else None)
     if args.compile:
         vlm = torch.compile(vlm)
     say("VLM loaded" + (" (fp16)" if args.no_int8 else " (int8 linears)"))
+    if args.qwen_models:
+        start_qwen_once()                                   # --no-int8 has no skeleton hook: Qwen starts after the VLM
     if not args.no_cuda_graph and not args.compile:
         try:
             from decode_graph import enable as enable_decode_graph
