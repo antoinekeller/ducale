@@ -164,6 +164,26 @@ class Sampling(unittest.TestCase):
         self.assertNotIn("sta", s)
 
 
+class Robustness(unittest.TestCase):
+    def test_a_sysfs_file_that_answers_try_again_is_just_unreadable(self):
+        """On the Jetson a thermal zone made Python's text layer raise TypeError ("can't concat NoneType to bytes")."""
+        from unittest import mock
+        with mock.patch("builtins.open", side_effect=TypeError("can't concat NoneType to bytes")):
+            self.assertEqual(wm.read("/sys/class/thermal/thermal_zone3/temp", "gone"), "gone")
+        self.assertEqual(wm.read("/nonexistent/file", 7), 7)
+
+    def test_a_failing_sensor_becomes_an_error_event_not_a_crash(self):
+        class Boom:
+            def sample(self):
+                raise RuntimeError("sensor on fire")
+        s, err = wm.safe_sample(Boom(), clock=lambda: 1000.0, mono=lambda: 5.0)
+        self.assertIsNone(s)
+        self.assertEqual((err["ev"], err["mono"]), ("error", 5.0))
+        self.assertIn("sensor on fire", err["msg"])
+        ok, none = wm.safe_sample(type("Fine", (), {"sample": lambda self: {"ap": {}}})())
+        self.assertEqual((ok, none), ({"ap": {}}, None))
+
+
 class Logging(unittest.TestCase):
     def test_every_start_is_a_new_file(self):
         with tempfile.TemporaryDirectory() as d:

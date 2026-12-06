@@ -135,7 +135,7 @@ def read(path, default=None):
     try:
         with open(path) as f:
             return f.read().strip()
-    except OSError:
+    except (OSError, TypeError, ValueError):       # TypeError: a Tegra sysfs file that answers "try again" to a read (seen on the Jetson)
         return default
 
 
@@ -321,6 +321,14 @@ class Log:
             os.remove(files.pop(0))
 
 
+def safe_sample(sampler, clock=time.time, mono=time.monotonic):
+    """(sample, None), or (None, an error event): one sensor misbehaving must never stop the log."""
+    try:
+        return sampler.sample(), None
+    except Exception as e:                                         # noqa: BLE001 - the monitor has to outlive everything it watches
+        return None, {"ev": "error", "t": round(clock(), 3), "mono": round(mono(), 2), "msg": repr(e)[:200]}
+
+
 def daemon(args):
     log, sampler, q = Log(args.dir, args.max_mb), Sampler(args.iface, args.uplink), queue.Queue()
     log.write({"hdr": {"version": 1, "iface": args.iface, "uplink": args.uplink, "every": args.every, "expect_mode": args.expect_mode,
@@ -328,7 +336,11 @@ def daemon(args):
     start_streams(q, args.iface)
     was_present, n = None, 0
     while True:
-        s = sampler.sample()
+        s, err = safe_sample(sampler)
+        if err:
+            log.write(err, sync=True)
+            time.sleep(args.every)
+            continue
         if s["ap"]["present"] != was_present:
             log.write({"ev": "iface", "t": s["t"], "mono": s["mono"], "msg": f"{args.iface} {'present' if s['ap']['present'] else 'MISSING'}"}, sync=True)
             was_present = s["ap"]["present"]
@@ -378,7 +390,8 @@ def render_line(s, expect_mode=EXPECT_MODE):
 def live(args):
     sampler, tty = Sampler(args.iface, args.uplink), sys.stdout.isatty()
     while True:
-        line = render_line(sampler.sample(), args.expect_mode)
+        s, err = safe_sample(sampler)
+        line = render_line(s, args.expect_mode) if s else "error: " + err["msg"]
         print(("\r\033[K" + line) if tty else line, end="" if tty else "\n", flush=True)
         time.sleep(args.every)
 
