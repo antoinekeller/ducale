@@ -181,3 +181,6 @@ update-notifier, ua) and the CUPS snap. Nothing of the project uses the desktop.
 
 Result after `console-boot.sh` (times since the kernel started): `systemd-analyze` 58.6 s (was 1 min 3 s and, at the start of the day, 2 min 2 s); VLM ready at 58 s, Qwen loaded at 71 s, everything ready at 73 s (81 s before, 146 s at the start).
 Swap in use went from 1.2 GB to 3 MB. The timeline now: kernel 8 s, boot services to `vlm-server` 8.5 s, VLM imports 13 s, skeleton 6 s, weights 14 s, VLM warm-up 8 s, Qwen load 13 s and warm-up 2 s.
+
+`wait-for-vlm` (the `ExecStartPre` of `ducale.service`) lets Qwen start loading as soon as the VLM server says `warming_up` (weights in memory) instead of `ready`: the VLM's warm-up is GPU work, Qwen's start is file and import work.
+`VLM_WAIT_FOR=ready` restores the old order if memory gets tight. `console-boot.sh` also disables `docker.service` and `containerd.service` (`docker.socket` stays: they start on demand); running it again only adds what is new.

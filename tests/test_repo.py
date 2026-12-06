@@ -85,7 +85,7 @@ class Repo(unittest.TestCase):
         wait = int(re.search(r"TimeoutStartSec=(\d+)", unit).group(1))
         with open(os.path.join(ROOT, "platform/jetson/services/ducale/wait-for-vlm")) as f:
             script = f.read()
-        self.assertIn("seq 150", script)                                              # 150 x 2 s = 300 s, inside the start timeout
+        self.assertIn("VLM_WAIT_TRIES:-150", script)                                              # 150 x 2 s = 300 s, inside the start timeout
         self.assertGreater(wait, 300)
         self.assertTrue(os.access(os.path.join(ROOT, "platform/jetson/services/ducale/wait-for-vlm"), os.X_OK))
         out = subprocess.run(["bash", "-c", 'source scripts/manifest.sh; echo "[${RESTART[qwen]}] [${RESTART[ducale]}] [${RESTART[model]}]"'],

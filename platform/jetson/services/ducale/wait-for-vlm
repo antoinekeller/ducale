@@ -1,9 +1,14 @@
 #!/bin/bash
-# Wait (at most 5 minutes) until the VLM server has finished loading, so that the two big model loads never overlap on this board.
+# Wait (at most 5 minutes) until the VLM server has loaded its weights, so that the two big model loads never overlap on this board.
+# "warming_up" is enough: drone_ai_server.py sets it right after the weights (and the int8 swap) are in memory, and what is left is the
+# warm-up (encode, query, CUDA graph, ~8 s), which mostly computes on the GPU while Qwen reads its files and imports. Measured 2026-12-06:
+# waiting for "ready" instead cost about 8 s of every boot. If memory ever gets too tight again, wait for "ready" only: VLM_WAIT_FOR=ready.
 # Used by ducale.service (ExecStartPre). Always exits 0: a VLM that never gets ready must not keep ducale's model from loading.
-for _ in $(seq 150); do
+STATUS=${VLM_STATUS:-/tmp/vlm-status.json}
+WAIT_FOR=${VLM_WAIT_FOR:-warming_up|ready}
+for _ in $(seq "${VLM_WAIT_TRIES:-150}"); do
   systemctl is-active --quiet vlm-server || exit 0                    # not running: nothing to wait for
-  grep -q '"state": *"ready"' /tmp/vlm-status.json 2>/dev/null && exit 0
-  sleep 2
+  grep -Eq "\"state\": *\"($WAIT_FOR)\"" "$STATUS" 2>/dev/null && exit 0
+  sleep "${VLM_WAIT_STEP:-2}"
 done
 exit 0

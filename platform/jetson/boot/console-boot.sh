@@ -9,12 +9,14 @@
 #   - disables the timers that update the system by themselves (apt-daily, apt-daily-upgrade, fwupd-refresh, motd-news, man-db, update-notifier-*, ua-timer):
 #     the drone no longer updates itself behind your back; run `sudo apt update && sudo apt upgrade` yourself when you want.
 #   - disables the CUPS snap (printing) and its services.
-# It writes /var/lib/console-boot.state with exactly what it changed, so --undo puts back only that.
+#   - disables docker.service and containerd.service (docker.socket stays: they start on demand).
+# It writes /var/lib/console-boot.state with exactly what it changed, so --undo puts back only that. Running it again only adds what is new.
 set -euo pipefail
 
 STATE=/var/lib/console-boot.state
 TIMERS=(apt-daily.timer apt-daily-upgrade.timer fwupd-refresh.timer motd-news.timer man-db.timer update-notifier-download.timer update-notifier-motd.timer ua-timer.timer)
-SERVICES=(snap.cups.cupsd.service snap.cups.cups-browsed.service)
+SERVICES=(snap.cups.cupsd.service snap.cups.cups-browsed.service docker.service containerd.service)
+# docker.service and containerd.service cost ~7 s of boot and nothing here uses them; docker.socket stays enabled, so typing `docker` still starts them on demand.
 
 [ "$(id -u)" = 0 ] || { echo "run as root: sudo $0 [--undo]"; exit 1; }
 
@@ -31,12 +33,11 @@ if [ "${1:-}" = "--undo" ]; then
   exit 0
 fi
 
-[ -f "$STATE" ] && { echo "already applied ($STATE exists); --undo first to redo"; exit 1; }
-: > "$STATE"
-echo "default $(systemctl get-default)" >> "$STATE"
+touch "$STATE"
+grep -q '^default ' "$STATE" || echo "default $(systemctl get-default)" >> "$STATE"       # the target before the first run
 for u in "${TIMERS[@]}" "${SERVICES[@]}"; do
   if systemctl is-enabled --quiet "$u" 2>/dev/null; then
-    echo "enable $u" >> "$STATE"
+    grep -qx "enable $u" "$STATE" || echo "enable $u" >> "$STATE"
     systemctl disable "$u" >/dev/null 2>&1 && echo "disabled $u"
   fi
 done
