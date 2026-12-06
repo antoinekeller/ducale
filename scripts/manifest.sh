@@ -98,6 +98,9 @@ MANIFEST=(
   "network|platform/jetson/network/hotspot-dhcp.service|/etc/systemd/system/hotspot-dhcp.service|644|root"
   "network|platform/jetson/network/hotspot-net-fix.service|/etc/systemd/system/hotspot-net-fix.service|644|root"
   "network|platform/jetson/network/hotspot-net-fix.sh|/usr/local/sbin/hotspot-net-fix.sh|755|root"
+  # brings the hotspot back when the Wi-Fi dongle drops off the USB bus and returns (platform/jetson/README.md, "Hotspot watchdog")
+  "watchdog|platform/jetson/network/hotspot-watchdog.py|/usr/local/sbin/hotspot-watchdog.py|755|root"
+  "watchdog|platform/jetson/network/hotspot-watchdog.service|/etc/systemd/system/hotspot-watchdog.service|644|root"
   "network|platform/jetson/network/dnsmasq-hotspot.conf|/etc/dnsmasq.d/hotspot.conf|644|root"
   # hostapd.conf holds the Wi-Fi passphrase: never deployed from here, see platform/jetson/network/hostapd.conf.example
 )
@@ -111,6 +114,7 @@ declare -A RESTART=(
   [clock]="clock-sync"
   [wifi]="wifi-monitor"
   [journal]="systemd-journald"
+  [watchdog]="hotspot-watchdog"      # restarting it does not touch the hotspot
   [vlm]="vlm-server"
   [ai]="vlm-server"
   [model]=""                # no restart here: ducale.service picks up a new run when it is restarted (deploy.sh qwen, or systemctl restart ducale)

@@ -4,7 +4,7 @@
 #   scripts/deploy.sh -d [target...]   show what differs from the Jetson (no changes)
 #   scripts/deploy.sh    [target...]   install changed files, restart their services
 #
-# Targets: video mavlink clock wifi journal vlm ai model qwen ducale console vision image bench network   (default: all but "network")
+# Targets: video mavlink clock wifi journal watchdog vlm ai model qwen ducale console vision image bench network   (default: all but "network")
 #          "model" copies the Qwen folder (QWEN_RUN in manifest.sh) to the Jetson, no sudo, no restart: ducale.service loads it when it
 #          is restarted (deploy.sh qwen, or sudo systemctl restart ducale), or ducale itself when there is no service;
 #          "qwen" installs and restarts ducale.service (the model reloads, about 30 s); "ducale" always brings the model along
@@ -24,7 +24,7 @@ DIFF_ONLY=0
 
 if [[ "${1:-}" == "-d" || "${1:-}" == "--diff" ]]; then DIFF_ONLY=1; shift; fi
 TARGETS=("$@")
-[[ ${#TARGETS[@]} -eq 0 ]] && TARGETS=(video mavlink clock wifi journal vlm ai model qwen ducale console vision image bench)
+[[ ${#TARGETS[@]} -eq 0 ]] && TARGETS=(video mavlink clock wifi journal watchdog vlm ai model qwen ducale console vision image bench)
 
 want() { local t; for t in "${TARGETS[@]}"; do [[ "$t" == "$1" ]] && return 0; done; return 1; }
 

@@ -1,0 +1,13 @@
+[Unit]
+Description=Bring the hotspot back when the Wi-Fi dongle drops off the USB bus
+After=hotspot.service
+
+[Service]
+Type=simple
+# root: it starts units and resets a USB port through sysfs
+ExecStart=/usr/bin/python3 /usr/local/sbin/hotspot-watchdog.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -29,7 +29,7 @@ tools/               memory probe and smoke test of the model server (run on the
 
 ```
 scripts/deploy.sh -d            # (from the repo root) what differs between repo and Jetson (no changes)
-scripts/deploy.sh               # install changed files for video mavlink clock wifi journal vlm ai ducale console vision image
+scripts/deploy.sh               # install changed files for video mavlink clock wifi journal watchdog vlm ai ducale console vision image
 scripts/deploy.sh ai            # the model server (restarts vlm-server, ~90 s to reload)
 scripts/deploy.sh ducale        # the ducale package and its launcher (no restart)
 scripts/deploy.sh console       # only the `vlm` console (never reloads the model)
@@ -146,3 +146,20 @@ By default the Jetson keeps the journal in RAM (`/var/log/journal` does not exis
 `/etc/systemd/journald.conf.d/persistent.conf` (persistent storage, 200 MB cap, written to disk every 10 s because the drone is powered
 off by pulling the battery) and restarts `systemd-journald`. Boots are then listed with `journalctl --list-boots`, and a flight day is
 `journalctl -b -1 -u hotspot`.
+
+## Hotspot watchdog
+
+The hotspot lives on a USB Wi-Fi dongle (MT7921U, `wlan1`). On 2026-12-06 at 16:17:48, in flight, the Jetson's USB link to it failed: about 1,600
+kernel errors in 53 s (`mt7921u ... tx urb failed: -71`, `tegra-xusb ... ERROR Transfer event TRB DMA ptr`, first `usb 2-1.1: Disable of
+device-initiated U1/U2 failed`), the client was dropped, then the kernel reset the device and `wlan1` came back. But `hotspot.service` has
+`BindsTo=wlan1.device`: systemd had stopped it with the device and nothing started it again, so there was no Wi-Fi until the next power cycle.
+
+`hotspot-watchdog.service` (`scripts/deploy.sh watchdog`, runs as root, restarting it does not touch the hotspot) checks every 2 s:
+
+- **wlan1 back after a loss:** if the hotspot is not running 3 s later, it runs `systemctl start hotspot-dhcp hotspot` (retried every 10 s). A hotspot you
+  stopped yourself while `wlan1` was there is left alone.
+- **USB error storm:** 20 of those kernel errors within 5 s make it unbind and rebind the dongle's USB port (found from `/sys/class/net/wlan1/device`)
+  instead of waiting for the kernel's own reset; at most once a minute. Expect about 10 s without Wi-Fi, instead of the minutes it took.
+
+Its messages are in `journalctl -u hotspot-watchdog` (kept across boots). It repairs the symptom: the cause of the USB errors (connector, vibration,
+USB 3 sensitivity, supply) is not known yet. `wifi-monitor` records the errors with timestamps, so a repeat is easy to place.
