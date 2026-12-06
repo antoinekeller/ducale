@@ -53,7 +53,7 @@ To check at the next flight: `RTL_RETURN_ALT` is now 10 m, make sure there is cl
 
 ![flight, battery and Wi-Fi at 16:17](figs/02_flight_1617.png)
 
-- The signal was 58 to 68 dBm during the flight: fine. A weak signal is not the cause (it was weaker on the ground, 80 dBm, with no problem).
+- The signal was -58 to -68 dBm during the flight: fine. A weak signal is not the cause (it was weaker on the ground, -80 dBm, with no problem).
 - At 16:17:48 the kernel log fills with `mt7921u ... failed: -71` and xHCI transfer errors: the **USB link** between the Jetson and the dongle broke. -71 is a protocol error on the bus, not a radio fault. The dongle sits behind a USB 3 hub (port 2-1.1).
 - The kernel reset the device 53 s later. `hotspot.service` has `BindsTo=wlan1.device`, so systemd stopped it when the interface vanished, and nothing started it again. **No Wi-Fi until the power cycle.** That is the blackout: ssh and video dead, ducale blocked.
 - Likely contributors, unproven: the motor current (up to 40 A) through the DC-DC and the cables, vibration on the connector, USB 3 link power management.
