@@ -196,6 +196,21 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("hdg", bar)                                             # the heading and a working VLM are not shown
         self.assertNotIn("VLM", bar)
 
+    async def test_the_status_bar_shows_the_network_quality_and_warns_when_it_is_bad(self):
+        app, link = make_app()
+        with mock.patch("ducale.netlink.describe", return_value=("Wi-Fi -80 dBm 54 Mb/s 12 ms", True)):
+            async with app.run_test(size=(140, 40)) as pilot:
+                await pilot.pause(0.5)
+                bar = str(app.query_one("#status", Static).render())
+        self.assertIn("⚠ Wi-Fi -80 dBm 54 Mb/s 12 ms", bar)
+        app, link = make_app()
+        with mock.patch("ducale.netlink.describe", return_value=("Wi-Fi -50 dBm 433 Mb/s 9 ms", False)):
+            async with app.run_test(size=(140, 40)) as pilot:
+                await pilot.pause(0.5)
+                bar = str(app.query_one("#status", Static).render())
+        self.assertIn("Wi-Fi -50 dBm 433 Mb/s 9 ms", bar)
+        self.assertNotIn("⚠", bar)
+
     async def test_the_status_bar_follows_the_vehicle_during_a_command(self):
         app, link = make_app()
         async with app.run_test(size=(120, 40)) as pilot:

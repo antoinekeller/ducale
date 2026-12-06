@@ -9,6 +9,7 @@ import functools
 import math
 import threading
 import time
+from urllib.parse import urlparse
 
 from rich.text import Text
 from textual.app import App, ComposeResult
@@ -19,7 +20,7 @@ from textual.widgets import Input, Static
 
 from . import connect
 from . import events as ev
-from . import status
+from . import netlink, status
 from .link import NoLink
 
 HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom on the car\", \"what is my battery?\"\n"
@@ -562,11 +563,14 @@ class DucaleApp(App):
                 self.io_lock.release()
         self._polls += 1
         if self.camera is not None and self._polls % 3 == 1:
+            t0 = time.monotonic()
             try:
                 info["vlm"] = self.camera.health().get("vlm", {}).get("state", "?")
+                info["rtt_ms"] = (time.monotonic() - t0) * 1000
                 info["zoom"] = self.camera.view().get("zoom")
             except Exception:
-                info["vlm"], info["zoom"] = "camera unreachable", None
+                info["vlm"], info["zoom"], info["rtt_ms"] = "camera unreachable", None, None
+            info["net"] = netlink.describe(urlparse(self.camera.url).hostname or "", info["rtt_ms"])
         self.call_from_thread(self._merge_status, info)
 
     def _update(self, widget_id, content):
@@ -600,6 +604,9 @@ class DucaleApp(App):
             vlm = self.info.get("vlm", "?")
             if vlm not in ("ready", "dry-run"):                  # nothing to say when it works: only when it is loading, down or unknown
                 parts.append(f"VLM {vlm}")
+            net, warn = self.info.get("net", ("", False))
+            if net:
+                parts.append(f"⚠ {net}" if warn else net)
             if self.info.get("tracking"):
                 parts.append(f"tracking {self.info['tracking']}")
         return " │ ".join(parts)

@@ -125,10 +125,10 @@ problem shows up as a pre-flight message instead of a silent rejection.
 2. **At 7W the CPU is the bottleneck for the video.** The video is software-encoded (`x264enc`, 10 Mbit/s, 720p: the Orin Nano has no hardware encoder).
    With nobody connected, `video-rtsp.py` takes about 150% of a core (measured on 12-06, PID 1627) and one core is at 100% at 960 MHz. The same four cores also run hostapd, the Wi-Fi
    driver, mavlink-router and the VLM. "It was fine at 15W" fits this.
-3. **MAVLink over Wi-Fi never gapped.** In all three boots (`tlog` 192, 194, 196) the QGC heartbeats arrive without a gap above 2.5 s, up to the last second of
-   each file. So the radio link did not drop while the Jetson was logging, and the Jetson itself did not reboot during a flight (no hole in the autopilot
-   heartbeats). The total loss of the dongle is therefore **not visible in these logs**: it happened outside what was recorded, or it affected the heavier
-   traffic (video, HTTP) without stopping a 1 Hz UDP heartbeat. When exactly did it happen?
+3. **The dropout happened in flight** (you told me on 12-06; the dongle LED was off). The tlogs do not show it: in boots 192, 194 and 196 there is no
+   hole above 1.5 s in the GCS heartbeats while armed (only three ~2 s holes, disarmed, in 194), and no hole in the autopilot heartbeats, so the Jetson did
+   not reboot. But QGC and ducale use the same MAVLink identity (system 255, component 190), so those heartbeats do not prove the Wi-Fi path stayed up
+   (QGC may have been on USB, or ducale on the Jetson itself). Open question: was QGC on Wi-Fi when the LED went off, and did it keep working?
 4. **The journal of the flight day is gone.** `/var/log/journal` does not exist: the journal is in RAM and keeps only the current boot
    (`journalctl --list-boots` shows one). I could not recover the hotspot logs. The laptop's journal is not readable either (no access to system
    messages for your user) and QGC saved no telemetry log on 12-05.
@@ -140,8 +140,10 @@ problem shows up as a pre-flight message instead of a silent rejection.
 
 1. **7W.** Starved CPU makes the video and the API slow and bursty, which is what a user reads as "bad Wi-Fi". Check: set 25W and repeat.
 2. **A USB-level event on the dongle** (the LED off means no power or a reset): a power dip, an over-current on the hub, the connector shaking loose with
-   the vibration, or a firmware crash of the MT7921U. The pack sags to 10.87 V at 40 A. If the Jetson is fed from it through a converter, its input dips too,
-   and the dongle gets its 5 V from the Jetson. The Jetson stayed up, so at most a short dip. I do not know how the Jetson is powered.
+   the vibration, or a firmware crash of the MT7921U. **The Jetson is fed by a DC-DC converter on the same Y cable as the motors** (you told me): the pack
+   sags to 10.87 V at about 40 A (internal resistance about 0.1 ohm), the converter input sees the ESC switching noise and the current steps, and the dongle
+   gets its 5 V from the Jetson. The flight controller's own 5 V rail dipped to 4.66-4.71 V in flight, so the supply is not quiet. The Jetson stayed up, so it
+   is at most a short dip or noise, enough to reset or latch off a USB port (which fits "no LED until power cycle"). Now the first suspect together with 7W.
 3. **Self-interference of the two radios** in the same 5 GHz block, only when the PCIe card is scanning at the field. A test: turn that radio off in flight.
 4. **The channel itself.** 5150 to 5250 MHz is indoor-only in France and the dongle reports a transmit power of 3 dBm, which may only be a driver
    quirk (your laptop saw the hotspot at 100% close up). Not a cause of a sudden failure.
@@ -152,16 +154,20 @@ problem shows up as a pre-flight message instead of a silent rejection.
   percentage, throughput, channel busy time, the other radio, CPU per core and frequency, temperatures, the supply voltage and current (`VDD_IN`), the
   power mode, and the kernel / hostapd events (USB resets, clients leaving and why). `wifi-monitor.py live` shows it on one line, and flags a power mode
   other than 25W. `wifi-monitor.py report FILE` summarises a log. See `platform/jetson/README.md`.
+- The ducale status bar shows the network quality (`ducale/netlink.py`): Wi-Fi signal in dBm and link rate in Mb/s of the laptop interface that routes to the
+  camera host (the rate needs `iw`), and the round-trip time of the camera API; `⚠` when the signal is -75 dBm or worse, the API takes 500 ms or more, or it does
+  not answer. A wired route shows `wired`, a local one only the time.
 - A persistent journal (`scripts/deploy.sh journal`), written every 10 s because you power off by pulling the battery.
 - `clock-sync` fixed (`scripts/deploy.sh clock`).
 
 ### Next steps
 
-1. On the Jetson: `sudo nvpmodel -m 1` (25W), and check with `nvpmodel -q`.
+1. Done by you on 12-06: 25W active (`nvpmodel -q` says `25W`, mode 1).
 2. `scripts/deploy.sh clock wifi journal` (one `sudo` prompt).
 3. Fly again; afterwards read `wifi-monitor.py report /var/log/wifi-monitor/wifi-NNNN.jsonl` (the newest file). It shows the signal, retries, the CPU,
    the supply voltage and any USB event around the moment of a problem.
-4. If it happens again, note the time: the `mono` field of the log is the Jetson's uptime and does not depend on its clock.
+4. Check the wiring: the DC-DC input could get a bulk capacitor or an LC filter close to it, or a separate BEC; look at the Y cable, the XT60 and the pack.
+5. If it happens again, note the time: the `mono` field of the log is the Jetson's uptime and does not depend on its clock.
 
 ## Not verified
 
@@ -169,4 +175,4 @@ problem shows up as a pre-flight message instead of a silent rejection.
 - Whether 25W removes the sluggishness: it is the most likely cause, not a measured one.
 - Why the receiver used SBAS corrections only from 12-05.
 - The absolute heading in flight.
-- How the Jetson is powered and what its input does under motor load.
+- What the DC-DC output does under motor load (needs a scope or a min-hold meter on the 5 V rail; the logs only show the FC's rail).
