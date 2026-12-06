@@ -90,6 +90,7 @@ On the Jetson, run the `25W` power mode (`sudo nvpmodel -m 1`, persistent across
 | `docs/calibration.md` | the camera's intrinsics: result, the models compared, what limits it |
 | `docs/flight-2026-11-28/report.md` | the 2026-11-28 flight logs analysed: weak GPS, hover thrust, vibration and yaw imbalance (figures and the script that makes them) |
 | `docs/flight-2026-12-05/report.md` | the 2026-12-05 flight: the GPS fixed (SBAS), the compass rotation verified, position hold, battery sag, and the Wi-Fi trouble (7W power mode, lost journal, what the monitor adds) |
+| `docs/flight-2026-12-06/report.md` | the 2026-12-06 test field: the accelerometer that would not pass (stale calibration, EKF bias, handling), the 2.5 m/s landing, the 16:17 Wi-Fi blackout (USB failure, hotspot never restarted), the battery % collapsing under load |
 | `platform/jetson/README.md` | deploying to the Jetson, video streaming, vision API, network, secrets |
 
 The Jetson is a deployment target, not the source of truth: edit here, then deploy.
