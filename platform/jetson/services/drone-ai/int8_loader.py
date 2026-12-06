@@ -21,6 +21,10 @@ except ImportError:
 
 _scratch_buf = {}
 
+# Each chunk is about 9 small CUDA ops, and on the Jetson one op costs ~0.6 ms of Python and launch time: with 512 rows (~800 chunks) quantising took 4.3 s of every boot
+# (2026-12-06 profile). 2048 rows keep the largest fp32 temporary at ~67 MB (2048 x 8192 x 4 B).
+ROWS_PER_CHUNK = 2048
+
 
 def _scratch(numel, device):
     """one reusable bf16 buffer for dequantised weights (the layers run one after the other)"""
@@ -41,15 +45,16 @@ class Int8Linear(nn.Module):
         self.bias = nn.Parameter(torch.empty(out_f, dtype=dtype, device="meta"), requires_grad=False) if has_bias else None
         self.out_dtype = dtype
 
-    def set_weight(self, w):
-        """w: fp16 [out, in] tensor on the target device. Quantise in chunks so temporaries stay tiny."""
+    def set_weight(self, w, rows=ROWS_PER_CHUNK):
+        """w: fp16 [out, in] tensor on the target device. Quantise in chunks of `rows` rows so the fp32 temporaries stay small (the result does not depend on `rows`:
+        the scale is per row)."""
         q = torch.empty(w.shape, dtype=torch.int8, device=w.device)
         scale = torch.empty(w.shape[0], 1, dtype=w.dtype, device=w.device)
-        for i in range(0, w.shape[0], 512):
-            blk = w[i:i + 512].float()
+        for i in range(0, w.shape[0], rows):
+            blk = w[i:i + rows].float()
             s = blk.abs().amax(1, keepdim=True).clamp(min=1e-8) / 127
-            q[i:i + 512] = torch.round(blk / s).clamp(-127, 127).to(torch.int8)
-            scale[i:i + 512] = s.to(w.dtype)
+            q[i:i + rows] = torch.round(blk / s).clamp(-127, 127).to(torch.int8)
+            scale[i:i + rows] = s.to(w.dtype)
         self._buffers["q"], self._buffers["scale"] = q, scale
 
     @property
@@ -108,7 +113,7 @@ def load_moondream_int8(snapshot, device="cuda", dtype=torch.bfloat16, log=print
         log(f"{len(shells)} Linear layers swapped for int8 shells")
 
     n_int8 = n_other = 0
-    spent = {"read": 0.0, "to_gpu": 0.0, "quantise": 0.0, "set_other": 0.0, "gc": 0.0}     # where the time of the loop goes (logged below)
+    spent = {"read": 0.0, "to_gpu": 0.0, "quantise": 0.0, "set_other": 0.0, "empty_cache": 0.0}     # where the time of the loop goes (logged below)
     clock = time.perf_counter
 
     def _sync():
@@ -139,8 +144,8 @@ def load_moondream_int8(snapshot, device="cuda", dtype=torch.bfloat16, log=print
             del t, raw
             if k % 40 == 0:
                 g = clock()
-                gc.collect(); torch.cuda.empty_cache()
-                spent["gc"] += clock() - g
+                torch.cuda.empty_cache()                        # no gc.collect() here: it took 0.23 s per call (3.5 s in all), the tensors are freed by reference counting
+                spent["empty_cache"] += clock() - g
                 log(f"  streamed {k}/{len(keys)} tensors; torch alloc {torch.cuda.memory_allocated()/2**20:.0f} MB")
     gc.collect(); torch.cuda.empty_cache()
     log("weights loop: " + ", ".join(f"{name} {sec:.1f}s" for name, sec in spent.items()))

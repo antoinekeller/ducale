@@ -35,6 +35,16 @@ class Int8(unittest.TestCase):
         # half a step from rounding, plus the bf16 rounding of scale and product
         self.assertTrue(bool((err <= step * 0.51 + w.float().abs() * 0.01).all()))
 
+    def test_the_chunk_size_does_not_change_the_result(self):
+        torch.manual_seed(1)
+        w = torch.randn(1030, 70, dtype=torch.bfloat16)
+        a, b, c = (Int8Linear(70, 1030, False, torch.bfloat16) for _ in range(3))
+        a.set_weight(w, rows=64)
+        b.set_weight(w, rows=512)
+        c.set_weight(w)                                          # the default
+        self.assertTrue(torch.equal(a.q, b.q) and torch.equal(a.q, c.q))
+        self.assertTrue(torch.equal(a.scale, b.scale) and torch.equal(a.scale, c.scale))
+
     def test_forward_matches_the_dense_layer(self):
         shell, w, b = self.layer(48, 96, bias=True)
         x = torch.randn(3, 96, dtype=torch.bfloat16)
