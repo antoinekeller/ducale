@@ -108,23 +108,42 @@ def load_moondream_int8(snapshot, device="cuda", dtype=torch.bfloat16, log=print
         log(f"{len(shells)} Linear layers swapped for int8 shells")
 
     n_int8 = n_other = 0
+    spent = {"read": 0.0, "to_gpu": 0.0, "quantise": 0.0, "set_other": 0.0, "gc": 0.0}     # where the time of the loop goes (logged below)
+    clock = time.perf_counter
+
+    def _sync():
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
     with safe_open(f"{snapshot}/model.safetensors", framework="pt", device="cpu") as f:
         keys = list(f.keys())
         for k, key in enumerate(keys, 1):
             module_path, _, pname = key.rpartition(".")
-            t = f.get_tensor(key).to(device=device, dtype=dtype)
+            a = clock()
+            raw = f.get_tensor(key)
+            b = clock()
+            t = raw.to(device=device, dtype=dtype)
+            _sync()
+            c = clock()
+            spent["read"] += b - a
+            spent["to_gpu"] += c - b
             shell = shells.get(module_path)
             if shell is not None and pname == "weight":
                 shell.set_weight(t)
+                _sync()
+                spent["quantise"] += clock() - c
                 n_int8 += 1
             else:
                 set_module_tensor_to_device(model, key, device, value=t, dtype=dtype)
+                spent["set_other"] += clock() - c
                 n_other += 1
-            del t
+            del t, raw
             if k % 40 == 0:
+                g = clock()
                 gc.collect(); torch.cuda.empty_cache()
+                spent["gc"] += clock() - g
                 log(f"  streamed {k}/{len(keys)} tensors; torch alloc {torch.cuda.memory_allocated()/2**20:.0f} MB")
     gc.collect(); torch.cuda.empty_cache()
+    log("weights loop: " + ", ".join(f"{name} {sec:.1f}s" for name, sec in spent.items()))
 
     left = [n for n, p in model.named_parameters() if p.device.type == "meta"] + \
            [n for n, b in model.named_buffers() if b.device.type == "meta"]
