@@ -21,10 +21,6 @@ except ImportError:
 
 _scratch_buf = {}
 
-# Each chunk is about 9 small CUDA ops, and on the Jetson one op costs ~0.6 ms of Python and launch time: with 512 rows (~800 chunks) quantising took 4.3 s of every boot
-# (2026-12-06 profile). 2048 rows keep the largest fp32 temporary at ~67 MB (2048 x 8192 x 4 B).
-ROWS_PER_CHUNK = 2048
-
 
 def _scratch(numel, device):
     """one reusable bf16 buffer for dequantised weights (the layers run one after the other)"""
@@ -45,16 +41,16 @@ class Int8Linear(nn.Module):
         self.bias = nn.Parameter(torch.empty(out_f, dtype=dtype, device="meta"), requires_grad=False) if has_bias else None
         self.out_dtype = dtype
 
-    def set_weight(self, w, rows=ROWS_PER_CHUNK):
-        """w: fp16 [out, in] tensor on the target device. Quantise in chunks of `rows` rows so the fp32 temporaries stay small (the result does not depend on `rows`:
-        the scale is per row)."""
+    def set_weight(self, w):
+        """w: fp16 [out, in] tensor on the target device. Quantise in 512-row chunks so temporaries stay tiny.
+        (2048-row chunks were tried on 2026-12-06: the same 4.5 s per boot, so the time is memory traffic, not launches.)"""
         q = torch.empty(w.shape, dtype=torch.int8, device=w.device)
         scale = torch.empty(w.shape[0], 1, dtype=w.dtype, device=w.device)
-        for i in range(0, w.shape[0], rows):
-            blk = w[i:i + rows].float()
+        for i in range(0, w.shape[0], 512):
+            blk = w[i:i + 512].float()
             s = blk.abs().amax(1, keepdim=True).clamp(min=1e-8) / 127
-            q[i:i + rows] = torch.round(blk / s).clamp(-127, 127).to(torch.int8)
-            scale[i:i + rows] = s.to(w.dtype)
+            q[i:i + 512] = torch.round(blk / s).clamp(-127, 127).to(torch.int8)
+            scale[i:i + 512] = s.to(w.dtype)
         self._buffers["q"], self._buffers["scale"] = q, scale
 
     @property
