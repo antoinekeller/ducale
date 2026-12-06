@@ -163,3 +163,11 @@ device-initiated U1/U2 failed`), the client was dropped, then the kernel reset t
 
 Its messages are in `journalctl -u hotspot-watchdog` (kept across boots). It repairs the symptom: the cause of the USB errors (connector, vibration,
 USB 3 sensitivity, supply) is not known yet. `wifi-monitor` records the errors with timestamps, so a repeat is easy to place.
+
+## Boot time
+
+Measured on 2026-12-06 (docs in `docs/flight-2026-12-06/report.md` do not cover it; the journals are in `mavlink/1206pm/`): kernel 8 s, then VLM imports 24 s, VLM weights 51 s, VLM warm-up 11 s, then Qwen 32 s (it waits for the VLM on purpose): ready about 2 min 26 s after the kernel starts.
+The root filesystem is the SD card (82 MB/s measured with `dd iflag=direct`), and the 3.85 GB `model.safetensors` alone takes 47 s to read. The board has an unused NVMe.
+
+`platform/jetson/boot/nvme-data.sh` (run on the Jetson as root, `--format` the first time) formats the NVMe, copies `~/.cache/huggingface`, `~/vlm` and `~/drone-ai/models` to it and bind-mounts the copies over the originals
+through `/etc/fstab` (`nofail`: without the NVMe the SD files show again). It is not part of `scripts/deploy.sh`: it is run once by hand.
