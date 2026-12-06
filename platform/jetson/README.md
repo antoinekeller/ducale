@@ -178,3 +178,6 @@ that is still running (gdm, gnome-software, packagekit, snapd: about 850 MB of f
 
 `platform/jetson/boot/console-boot.sh` (as root, `--undo` reverses it from `/var/lib/console-boot.state`) boots to `multi-user.target` (no gdm, X or GNOME session) and disables the self-updating timers (apt, fwupd, motd-news,
 update-notifier, ua) and the CUPS snap. Nothing of the project uses the desktop. Updates are then manual: `sudo apt update && sudo apt upgrade`.
+
+Result after `console-boot.sh` (times since the kernel started): `systemd-analyze` 58.6 s (was 1 min 3 s and, at the start of the day, 2 min 2 s); VLM ready at 58 s, Qwen loaded at 71 s, everything ready at 73 s (81 s before, 146 s at the start).
+Swap in use went from 1.2 GB to 3 MB. The timeline now: kernel 8 s, boot services to `vlm-server` 8.5 s, VLM imports 13 s, skeleton 6 s, weights 14 s, VLM warm-up 8 s, Qwen load 13 s and warm-up 2 s.
