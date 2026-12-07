@@ -5,6 +5,10 @@ checked in the code; otherwise it is a guess and says so.
 
 ## Bugs
 
+- **Understand the accelerometer calibration bug of 2026-12-06 (it cost an hour; the symptom is fixed, the cause is not known).** What is known: the stored `CAL_ACC0_*` no longer matched the sensor on the morning of 12-06 (gravity at rest 10.15 instead of 9.81 m/s2, EKF Z bias 0.36 to 0.40, pre-flight check "High accelerometer bias"
+  above 0.32); the sensor's Z response had shifted by about +0.4 m/s2 since 12-05 (9.74 then); two QGC recalibrations came out worse (gravity 10.48, scales 1.05 to 1.08); a fit on bias-free data (`sensor_combined`, `scripts/imu_check.py --fit`) fixed it (9.80 and 9.79 on two boots).
+  **Not known: why the sensor shifted** (temperature, mechanical change, a loose or moved board, the sensor itself) and **why QGC's recalibration came out wrong** (a badly placed side?). To do: re-run `scripts/imu_check.py` at the start of each flight day and log the gravity at rest and the bias next to the temperature
+  (`sensor_combined` / `vehicle_imu` have it), to see whether the shift follows temperature or happened once; compare cold and warm readings; check how the FC is mounted (vibration foam, screws); see whether `SENS_IMU_AUTOCAL` moved the offsets between boots. Details and figures: `docs/flight-2026-12-06/report.md`, section 1.
 - **BIG: typing `rtl` or `rth` is understood as `rotate 180`, not return to launch.** Seen with Qwen v10 (the Jetson's model); both are the
   standard abbreviations and must give `rtl`. Cause (checked in the generator): every prompt is unique inside a split, so a bare word can
   only appear once plus its noise variants, and `rth` was not in the data at all; docs/llm-training.md already had `rtl` at 30 % (3 of 10).
@@ -31,6 +35,16 @@ checked in the code; otherwise it is a guess and says so.
 
 ## Improvements
 
+- **Keep exploring the boot / availability time (Jetson: from power-on to VLM + Qwen ready).** On 2026-12-06 it went from 146 s to 59 s after the kernel starts (NVMe for the model files, console boot, Qwen starting
+  when the VLM weights are in, no `gc.collect()` in the loader, `vlm-server` after `basic.target`; numbers and what each step gave in `platform/jetson/README.md`, "Boot time"). **Open, in this order:**
+  (1) **One process for both models is half-tested: the Jetson is in that mode right now** (`one-process.sh on`, `ducale.service` disabled) **with the version before the fix**: VLM ready at 74 s because Qwen's `from_pretrained` raced the VLM's skeleton build on torch's
+  global `init_empty_weights` patch (21 s instead of 1 s). The fix (Qwen starts after the VLM skeleton, `f648507`) is committed and **not deployed or measured**: `scp` `drone_ai_server.py` and `int8_loader.py` to `/home/nano/drone-ai/`, reboot, compare with 59.4 s and 858 MB available;
+  keep it only if it is clearly better, otherwise `one-process.sh off` (docs/drone-ai.md, "One process"); (2) the part before the kernel (firmware, boot menu, `TIMEOUT 30` in extlinux) was never measured; (3) the VLM's own floor: imports 11 s, quantising 4.3 s per boot (a pre-quantised int8 copy would save about 6 s: dropped for now, the gain is small for the extra file to keep in sync);
+  (4) the 5.6 s `nv.service` NVIDIA script and `nvpmodel` at 21.5 s; (5) what else the desktop-less Ubuntu still starts (`systemd-analyze blame`).
+- **The timing lines in the Jetson logs say nothing useful ("model skeleton built on meta in 0.9s", "model ... loaded in 13.2 s").** The user's remark (2026-12-07): on the nano a "loaded in 0.1 s" is meaningless, the model is either ready or not.
+  They are timers around one step: the skeleton line starts after the imports (about 6 s of `transformers` imports come before it and are in no line), and Qwen's "loaded in" leaves out its imports and its warm-up. They misled us today (the 21 s skeleton showed up only
+  because the lines were read as a sequence). To do: log what a person waits for, **seconds since the service started, at each stage** (imports, weights in, warm-up done, ready), plus the wall-clock of the whole boot in one line, in `drone_ai_server.py`, `ducale/qwen_server.py` and `wait-for-vlm`;
+  drop the per-step "in X s" lines or keep them only as detail under `--verbose`.
 - **A more detailed plan for a VLM step: done for `zoom_on`, needs `scripts/deploy.sh ducale` only (no Jetson service change).** `zoom on X`
   is now a plan of three steps (encode, detect, zoom on the first detection; the refinement pass was dropped by choice), each a request to the camera API's existing
   endpoints (docs/ducale.md). Not run against the real Jetson yet. Left: the same kind of split for `ask_vlm` (snapshot + encode,
