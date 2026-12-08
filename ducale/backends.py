@@ -69,7 +69,9 @@ class HttpModel:
     """Qwen served over HTTP: ducale.qwen_server (ducale.service on the Jetson) or drone_ai_server.py; POST /llm. Same interface as
     SSHModel / LocalModel. While the service is still loading the model (right after boot) this waits for it, up to `wait` seconds."""
 
-    def __init__(self, url, wait=300):
+    def __init__(self, url, wait=300, retry_refused=None):
+        """retry_refused: also wait while the port is not open yet (right after boot, before the service listens). Default: when $DUCALE_LLM_WAIT is set (the Jetson launcher
+        sets it when it knows that a service should be there); otherwise a refused connection is an error at once."""
         import time
         import urllib.error
         import urllib.request
@@ -77,13 +79,19 @@ class HttpModel:
         self.base = url.rstrip("/")
         self.url = self.base + "/llm"
         self.run = None     # the fine-tune the server runs (qwen05_v21), for the header; an older server may not say
-        deadline = time.time() + wait
+        if retry_refused is None:
+            retry_refused = bool(os.environ.get("DUCALE_LLM_WAIT"))
+        deadline = time.monotonic() + wait
         while True:
             try:
                 health = json.load(self._urlopen(self._Request(self.base + "/llm/health"), timeout=5))
             except urllib.error.HTTPError:
                 health = None                         # a server without the health endpoint: ask it something instead
             except Exception as e:
+                refused = isinstance(e, ConnectionRefusedError) or isinstance(getattr(e, "reason", None), ConnectionRefusedError)
+                if retry_refused and refused and time.monotonic() < deadline:
+                    time.sleep(1.0)
+                    continue
                 raise RuntimeError(f"LLM endpoint {self.url} failed: {e}") from None
             if health is None:
                 self._call("ping")
@@ -93,7 +101,7 @@ class HttpModel:
             if health.get("ready", True):
                 self.run = health.get("model")
                 return
-            if time.time() > deadline:
+            if time.monotonic() > deadline:
                 raise RuntimeError(f"the model service is still loading after {wait:.0f} s ({self.url})")
             time.sleep(1.0)
 

@@ -166,6 +166,25 @@ class Client(unittest.TestCase):
             HttpModel(f"http://127.0.0.1:{s2.port}", wait=1.5)
         self.assertIn("still loading", str(cm.exception))
 
+    def test_right_after_boot_the_client_waits_for_a_port_that_is_not_open_yet_when_told_a_service_is_expected(self):
+        import socket
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()                                                       # a free port nobody listens on yet
+        started = {}
+
+        def late():
+            time.sleep(1.5)
+            started["s"] = qs.QwenServer(lambda: Fake(), "qwen05_v21", port=port, log=lambda m: None)
+            started["s"].start()
+        threading.Thread(target=late, daemon=True).start()
+        t = time.monotonic()
+        m = HttpModel(f"http://127.0.0.1:{port}", wait=20, retry_refused=True)
+        self.assertGreater(time.monotonic() - t, 1.0)                      # it waited for the port, then for the model
+        self.assertEqual(m.run, "qwen05_v21")
+        self.addCleanup(lambda: started["s"].close())
+
     def test_no_service_at_all_is_an_error_at_once(self):
         t0 = time.time()
         with self.assertRaises(RuntimeError):
@@ -207,7 +226,7 @@ if __name__ == "__main__":
 class Launcher(unittest.TestCase):
     """ducale/bin/ducale on the Jetson (no platform/ folder next to it) points DRONE_LLM at ducale.service when it is up."""
 
-    def run_launcher(self, state, env_llm=None):
+    def run_launcher(self, state, env_llm=None, one_process=False):
         import shutil
         import subprocess
         with tempfile.TemporaryDirectory() as d:
@@ -217,7 +236,8 @@ class Launcher(unittest.TestCase):
             shutil.copy(os.path.join(ROOT, "ducale", "bin", "ducale"), os.path.join(d, "bin", "ducale"))
             open(os.path.join(d, "ducale", "__init__.py"), "w").close()
             with open(os.path.join(d, "stub", "systemctl"), "w") as f:       # a systemctl that reports the unit's state
-                f.write(f"#!/bin/bash\necho {state}\n")
+                unit = "ExecStart=/x/python drone_ai_server.py --no-llm" + (" --qwen-models /m" if one_process else "")
+                f.write(f'#!/bin/bash\nif [ "$1" = cat ]; then echo "{unit}"; else echo {state}; fi\n')
             with open(os.path.join(d, "stub", "python"), "w") as f:          # stands in for python: prints what the launcher set
                 f.write('#!/bin/bash\necho "LLM=${DRONE_LLM:-unset} MAV=$DRONE_MAVLINK"\n')
             for n in ("systemctl", "python"):
@@ -235,6 +255,17 @@ class Launcher(unittest.TestCase):
         self.assertIn("LLM=unset", self.run_launcher("inactive"))
         self.assertIn("LLM=unset", self.run_launcher("failed"))
         self.assertIn("MAV=tcp:127.0.0.1:5760", self.run_launcher("active"))
+
+    def test_in_the_one_process_layout_the_service_is_vlm_server_even_though_ducale_service_is_off(self):
+        """2026-12-08: ducale.service disabled (inactive) and vlm-server serving /llm: the launcher fell back to loading a second Qwen inside ducale."""
+        self.assertIn("LLM=http://127.0.0.1:8091", self.run_launcher("inactive", one_process=True))
+        self.assertIn("LLM=http://127.0.0.1:8091", self.run_launcher("failed", one_process=True))
+        self.assertIn("LLM=unset", self.run_launcher("inactive", one_process=False))          # a vlm-server without --qwen-models serves no Qwen
+
+    def test_the_launcher_says_that_a_service_is_expected_so_that_the_client_waits_for_the_port(self):
+        import re
+        src = open(os.path.join(ROOT, "ducale", "bin", "ducale")).read()
+        self.assertTrue(re.search(r'\[ -n "\$DRONE_LLM" \] && export DUCALE_LLM_WAIT=1', src))
 
     def test_an_explicit_llm_is_never_overridden(self):
         self.assertIn("LLM=thor", self.run_launcher("active", env_llm="thor"))

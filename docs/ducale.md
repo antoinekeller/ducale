@@ -50,7 +50,7 @@ defaults: the local Qwen and the PX4 SITL port):
 Loading the Qwen model takes about 30 s on the Jetson (the board is short of memory), too long to wait at every start. `ducale.service`
 (`platform/jetson/services/ducale/ducale.service`, `ducale/qwen_server.py`) loads it **once, at boot**, and serves it on
 `http://127.0.0.1:8091` (`POST /llm`, `GET /llm/health`, local only). The launcher uses it whenever the service is active or still loading, so
-the terminal opens with the model already there; if you type `ducale` in the first minutes after boot, the first prompt waits for it.
+the terminal opens with the model already there; if you type `ducale` in the first minutes after boot, the first prompt waits for it. In the one-process layout (`platform/jetson/boot/one-process.sh on`, docs/drone-ai.md) `ducale.service` is disabled and `vlm-server` serves the same endpoint: the launcher recognises it by `--qwen-models` in the vlm-server unit, and a `ducale` typed before the port is open waits for it (`DUCALE_LLM_WAIT`).
 
 - **Boot order:** it starts after `vlm-server` and waits (at most 5 minutes) until the VLM has finished loading (`wait-for-vlm`), so the two
   big loads never overlap on this 7.6 GB board.
