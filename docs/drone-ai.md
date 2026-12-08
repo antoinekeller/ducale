@@ -154,4 +154,4 @@ Default: `vlm-server` holds the VLM, `ducale.service` loads Qwen in a second pro
 - Order: `transformers` is imported once by the main thread; the Qwen thread loads and warms up while the VLM weights stream in; **the VLM waits for Qwen's warm-up before its own** (the VLM captures a CUDA graph there, and no other thread may use the GPU meanwhile);
   `/llm` answers 503 `loading` until the VLM is ready (`QwenServer(gate=...)`), then serves.
 - A Qwen that fails to load does not stop the VLM (`/llm/health` says `failed`). A new Qwen model (`deploy.sh qwen`) now needs the whole server to restart, which `deploy.sh qwen` does not do: use `systemctl restart vlm-server`.
-- Kept only if it measures better (boot time and the memory left at the end): see `platform/jetson/README.md`, "Boot time".
+- Measured on 2026-12-08: everything ready at 54.3 s instead of 59.4 s, and 1585 MB available at the end instead of 858 MB (`platform/jetson/README.md`, "Boot time"). Kept.

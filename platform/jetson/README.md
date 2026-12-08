@@ -190,3 +190,7 @@ Memory at the end: 937 MB available, 92 MB of swap, no OOM message in the kernel
 
 Result of `vlm-server` starting after `basic.target` instead of `network.target` (and the no-gc loader): the server starts at 14.8 s instead of 21.6 s, the imports take the same 11.5 s although `nvpmodel` applies the 25W mode during them, VLM ready at 51 s, Qwen loaded at 57 s,
 everything ready at 59.4 s; `systemd-analyze` 44.0 s. The day: 146 s -> 81 -> 73 -> 66 -> 59 s. Memory at the end: 858 MB available, 77 MB of swap, no OOM message.
+
+Result of the one-process layout (`boot/one-process.sh on`, Qwen in a thread of `vlm-server`, started when the VLM skeleton is built; times since the kernel started): the VLM skeleton takes 0.9 s again, the weights are in at 47 s, Qwen was warmed up at 42 s and is served when the VLM is ready:
+**everything ready at 54.3 s (59.4 s with two processes), 1585 MB available at the end (858 MB with two processes)**, no OOM message, `/llm` and `/vlm/health` fine. The VLM weights loop is a little slower while Qwen loads next to it (`to_gpu` 7.3 s and `quantise` 5.9 s, against 4.9 s and 4.6 s alone) and Qwen's warm-up too (4.4 s instead of 2.2 s):
+the gain is less than the 8 s counted on, but the memory is the real benefit. Kept. A first loading of both at once (Qwen started with the imports) raced on torch's global `init_empty_weights` patch and made the VLM skeleton take 21 s: that is why Qwen waits for the skeleton.
