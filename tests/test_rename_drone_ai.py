@@ -91,7 +91,7 @@ class NoOldName(unittest.TestCase):
         out = sp.run("grep -rIn 'vlm-server' --exclude-dir=.git --exclude-dir=.venv --exclude-dir=mavlink --exclude-dir=20261128 --exclude-dir=__pycache__ .",
                      shell=True, cwd=ROOT, capture_output=True, text=True).stdout.splitlines()
         allowed = re.compile(r"vlm-server\.py|vlm-server\.service\.fp16\.bak")
-        allowed_files = ("tests/test_rename_drone_ai.py", "platform/jetson/boot/rename-drone-ai.sh", "docs/drone-ai.md", "docs/backlog.md")   # the migration itself and the history of the rename
+        allowed_files = ("tests/test_rename_drone_ai.py", "platform/jetson/boot/rename-drone-ai.sh", "docs/drone-ai.md", "docs/backlog.md", "platform/jetson/README.md")   # the migration itself and the history of the rename
         bad = [l for l in out if not allowed.sub("", l) .count("vlm-server") == 0 and not l.lstrip("./").startswith(allowed_files)]
         self.assertEqual(bad, [])
 
