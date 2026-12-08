@@ -386,7 +386,9 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             gate.set()
             await pilot.pause(0.6)
             self.assertFalse(app.loading)
-            self.assertIn("loaded in", " | ".join(str(w.render()) for w in app.query(".note")))
+            notes = " | ".join(str(w.render()) for w in app.query(".note"))
+            self.assertIn("loaded", notes)
+            self.assertNotIn("loaded in", notes)                    # no load time: with the model served by the Jetson it only says how long it took to connect
             await submit(app, pilot, "take off")
             self.assertTrue(link.s.airborne)
 

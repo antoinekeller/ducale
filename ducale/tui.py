@@ -231,7 +231,6 @@ class DucaleApp(App):
             self.set_interval(self.retry.get("every", 3.0), self._reconnect)
             self.set_timer(self.retry.get("first", 3.0), self._reconnect)       # the first look right away, not after one period
         if self.load_model is not None:
-            self._load_began = time.monotonic()
             self._model_line = self._event("wait", self._model_name(), "loading…")
             self.run_worker(self._load, thread=True, group="model")
         self._poll()
@@ -261,13 +260,12 @@ class DucaleApp(App):
             import atexit
             atexit.register(model.close)
         name = self._model_name()
-        took = f"{time.monotonic() - self._load_began:.1f} s"
         if error:
             self._model_line.update(self._status_line("fail", "model did not load", f"{error}  ·  type JSON by hand, or restart"))
         else:
-            self._model_line.update(self._status_line("ok", f"{name}", f"loaded in {took}"))
+            self._model_line.update(self._status_line("ok", f"{name}", "loaded"))
         if self.log_file:
-            self.log_file.write(ev.Notice(f"model did not load: {error}" if error else f"model loaded: {name} in {took}"))
+            self.log_file.write(ev.Notice(f"model did not load: {error}" if error else f"model loaded: {name}"))
         self._update("#top", self._top_text())
         self._merge_status({})
 
