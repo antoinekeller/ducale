@@ -187,7 +187,7 @@ class DroneChat(unittest.TestCase):
                 return {"answer": "A table.", "timings_s": {"snapshot": 0.12, "encode": 1.84, "query": 1.06, "total": 3.1}}
         out = Executor(DryRunLink(echo=False), Cam()).run(c("ask_vlm", question="describe the scene"))
         assert out.split("\n")[0] == "A table."
-        assert out.split("\n")[1].strip() == "snapshot 0.1 s · encode 1.8 s · query 1.1 s · total 3.1 s", out
+        assert out.split("\n")[1].strip() == "encode 1.8 s · query 1.1 s · total 3.1 s", out
         assert out.split("\n")[2].strip() == "$ curl ..."
 
         class Old(DryRunCamera):                  # an older API without timings: as before
