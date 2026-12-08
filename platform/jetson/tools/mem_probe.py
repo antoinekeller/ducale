@@ -1,4 +1,4 @@
-"""Jetson memory probe. Run ON the Jetson with the model service stopped (sudo systemctl stop vlm-server):
+"""Jetson memory probe. Run ON the Jetson with the model service stopped (sudo systemctl stop drone-ai):
   /home/nano/vlm/env/bin/python3 -u platform/jetson/tools/mem_probe.py   (copy the file over first; ~40 s, allocates < 2 GB)
 Answers:
   1. what a CUDA context + first kernels cost in system RAM

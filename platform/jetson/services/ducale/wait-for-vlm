@@ -7,7 +7,7 @@
 STATUS=${VLM_STATUS:-/tmp/vlm-status.json}
 WAIT_FOR=${VLM_WAIT_FOR:-warming_up|ready}
 for _ in $(seq "${VLM_WAIT_TRIES:-150}"); do
-  systemctl is-active --quiet vlm-server || exit 0                    # not running: nothing to wait for
+  systemctl is-active --quiet drone-ai || exit 0                    # not running: nothing to wait for
   grep -Eq "\"state\": *\"($WAIT_FOR)\"" "$STATUS" 2>/dev/null && exit 0
   sleep "${VLM_WAIT_STEP:-2}"
 done

@@ -54,8 +54,8 @@ checked in the code; otherwise it is a guess and says so.
   To do: log by default to a dated file (for example `~/logs/ducale/YYYY-MM-DD_HH-MM-SS.jsonl`), with the Qwen text and its `ms`, the plan, each MAVLink command sent and the answers, and the same wall clock as the tlog; keep the last N days (rotate); `--no-log` or `--log FILE` to override; check that the files
   are written with a flush after each event (a power loss must not lose the last minute); mention the path at start-up and in the `--help`.
 - **Keep exploring the boot / availability time (Jetson: from power-on to VLM + Qwen ready).** On 2026-12-06 it went from 146 s to 59 s after the kernel starts (NVMe for the model files, console boot, Qwen starting
-  when the VLM weights are in, no `gc.collect()` in the loader, `vlm-server` after `basic.target`; numbers and what each step gave in `platform/jetson/README.md`, "Boot time"). **Open, in this order:**
-  (1) **One process for both models: done and kept** (2026-12-08: everything ready at 54.3 s instead of 59.4 s, 1585 MB available at the end instead of 858 MB; the Jetson runs in that mode, `one-process.sh off` goes back; `platform/jetson/README.md`, docs/drone-ai.md "One process"). To remember: a new Qwen model needs `systemctl restart vlm-server`, and `deploy.sh qwen` must not be used in this mode;
+  when the VLM weights are in, no `gc.collect()` in the loader, `drone-ai` after `basic.target`; numbers and what each step gave in `platform/jetson/README.md`, "Boot time"). **Open, in this order:**
+  (1) **One process for both models: done and kept** (2026-12-08: everything ready at 54.3 s instead of 59.4 s, 1585 MB available at the end instead of 858 MB; the Jetson runs in that mode, `one-process.sh off` goes back; `platform/jetson/README.md`, docs/drone-ai.md "One process"). To remember: a new Qwen model needs `systemctl restart drone-ai`, and `deploy.sh qwen` must not be used in this mode;
   (2) the part before the kernel (firmware, boot menu, `TIMEOUT 30` in extlinux) was never measured; (3) the VLM's own floor: imports 11 s, quantising 4.3 s per boot (a pre-quantised int8 copy would save about 6 s: dropped for now, the gain is small for the extra file to keep in sync);
   (4) the 5.6 s `nv.service` NVIDIA script and `nvpmodel` at 21.5 s; (5) what else the desktop-less Ubuntu still starts (`systemd-analyze blame`).
 - **Done 2026-12-08 (needs `scp` of the four files, or `deploy.sh ai vision qwen`, and a reboot): every duration in `drone_ai_server.py`, `int8_loader.py`, `ducale/qwen_server.py` and `vision-api.py` now uses `time.monotonic()`.** The Jetson's wall clock is set by `clock-sync` a minute into the boot (it jumped 113 min on 12-06 and 44 h on 12-08), which gave
@@ -90,7 +90,7 @@ checked in the code; otherwise it is a guess and says so.
   `8` 7 crops, 910x644; `6` 4 crops, 910x378 (half the vertical resolution); `4` 3 crops, 644x378; a snapshot of 640x360 or
   less 2 crops, 378x378. Expected encode time scales with the crop count (about 1.5, 0.85, 0.65, 0.45 s): an estimate, not measured.
   To do: add a `max_crops` option to the VLM server (default unchanged), run 12/8/6 on real camera frames and typical questions
-  with greedy decoding on the Jetson (`vlm-server` stopped), compare the answers and the timings. `8` is the likely candidate (keeps
+  with greedy decoding on the Jetson (`drone-ai` stopped), compare the answers and the timings. `8` is the likely candidate (keeps
   the vertical resolution); `6` only for coarse questions such as "describe the scene". Not for `zoom_on`/detect without checking it.
   Also tried and rejected as a speed-up (no gain, see docs/vlm-speed.md): the HF quantised variants (GGUF, ONNX); llama.cpp has no
   detect/point and would mean a second runtime in an already swapping Jetson.

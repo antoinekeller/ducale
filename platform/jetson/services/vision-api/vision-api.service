@@ -1,6 +1,6 @@
 [Unit]
 Description=Vision API (zoom on a described object: VLM + video zoom)
-After=network.target video-streaming.service vlm-server.service
+After=network.target video-streaming.service drone-ai.service
 
 [Service]
 User=nano

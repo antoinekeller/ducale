@@ -8,7 +8,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 SCRIPT = os.path.join(ROOT, "platform", "jetson", "boot", "one-process.sh")
-UNIT = os.path.join(ROOT, "platform", "jetson", "services", "drone-ai", "vlm-server.service")
+UNIT = os.path.join(ROOT, "platform", "jetson", "services", "drone-ai", "drone-ai.service")
 SERVER = os.path.join(ROOT, "platform", "jetson", "services", "drone-ai", "drone_ai_server.py")
 
 
@@ -20,7 +20,7 @@ class OneProcess(unittest.TestCase):
         with open(fake, "w") as f:
             f.write('#!/bin/sh\necho "$@" >> %s\n[ "$1" = is-enabled ] && echo enabled\nexit 0\n' % self.log)
         os.chmod(fake, 0o755)
-        self.env = dict(os.environ, UNIT_FILE=UNIT, DROPIN_DIR=os.path.join(self.tmp, "vlm-server.service.d"), SYSTEMCTL=fake, QWEN_MODELS="/models")
+        self.env = dict(os.environ, UNIT_FILE=UNIT, DROPIN_DIR=os.path.join(self.tmp, "drone-ai.service.d"), SYSTEMCTL=fake, QWEN_MODELS="/models")
         self.dropin = os.path.join(self.env["DROPIN_DIR"], "one-process.conf")
 
     def run_script(self, *args):
@@ -38,12 +38,12 @@ class OneProcess(unittest.TestCase):
         self.assertIn("--no-llm", text)                                                              # the drone_ai_server.py guard needs it
         self.assertIn("disable ducale.service", self.calls())
         self.assertIn("daemon-reload", self.calls())
-        self.assertNotIn("restart vlm-server.service", self.calls())                                # not without --now
+        self.assertNotIn("restart drone-ai.service", self.calls())                                # not without --now
 
     def test_now_restarts_the_services_and_off_undoes_everything(self):
         self.run_script("on", "--now")
         self.assertIn("stop ducale.service", self.calls())
-        self.assertIn("restart vlm-server.service", self.calls())
+        self.assertIn("restart drone-ai.service", self.calls())
         open(self.log, "w").close()
         r = self.run_script("off", "--now")
         self.assertEqual(r.returncode, 0, r.stderr)

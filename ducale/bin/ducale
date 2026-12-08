@@ -2,11 +2,11 @@
 # Run ducale: `ducale` (a symlink to this file in ~/.local/bin on the laptop; ~/drone-ai/bin/ducale on the Jetson).
 # It needs no flags: it finds the drone and camera itself. Flags are passed through to override, e.g. --dry-run, --plain.
 # On the Jetson it defaults to:
-#   LLM    -> the model service on 127.0.0.1:8091, when there is one: ducale.service (a process of its own), or vlm-server itself when
+#   LLM    -> the model service on 127.0.0.1:8091, when there is one: ducale.service (a process of its own), or drone-ai itself when
 #             it was started with --qwen-models (platform/jetson/boot/one-process.sh on: ducale.service is then disabled). It loaded
 #             the model at boot, so ducale starts at once; right after boot the first prompt waits for it. Without that service, loaded by ducale itself when it starts and gone when it exits (like on the
 #             laptop): the Qwen folder named in ~/drone-ai/models/current (written by scripts/deploy.sh), run by the VLM's python
-#             (it has torch) in a helper process. The vlm-server service only holds the VLM. DRONE_LLM=... overrides both.
+#             (it has torch) in a helper process. The drone-ai service only holds the VLM. DRONE_LLM=... overrides both.
 #   camera -> http://127.0.0.1:8080   (video-rtsp, the default of ducale)
 #   drone  -> tcp:127.0.0.1:5760      (mavlink-router -> the REAL Pixhawk; --no-drone for camera only, --dry-run to simulate)
 # On the laptop (run from the repo) it adds no defaults: the local Qwen and the PX4 SITL port; set DRONE_LLM,
@@ -26,9 +26,9 @@ if [ ! -d "$PWD/platform" ]; then          # installed on the Jetson (the repo, 
     case "$(systemctl show -p ActiveState --value ducale.service 2>/dev/null)" in
       active|activating) export DRONE_LLM="http://127.0.0.1:8091" ;;
     esac
-    # One-process layout: ducale.service is disabled and vlm-server serves /llm. Asking only about ducale.service made ducale load a second Qwen
+    # One-process layout: ducale.service is disabled and drone-ai serves /llm. Asking only about ducale.service made ducale load a second Qwen
     # of its own ("loading..." for 30 s, and another 1 GB on the GPU) although the model was already served (2026-12-08).
-    if [ -z "$DRONE_LLM" ] && systemctl cat vlm-server.service 2>/dev/null | grep -q -e '--qwen-models'; then
+    if [ -z "$DRONE_LLM" ] && systemctl cat drone-ai.service 2>/dev/null | grep -q -e '--qwen-models'; then
       export DRONE_LLM="http://127.0.0.1:8091"
     fi
     # a service is expected: right after boot the port is not open yet, wait for it instead of failing

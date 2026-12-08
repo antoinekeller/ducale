@@ -42,4 +42,4 @@ for u in "${TIMERS[@]}" "${SERVICES[@]}"; do
   fi
 done
 systemctl set-default multi-user.target
-echo "done. Reboot, then: systemd-analyze; free -m; systemctl is-active ssh vlm-server ducale vision-api video-streaming mavlink-router"
+echo "done. Reboot, then: systemd-analyze; free -m; systemctl is-active ssh drone-ai ducale vision-api video-streaming mavlink-router"

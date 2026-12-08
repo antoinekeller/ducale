@@ -257,10 +257,10 @@ class Launcher(unittest.TestCase):
         self.assertIn("MAV=tcp:127.0.0.1:5760", self.run_launcher("active"))
 
     def test_in_the_one_process_layout_the_service_is_vlm_server_even_though_ducale_service_is_off(self):
-        """2026-12-08: ducale.service disabled (inactive) and vlm-server serving /llm: the launcher fell back to loading a second Qwen inside ducale."""
+        """2026-12-08: ducale.service disabled (inactive) and drone-ai serving /llm: the launcher fell back to loading a second Qwen inside ducale."""
         self.assertIn("LLM=http://127.0.0.1:8091", self.run_launcher("inactive", one_process=True))
         self.assertIn("LLM=http://127.0.0.1:8091", self.run_launcher("failed", one_process=True))
-        self.assertIn("LLM=unset", self.run_launcher("inactive", one_process=False))          # a vlm-server without --qwen-models serves no Qwen
+        self.assertIn("LLM=unset", self.run_launcher("inactive", one_process=False))          # a drone-ai without --qwen-models serves no Qwen
 
     def test_the_launcher_says_that_a_service_is_expected_so_that_the_client_waits_for_the_port(self):
         import re

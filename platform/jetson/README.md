@@ -14,7 +14,7 @@ repo root with `scripts/deploy.sh`. The deploy tooling lives in
 services/
   video-streaming/   RTSP server + virtual zoom/gimbal (video-rtsp.py), unit file
   mavlink-router/    main.conf (Pixhawk on /dev/ttyTHS1 -> TCP :5760 + UDP broadcast); logger.conf + mavlink-logger.service (logs, below)
-  drone-ai/          the model server that runs as vlm-server.service: moondream2 (int8) only; the Qwen
+  drone-ai/          the model server that runs as drone-ai.service: moondream2 (int8) only; the Qwen
                      drone-command model (served by ducale.service, not by this one) and the int8 loader
   vlm/               original fp16 server (vlm-server.py, no longer started), vlm_api.py (used by
                      drone-ai), and the `vlm` console (a plain HTTP client of the API, also runnable
@@ -30,7 +30,7 @@ tools/               memory probe and smoke test of the model server (run on the
 ```
 scripts/deploy.sh -d            # (from the repo root) what differs between repo and Jetson (no changes)
 scripts/deploy.sh               # install changed files for video mavlink clock wifi journal watchdog vlm ai ducale console vision image
-scripts/deploy.sh ai            # the model server (restarts vlm-server, ~90 s to reload)
+scripts/deploy.sh ai            # the model server (restarts drone-ai, ~90 s to reload)
 scripts/deploy.sh ducale        # the ducale package and its launcher (no restart)
 scripts/deploy.sh console       # only the `vlm` console (never reloads the model)
 scripts/deploy.sh video         # only the video service
@@ -173,14 +173,14 @@ The root filesystem is the SD card (82 MB/s measured with `dd iflag=direct`), an
 through `/etc/fstab` (`nofail`: without the NVMe the SD files show again). It is not part of `scripts/deploy.sh`: it is run once by hand.
 
 Result (same day, after `nvme-data.sh` and a reboot, times since the kernel started): VLM weights 15 s (was 51), VLM ready at 63 s (was 108), Qwen loaded in 14 s (was 32), everything ready at 81 s (was 146).
-`systemd-analyze` 1 min 3 s (was 2 min 2 s). What is left: about 22 s before `vlm-server` starts (kernel 9 s plus the boot services), the VLM imports and warm-up (about 20 s), the Qwen load that waits for the VLM, and the desktop
+`systemd-analyze` 1 min 3 s (was 2 min 2 s). What is left: about 22 s before `drone-ai` starts (kernel 9 s plus the boot services), the VLM imports and warm-up (about 20 s), the Qwen load that waits for the VLM, and the desktop
 that is still running (gdm, gnome-software, packagekit, snapd: about 850 MB of free RAM only, 1.2 GB of swap used).
 
 `platform/jetson/boot/console-boot.sh` (as root, `--undo` reverses it from `/var/lib/console-boot.state`) boots to `multi-user.target` (no gdm, X or GNOME session) and disables the self-updating timers (apt, fwupd, motd-news,
 update-notifier, ua) and the CUPS snap. Nothing of the project uses the desktop. Updates are then manual: `sudo apt update && sudo apt upgrade`.
 
 Result after `console-boot.sh` (times since the kernel started): `systemd-analyze` 58.6 s (was 1 min 3 s and, at the start of the day, 2 min 2 s); VLM ready at 58 s, Qwen loaded at 71 s, everything ready at 73 s (81 s before, 146 s at the start).
-Swap in use went from 1.2 GB to 3 MB. The timeline now: kernel 8 s, boot services to `vlm-server` 8.5 s, VLM imports 13 s, skeleton 6 s, weights 14 s, VLM warm-up 8 s, Qwen load 13 s and warm-up 2 s.
+Swap in use went from 1.2 GB to 3 MB. The timeline now: kernel 8 s, boot services to `drone-ai` 8.5 s, VLM imports 13 s, skeleton 6 s, weights 14 s, VLM warm-up 8 s, Qwen load 13 s and warm-up 2 s.
 
 `wait-for-vlm` (the `ExecStartPre` of `ducale.service`) lets Qwen start loading as soon as the VLM server says `warming_up` (weights in memory) instead of `ready`: the VLM's warm-up is GPU work, Qwen's start is file and import work.
 `VLM_WAIT_FOR=ready` restores the old order if memory gets tight. `console-boot.sh` also disables `docker.service` and `containerd.service` (`docker.socket` stays: they start on demand); running it again only adds what is new.
@@ -188,9 +188,13 @@ Swap in use went from 1.2 GB to 3 MB. The timeline now: kernel 8 s, boot service
 Result with `wait-for-vlm` on `warming_up` and docker off (times since the kernel started): `systemd-analyze` 50.1 s; Qwen starts loading at 50 s (the VLM's weights were in at 48 s), VLM ready at 57 s, Qwen loaded at 63.5 s, everything ready at 65.8 s.
 Memory at the end: 937 MB available, 92 MB of swap, no OOM message in the kernel log. Summary of the day: 146 s -> 81 s (NVMe) -> 73 s (console boot) -> 66 s.
 
-Result of `vlm-server` starting after `basic.target` instead of `network.target` (and the no-gc loader): the server starts at 14.8 s instead of 21.6 s, the imports take the same 11.5 s although `nvpmodel` applies the 25W mode during them, VLM ready at 51 s, Qwen loaded at 57 s,
+Result of `drone-ai` starting after `basic.target` instead of `network.target` (and the no-gc loader): the server starts at 14.8 s instead of 21.6 s, the imports take the same 11.5 s although `nvpmodel` applies the 25W mode during them, VLM ready at 51 s, Qwen loaded at 57 s,
 everything ready at 59.4 s; `systemd-analyze` 44.0 s. The day: 146 s -> 81 -> 73 -> 66 -> 59 s. Memory at the end: 858 MB available, 77 MB of swap, no OOM message.
 
-Result of the one-process layout (`boot/one-process.sh on`, Qwen in a thread of `vlm-server`, started when the VLM skeleton is built; times since the kernel started): the VLM skeleton takes 0.9 s again, the weights are in at 47 s, Qwen was warmed up at 42 s and is served when the VLM is ready:
+Result of the one-process layout (`boot/one-process.sh on`, Qwen in a thread of `drone-ai`, started when the VLM skeleton is built; times since the kernel started): the VLM skeleton takes 0.9 s again, the weights are in at 47 s, Qwen was warmed up at 42 s and is served when the VLM is ready:
 **everything ready at 54.3 s (59.4 s with two processes), 1585 MB available at the end (858 MB with two processes)**, no OOM message, `/llm` and `/vlm/health` fine. The VLM weights loop is a little slower while Qwen loads next to it (`to_gpu` 7.3 s and `quantise` 5.9 s, against 4.9 s and 4.6 s alone) and Qwen's warm-up too (4.4 s instead of 2.2 s):
 the gain is less than the 8 s counted on, but the memory is the real benefit. Kept. A first loading of both at once (Qwen started with the imports) raced on torch's global `init_empty_weights` patch and made the VLM skeleton take 21 s: that is why Qwen waits for the skeleton.
+
+**Rename (2026-12-08): `vlm-server.service` is now `drone-ai.service`** (the script, folder and doc were already `drone-ai`; the unit also serves Qwen in the one-process layout). Not done by `deploy.sh`, which would start the new unit next to the running old one: run
+`sudo bash platform/jetson/boot/rename-drone-ai.sh /tmp/drone-ai.service` on the Jetson (after `scp`-ing the new unit there): it stops the old unit, installs the new one, moves the one-process drop-in, renames the unit in `ducale.service`, `vision-api.service`, `wait-for-vlm`
+and the `ducale` launcher (the same substitution as in the repo, so `deploy.sh -d` shows nothing) and starts the new unit again. Older boots: `journalctl -u vlm-server`.

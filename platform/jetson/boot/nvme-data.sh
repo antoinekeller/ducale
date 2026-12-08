@@ -60,4 +60,4 @@ systemctl daemon-reload
 mount -a
 for d in "${DIRS[@]}"; do findmnt -n "$USER_HOME/$d" >/dev/null && echo "ok: $USER_HOME/$d is on the NVMe" || { echo "NOT mounted: $USER_HOME/$d"; exit 1; }; done
 df -h "$MNT" | tail -1
-echo "done. Reboot, then: systemd-analyze; journalctl -b -u vlm-server | grep -E 'loaded 208|ready'"
+echo "done. Reboot, then: systemd-analyze; journalctl -b -u drone-ai | grep -E 'loaded 208|ready'"

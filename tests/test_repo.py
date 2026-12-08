@@ -57,7 +57,7 @@ class Repo(unittest.TestCase):
         out = subprocess.run(["bash", "-c", 'source scripts/manifest.sh; echo "$QWEN_RUN $MODEL_DIR"; echo "[${RESTART[model]}]"'],
                              cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
         self.assertEqual(out[2], "[]")                               # copying the model restarts nothing
-        with open(os.path.join(ROOT, "platform/jetson/services/drone-ai/vlm-server.service")) as f:
+        with open(os.path.join(ROOT, "platform/jetson/services/drone-ai/drone-ai.service")) as f:
             unit = [l for l in f.read().splitlines() if l.startswith("ExecStart=")][0]
         self.assertIn("--no-llm", unit)                              # Qwen is loaded by ducale, not by the service
         self.assertNotIn("--llm-path", unit)
@@ -76,7 +76,7 @@ class Repo(unittest.TestCase):
     def test_ducale_service_loads_the_model_once_after_the_vlm_and_restarts_only_on_its_own_target(self):
         with open(os.path.join(ROOT, "platform/jetson/services/ducale/ducale.service")) as f:
             unit = f.read()
-        self.assertIn("After=network.target vlm-server.service", unit)
+        self.assertIn("After=network.target drone-ai.service", unit)
         self.assertIn("ExecStartPre=/home/nano/drone-ai/bin/wait-for-vlm", unit)     # the two big loads never overlap
         self.assertIn("-m ducale.qwen_server /home/nano/drone-ai/models --port 8091", unit)
         self.assertIn("/home/nano/vlm/env/bin/python3", unit)                        # the python that has torch

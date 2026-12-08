@@ -3,10 +3,10 @@
     python bench.py ctx|int8|bf16 [--images A B ..] [--reps N] [--graph] [--json FILE]
 
   ctx    PyTorch's CUDA runtime alone (context + cuBLAS), no model: the floor of every number below
-  int8   what vlm-server runs (int8_loader: int8 linears, bf16 activations, PyTorch/CUDA); --graph also replays the decode step as a CUDA graph (decode_graph.py)
+  int8   what drone-ai runs (int8_loader: int8 linears, bf16 activations, PyTorch/CUDA); --graph also replays the decode step as a CUDA graph (decode_graph.py)
   bf16   the checkpoint as it is (no quantisation), PyTorch/CUDA
 
-Run each mode in its own process (memory is only comparable that way), with vlm-server stopped (the Jetson has no room for both), e.g.
+Run each mode in its own process (memory is only comparable that way), with drone-ai stopped (the Jetson has no room for both), e.g.
     for m in ctx int8 bf16; do /home/nano/vlm/env/bin/python3 bench.py $m --json $m.json; done
 Memory is read from the system (MemAvailable, sampled at 50 Hz: the Jetson's CPU and GPU share one pool) and from CUDA (mem_get_info). Greedy decoding, so
 answers can be compared between runs (the server samples at temperature 0.5: only greedy output is reproducible). Results and what they led to: docs/vlm-speed.md."""

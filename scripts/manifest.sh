@@ -5,7 +5,7 @@
 
 # The Qwen drone-command model: the folder models/runs/<QWEN_RUN>/merged (scripts/thor.sh pull <QWEN_RUN>) is copied to
 # MODEL_DIR/<QWEN_RUN> on the Jetson by the "model" target (which also writes MODEL_DIR/current = the run name). ducale.service loads
-# that run at boot (it reads `current`); without the service `ducale` loads it itself when it starts. vlm-server holds the VLM only (--no-llm).
+# that run at boot (it reads `current`); without the service `ducale` loads it itself when it starts. drone-ai holds the VLM only (--no-llm).
 # Older runs stay on the Jetson (deploy never deletes).
 QWEN_RUN="qwen05_v21"
 MODEL_DIR="/home/nano/drone-ai/models"
@@ -40,7 +40,7 @@ MANIFEST=(
   "ai|platform/jetson/services/drone-ai/int8_loader.py|/home/nano/drone-ai/int8_loader.py|664|nano"
   "ai|platform/jetson/services/drone-ai/int8_kernels.py|/home/nano/drone-ai/int8_kernels.py|664|nano"
   "ai|platform/jetson/services/drone-ai/decode_graph.py|/home/nano/drone-ai/decode_graph.py|664|nano"
-  "ai|platform/jetson/services/drone-ai/vlm-server.service|/etc/systemd/system/vlm-server.service|644|root"
+  "ai|platform/jetson/services/drone-ai/drone-ai.service|/etc/systemd/system/drone-ai.service|644|root"
 
   # ducale: natural language -> the Qwen endpoint -> safety gate -> MAVLink (mavlink-router) and the camera API.
   # A python package deployed to /home/nano/drone-ai/ducale/, started by the launcher /home/nano/drone-ai/bin/ducale.
@@ -83,7 +83,7 @@ MANIFEST=(
   "qwen|platform/jetson/services/ducale/wait-for-vlm|/home/nano/drone-ai/bin/wait-for-vlm|775|nano"
   "qwen|platform/jetson/services/ducale/ducale.service|/etc/systemd/system/ducale.service|644|root"
 
-  # the benchmark of the VLM on the Jetson (int8 / bf16, CUDA graph): a tool, run by hand with vlm-server stopped, never restarts anything
+  # the benchmark of the VLM on the Jetson (int8 / bf16, CUDA graph): a tool, run by hand with drone-ai stopped, never restarts anything
   "bench|platform/jetson/services/drone-ai/bench.py|/home/nano/drone-ai/bench.py|664|nano"
 
   # the `vlm` console: a plain HTTP client, so changing it never reloads the model
@@ -115,8 +115,8 @@ declare -A RESTART=(
   [wifi]="wifi-monitor"
   [journal]="systemd-journald"
   [watchdog]="hotspot-watchdog"      # restarting it does not touch the hotspot
-  [vlm]="vlm-server"
-  [ai]="vlm-server"
+  [vlm]="drone-ai"
+  [ai]="drone-ai"
   [model]=""                # no restart here: ducale.service picks up a new run when it is restarted (deploy.sh qwen, or systemctl restart ducale)
   [qwen]="ducale"           # the model service: restarting it reloads the model (about 30 s)
   [console]=""

@@ -1,7 +1,7 @@
 # Drone AI server: moondream2 (int8); the Qwen command model is served by ducale.service
 
 `platform/jetson/services/drone-ai/drone_ai_server.py` replaces the original fp16 `vlm-server.py` as the process behind
-`vlm-server.service`. The service runs it with `--no-llm`: it holds **only the VLM**, moondream2 with the text and vision
+`drone-ai.service` (called `vlm-server.service` until 2026-12-08, when it stopped being VLM-only in the one-process layout: `journalctl -u vlm-server` still reads the older boots). The service runs it with `--no-llm`: it holds **only the VLM**, moondream2 with the text and vision
 linear layers in int8 (the vision API and `/zoom_on` use it). The Qwen2.5-0.5B-Instruct command model (fine-tuned in `models/`,
 bf16, not quantised) is **not** loaded by this service: **`ducale.service`** (`ducale/qwen_server.py`, docs/ducale.md) loads it once at boot, after
 this server is ready, and serves it on 127.0.0.1:8091 so `ducale` starts at once. Without that service `ducale` loads it itself when it
@@ -25,7 +25,7 @@ request waits while a VLM request is running and the other way round. (Only with
 ## Why one process, and why int8
 
 The Orin Nano has 8 GB shared by CPU and GPU. GPU weights are ordinary RAM, but they do **not** appear in any
-process's RSS: `vlm-server` showed 1.2 GB RSS while about 5 GB of system memory was unaccounted for by `ps` and
+process's RSS: `drone-ai` showed 1.2 GB RSS while about 5 GB of system memory was unaccounted for by `ps` and
 `/proc/meminfo`'s `AnonPages`. That is the GPU side. With the fp16 VLM running, `MemAvailable` was about 600 MB,
 which is not enough for a second model.
 
@@ -94,13 +94,13 @@ while the transformers 5 that trained the model wrote a list. The run name is `Q
 `--llm-path` and the server's default must agree with it (a test checks). Older runs stay on the Jetson: deploy never deletes.
 
 `scripts/deploy.sh -d ducale ai` shows what would change (the model files too) and `scripts/deploy.sh ducale ai` installs. A changed `ai`
-restarts `vlm-server` (one sudo prompt; the VLM takes about 90 s to load, `/zoom_on` answers 503 `vlm_loading` meanwhile). Deploying
+restarts `drone-ai` (one sudo prompt; the VLM takes about 90 s to load, `/zoom_on` answers 503 `vlm_loading` meanwhile). Deploying
 `ducale` always includes `model`; a changed model alone restarts nothing and needs no sudo, since `ducale` loads it when it starts.
-Stop the old `vlm-server` first if it is still running with the fp16 model: both together need more memory than the board has.
+Stop the old fp16 server first if it is still running (its unit was called `vlm-server`): both together need more memory than the board has.
 
 The unit allows 3 failed starts per 15 minutes (`StartLimitBurst`): a start that gets past the imports costs a
 full load, and an endless restart loop would keep the board busy and short of memory. Watch with
-`journalctl -u vlm-server -f`.
+`journalctl -u drone-ai -f`.
 
 To go back to the original server, check out the commit before this one and `scripts/deploy.sh vlm ai`; on the
 Jetson the replaced unit was also saved as `/etc/systemd/system/vlm-server.service.fp16.bak`.
@@ -144,14 +144,14 @@ On the Jetson, from the laptop, with the service installed:
   rebooted. Do not load a second copy of a model on this board without a memory watchdog (`--watchdog-mb`) and a
   log you can read after an SSH drop.
 
-## One process (experimental): the VLM and Qwen in `vlm-server`
+## One process (experimental): the VLM and Qwen in `drone-ai`
 
-Default: `vlm-server` holds the VLM, `ducale.service` loads Qwen in a second process (two Pythons, two torch imports, two CUDA contexts: about 0.8 GB more, on a board that ends its boot with ~850 MB available).
+Default: `drone-ai` holds the VLM, `ducale.service` loads Qwen in a second process (two Pythons, two torch imports, two CUDA contexts: about 0.8 GB more, on a board that ends its boot with ~850 MB available).
 `platform/jetson/boot/one-process.sh on` turns the second one into a thread of the first: a systemd drop-in adds `--qwen-models /home/nano/drone-ai/models` to `drone_ai_server.py` and `ducale.service` is disabled.
 `off` puts everything back (`status` says which; `--now` restarts the services instead of waiting for the next boot).
 
 - It is the same service as before, `ducale.qwen_server.QwenServer` (`ducale.backends.LocalModel.translate`, the same HTTP protocol on 127.0.0.1:8091, its own lock), so `ducale` and the model files do not change. It is not the older `--llm-path` path of this file, which has its own prompt code and shares the VLM's lock.
 - Order: `transformers` is imported once by the main thread; the Qwen thread loads and warms up while the VLM weights stream in; **the VLM waits for Qwen's warm-up before its own** (the VLM captures a CUDA graph there, and no other thread may use the GPU meanwhile);
   `/llm` answers 503 `loading` until the VLM is ready (`QwenServer(gate=...)`), then serves.
-- A Qwen that fails to load does not stop the VLM (`/llm/health` says `failed`). A new Qwen model (`deploy.sh qwen`) now needs the whole server to restart, which `deploy.sh qwen` does not do: use `systemctl restart vlm-server`.
+- A Qwen that fails to load does not stop the VLM (`/llm/health` says `failed`). A new Qwen model (`deploy.sh qwen`) now needs the whole server to restart, which `deploy.sh qwen` does not do: use `systemctl restart drone-ai`.
 - Measured on 2026-12-08: everything ready at 54.3 s instead of 59.4 s, and 1585 MB available at the end instead of 858 MB (`platform/jetson/README.md`, "Boot time"). Kept.

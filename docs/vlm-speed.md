@@ -11,12 +11,12 @@ built into 13 strongly typed TensorRT 10.3 engines on the Jetson itself (plans a
 the rest of the model worked unchanged. Building needed about 4 GB of RAM per engine, and an exhausted Jetson hangs and reboots (it did once, with no log: the journal is not persistent), hence one engine per process,
 2-layer groups and a memory guard.
 
-## Result on the Jetson Orin Nano (8 GB, 15 W mode, default clocks, vlm-server stopped)
+## Result on the Jetson Orin Nano (8 GB, 15 W mode, default clocks, drone-ai stopped)
 
 `bench.py` (a script then ran each mode in its own process): three images (lena, parking, f450), greedy decoding, 3 repetitions, each backend in its own process.
 Memory is the system-wide increase (CPU and GPU share one pool).
 
-| | int8 PyTorch (vlm-server today) | bf16 PyTorch | bf16 TensorRT |
+| | int8 PyTorch (drone-ai today) | bf16 PyTorch | bf16 TensorRT |
 |---|---|---|---|
 | memory in use | **2.95 GB** | 4.20 GB | 5.1 GB |
 | image encoding, median | 2.2 s | **1.7 s** | 1.9 s |
@@ -115,7 +115,7 @@ failure, decodes eagerly as before.
 ## Power mode: 25W instead of 15W (the biggest cheap gain)
 
 The board is an Orin Nano **Super** dev kit; every table above was measured in the `15W` mode (GPU capped at 612 MHz, CPU 1.5 GHz).
-`/etc/nvpmodel.conf` has `0 = 15W`, `1 = 25W`, `2 = MAXN_SUPER`, `3 = 7W`. Same benchmark as above (`bench.py int8 --graph`, vlm-server stopped, medians,
+`/etc/nvpmodel.conf` has `0 = 15W`, `1 = 25W`, `2 = MAXN_SUPER`, `3 = 7W`. Same benchmark as above (`bench.py int8 --graph`, drone-ai stopped, medians,
 `sudo nvpmodel -m N` before each run):
 
 | | 15W | 25W | MAXN_SUPER |
