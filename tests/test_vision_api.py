@@ -467,11 +467,15 @@ class Http(unittest.TestCase):
         self.assertEqual(res["overlays"]["full"], "http://192.168.55.1:8080/vlm/overlay/full_detect.png")
 
 
-def write_status(path, state, elapsed=0, pid=None, detail=None):
+def write_status(path, state, elapsed=0, pid=None, detail=None, mono=True, wall_offset=0):
+    """What drone_ai_server.py writes. wall_offset moves the wall-clock fields like a clock that was set in the middle of the load; mono=False is an older server."""
     import time
+    d = {"state": state, "pid": os.getpid() if pid is None else pid,
+         "started": time.time() - elapsed + wall_offset, "since": time.time() + wall_offset, "detail": detail}
+    if mono:
+        d.update(started_mono=time.monotonic() - elapsed, since_mono=time.monotonic())
     with open(path, "w") as f:
-        json.dump({"state": state, "pid": os.getpid() if pid is None else pid,
-                   "started": time.time() - elapsed, "since": time.time(), "detail": detail}, f)
+        json.dump(d, f)
 
 
 class VlmLoading(unittest.TestCase):
@@ -494,6 +498,17 @@ class VlmLoading(unittest.TestCase):
         with self.assertRaises(va.ApiError) as cm:
             fn(*a)
         return cm.exception
+
+    def test_the_elapsed_time_does_not_follow_a_wall_clock_that_was_set_during_the_load(self):
+        """2026-12-06/08: clock-sync set the Jetson's clock 44 hours forward while the VLM loaded: /vlm/health said elapsed_s 159442."""
+        write_status(self.status, "loading", elapsed=12, wall_offset=-159000)       # the wall-clock started is 44 hours in the past
+        self.assertAlmostEqual(va.vlm_status()["elapsed_s"], 12, delta=2)
+        write_status(self.status, "loading", elapsed=12, wall_offset=+3600)         # or in the future (the clock was set back)
+        self.assertAlmostEqual(va.vlm_status()["elapsed_s"], 12, delta=2)
+
+    def test_an_older_server_without_the_monotonic_fields_still_gets_an_elapsed_time(self):
+        write_status(self.status, "loading", elapsed=30, mono=False)
+        self.assertAlmostEqual(va.vlm_status()["elapsed_s"], 30, delta=2)
 
     def test_status_states(self):
         self.assertEqual(va.vlm_status()["state"], "not_running")           # no file

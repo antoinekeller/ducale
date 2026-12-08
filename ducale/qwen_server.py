@@ -80,10 +80,10 @@ class QwenServer:
                     text = str(json.loads(self.rfile.read(n))["text"]).replace("\n", " ").strip()[:500]
                     if not text:
                         return self._send(400, {"error": "empty text"})
-                    t = time.time()
+                    t = time.monotonic()
                     with outer._gpu:
                         out = outer.model.translate(text)
-                    self._send(200, {"out": out, "ms": round((time.time() - t) * 1000)})
+                    self._send(200, {"out": out, "ms": round((time.monotonic() - t) * 1000)})
                 except Exception as e:                     # a bad request must not take the service down
                     self._send(400, {"error": str(e)})
         return Handler
@@ -94,13 +94,13 @@ class QwenServer:
         threading.Thread(target=self._load, daemon=True).start()
 
     def _load(self):
-        t = time.time()
+        t = time.monotonic()
         try:
             self.model = self.loader()
-            self.log(f"model {self.name} loaded in {time.time() - t:.1f} s")
-            t = time.time()
+            self.log(f"model {self.name} loaded in {time.monotonic() - t:.1f} s")
+            t = time.monotonic()
             out = self.model.translate(WARMUP)             # the first generation is slower (kernels): not the user's
-            self.log(f"warm-up: {out!r} in {time.time() - t:.2f} s")
+            self.log(f"warm-up: {out!r} in {time.monotonic() - t:.2f} s")
             self.warmed.set()
             if self.gate is not None:
                 self.gate.wait()

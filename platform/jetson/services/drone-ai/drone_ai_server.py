@@ -37,7 +37,8 @@ args = ap.parse_args()
 if args.qwen_models and not args.no_llm:
     sys.exit("--qwen-models needs --no-llm (the older in-process LLM path would load Qwen a second time)")
 
-T0 = time.time()
+T0 = time.time()                        # wall clock: only to tell when it started; the Jetson's clock jumps by hours when clock-sync sets it from the GPS, so every duration uses time.monotonic()
+T0M = time.monotonic()
 def meminfo():
     d = {}
     for l in open("/proc/meminfo"):
@@ -51,12 +52,12 @@ def say(msg):
     cu = ""
     if "torch" in sys.modules and sys.modules["torch"].cuda.is_initialized():
         t = sys.modules["torch"]; cu = f" | torch alloc {t.cuda.memory_allocated()/2**20:.0f} MB"
-    print(f"[{time.time()-T0:5.0f}s | used {used_mb()-BASE_USED:+5d} MB | avail {m['MemAvailable']:4d} MB{cu}] {msg}", flush=True)
+    print(f"[{time.monotonic()-T0M:5.0f}s | used {used_mb()-BASE_USED:+5d} MB | avail {m['MemAvailable']:4d} MB{cu}] {msg}", flush=True)
 
 def set_status(state, detail=None):
     tmp = args.status + ".tmp"
     with open(tmp, "w") as f:
-        json.dump({"state": state, "pid": os.getpid(), "started": T0, "since": time.time(), "detail": detail}, f)
+        json.dump({"state": state, "pid": os.getpid(), "started": T0, "started_mono": T0M, "since": time.time(), "since_mono": time.monotonic(), "detail": detail}, f)
     os.replace(tmp, args.status)
 
 if os.path.exists(args.socket):
@@ -178,9 +179,9 @@ api = VlmApi(vlm, _slot_get, _slot_set, sync=_sync, draw_boxes=draw_boxes, draw_
 if args.qwen_models:
     # the VLM captures a CUDA graph during its warm-up: no other thread may touch the GPU then, so Qwen's load and first generation come first
     # (they run while the weights stream in and are normally over by now); /llm answers 503 until the gate opens below
-    t_wait = time.time()
+    t_wait = time.monotonic()
     ok = qwen_warmed.wait(120)
-    say(f"qwen: {'ready to serve' if ok else 'still not warmed up after 120 s, going on'} (waited {time.time() - t_wait:.1f} s for it before the VLM warm-up)")
+    say(f"qwen: {'ready to serve' if ok else 'still not warmed up after 120 s, going on'} (waited {time.monotonic() - t_wait:.1f} s for it before the VLM warm-up)")
 set_status("warming_up")
 try:
     if os.path.exists(args.warmup_image):
@@ -188,11 +189,11 @@ try:
     else:
         img = Image.fromarray(np.random.randint(0, 256, (720, 1280, 3), dtype=np.uint8), "RGB")
     for i in (1, 2):
-        t = time.time(); e = vlm.encode_image(img); _sync(); say(f"warm-up encode #{i}: {time.time()-t:.2f}s")
+        t = time.monotonic(); e = vlm.encode_image(img); _sync(); say(f"warm-up encode #{i}: {time.monotonic()-t:.2f}s")
     vlm.query(e, "What is in this image?. Answer in a single short sentence."); _sync(); say("warm-up query")
     vlm.detect(e, "object"); vlm.point(e, "object"); _sync(); say("warm-up detect+point")
     if llm is not None:
-        t = time.time(); out = llm_generate("go forward by 10 m"); say(f"warm-up LLM: {out!r} in {time.time()-t:.2f}s")
+        t = time.monotonic(); out = llm_generate("go forward by 10 m"); say(f"warm-up LLM: {out!r} in {time.monotonic()-t:.2f}s")
     del e
     gc.collect(); torch.cuda.empty_cache()
 except Exception as ex:
@@ -219,10 +220,10 @@ if llm is not None:
                 text = str(json.loads(self.rfile.read(n))["text"]).replace("\n", " ").strip()[:500]
                 if not text:
                     return self._send(400, {"error": "empty text"})
-                t = time.time()
+                t = time.monotonic()
                 with gpu_lock:
                     out = llm_generate(text)
-                self._send(200, {"out": out, "ms": round((time.time() - t) * 1000)})
+                self._send(200, {"out": out, "ms": round((time.monotonic() - t) * 1000)})
             except Exception as ex:
                 self._send(400, {"error": str(ex)})
     srv = ThreadingHTTPServer((args.llm_host, args.llm_port), LlmHandler)

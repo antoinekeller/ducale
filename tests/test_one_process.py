@@ -66,6 +66,26 @@ class OneProcess(unittest.TestCase):
         self.assertFalse(os.path.exists(self.dropin))
 
 
+class NoWallClockDurations(unittest.TestCase):
+    """The Jetson's clock is set by clock-sync a minute into the boot (it jumped 113 min on 12-06 and 44 h on 12-08): a duration measured with time.time() across that is garbage
+    ("model skeleton built on meta in 159358.5s"). Durations use time.monotonic(); the wall clock is only for timestamps."""
+    FILES = ["platform/jetson/services/drone-ai/drone_ai_server.py", "platform/jetson/services/drone-ai/int8_loader.py",
+             "ducale/qwen_server.py", "platform/jetson/services/vision-api/vision-api.py"]
+
+    def test_no_duration_is_taken_from_the_wall_clock(self):
+        for f in self.FILES:
+            for n, line in enumerate(open(os.path.join(ROOT, f)).read().splitlines(), 1):
+                code = line.split("#")[0]
+                if re.search(r"time\.time\(\)\s*-", code) and "started" not in code:           # the one allowed: the wall-clock fallback for an older server's status file
+                    self.fail(f"{f}:{n}: a duration from time.time(): {line.strip()}")
+                if re.search(r"\bt\w*\s*=\s*time\.time\(\)", code) and not code.strip().startswith("T0"):
+                    self.fail(f"{f}:{n}: a start time from time.time(): {line.strip()}")
+
+    def test_the_server_writes_the_monotonic_start_for_the_vision_api(self):
+        src = open(os.path.join(ROOT, self.FILES[0])).read()
+        self.assertIn('"started_mono": T0M', src)
+
+
 class ServerGuards(unittest.TestCase):
     def test_the_one_process_mode_needs_no_llm_and_waits_for_qwen_before_the_cuda_graph(self):
         src = open(SERVER).read()

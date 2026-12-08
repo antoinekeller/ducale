@@ -246,7 +246,13 @@ def vlm_status():
     if state not in ("ready", "loading", "warming_up", "failed"):
         state = "not_running"
     started = st.get("started")
-    elapsed = round(time.time() - started) if isinstance(started, (int, float)) else None
+    # started_mono (the server's time.monotonic(), the same clock in every process of this boot) survives the Jetson's clock being set by clock-sync in the middle of a load,
+    # which made the wall-clock difference 44 hours; older servers only wrote the wall time
+    started_mono = st.get("started_mono")
+    if isinstance(started_mono, (int, float)):
+        elapsed = round(time.monotonic() - started_mono)
+    else:
+        elapsed = round(time.time() - started) if isinstance(started, (int, float)) else None
     return {"state": state, "elapsed_s": elapsed, "detail": st.get("detail")}
 
 
@@ -411,12 +417,12 @@ def op_encode(body):
     if "image_id" in body:
         raise ApiError(400, "encode takes a source, not an image_id")
     require_vlm()
-    t0 = time.time()
+    t0 = time.monotonic()
     fields, rect, _ = acquire(body, "encode")
     res = vlm_call("encode_image", path=fields["path"])
     _cache.update(image_id=res["image_id"], rect=rect)
     return {"image_id": res["image_id"], "region": rect_json(rect),
-            "timings_s": {**res.get("timings", {}), "total": round(time.time() - t0, 2)},
+            "timings_s": {**res.get("timings", {}), "total": round(time.monotonic() - t0, 2)},
             "note": "one cached image: encoding another one (here or in the vlm "
                     "console) expires this id"}
 
@@ -427,39 +433,39 @@ def op_query(body):
     if not isinstance(brief, bool):
         raise ApiError(400, "'brief' must be true or false")
     require_vlm()
-    t0 = time.time()
+    t0 = time.monotonic()
     fields, rect, _ = acquire(body, "query")
-    t_snapshot = round(time.time() - t0, 2)            # the frame grab from the video service (0 with an image_id)
+    t_snapshot = round(time.monotonic() - t0, 2)            # the frame grab from the video service (0 with an image_id)
     res = vlm_call("query_image", question=question, brief=brief, **fields)
     return {"question": question, "answer": res["answer"],
             "image_id": fields.get("image_id"), "region": rect_json(rect),
-            "timings_s": {"snapshot": t_snapshot, **res.get("timings", {}), "total": round(time.time() - t0, 2)}}
+            "timings_s": {"snapshot": t_snapshot, **res.get("timings", {}), "total": round(time.monotonic() - t0, 2)}}
 
 
 def op_detect(body):
     target = parse_common(body)
     require_vlm()
-    t0 = time.time()
+    t0 = time.monotonic()
     fields, rect, _ = acquire(body, "detect")
     res = vlm_call("detect_image", question=target, out=f"{WORKDIR}/detect.png", **fields)
     boxes = [box_to_source(o, rect) for o in res["objects"]]
     return {"target": target, "found": len(boxes), "boxes": [box_json(b) for b in boxes],
             "image_id": fields.get("image_id"), "region": rect_json(rect),
-            "timings_s": {**res.get("timings", {}), "total": round(time.time() - t0, 2)},
+            "timings_s": {**res.get("timings", {}), "total": round(time.monotonic() - t0, 2)},
             "overlay": OVERLAY_PREFIX + "detect.png"}
 
 
 def op_points(body):
     target = parse_common(body)
     require_vlm()
-    t0 = time.time()
+    t0 = time.monotonic()
     fields, rect, _ = acquire(body, "points")
     res = vlm_call("points_image", question=target, out=f"{WORKDIR}/points.png", **fields)
     pts = [point_to_source(p, rect) for p in res["points"]]
     return {"target": target, "found": len(pts),
             "points": [{"x": round(x), "y": round(y)} for x, y in pts],
             "image_id": fields.get("image_id"), "region": rect_json(rect),
-            "timings_s": {**res.get("timings", {}), "total": round(time.time() - t0, 2)},
+            "timings_s": {**res.get("timings", {}), "total": round(time.monotonic() - t0, 2)},
             "overlay": OVERLAY_PREFIX + "points.png"}
 
 
@@ -486,7 +492,7 @@ def op_zoom_on(body):
     if not isinstance(refine, bool):
         raise ApiError(400, "'refine' must be true or false")
     require_vlm()
-    t0 = time.time()
+    t0 = time.monotonic()
     timings = {}
 
     # 1. whole field of view
@@ -497,7 +503,7 @@ def op_zoom_on(body):
               "overlays": {"full": OVERLAY_PREFIX + "full_detect.png"}}
     if not boxes:
         result.update(error=f"no '{target}' found", moved=False,
-                      timings_s={"total": round(time.time() - t0, 2), **timings})
+                      timings_s={"total": round(time.monotonic() - t0, 2), **timings})
         raise ApiError(404, result["error"], result=result)
 
     chosen = pick_box(boxes, pick)
@@ -544,7 +550,7 @@ def op_zoom_on(body):
     result.update(moved=True, view={"cx": round(final[0], 1), "cy": round(final[1], 1),
                                     "zoom": round(final[2], 3)},
                   video=state.get("target"),
-                  timings_s={"total": round(time.time() - t0, 2), **timings})
+                  timings_s={"total": round(time.monotonic() - t0, 2), **timings})
     return result
 
 

@@ -82,14 +82,14 @@ def load_moondream_int8(snapshot, device="cuda", dtype=torch.bfloat16, log=print
     from safetensors import safe_open
     from transformers import AutoConfig, AutoModelForCausalLM
 
-    t0 = time.time()
+    t0 = time.monotonic()
     # Resolve the custom code by repo id + pinned revision from the local HF cache (the way vlm-server.py does):
     # pointing from_pretrained at the snapshot folder makes transformers copy only part of the helper modules.
     config = AutoConfig.from_pretrained(repo, revision=os.path.basename(snapshot.rstrip("/")),
                                         trust_remote_code=True, local_files_only=True)
     with init_empty_weights():
         model = AutoModelForCausalLM.from_config(config, trust_remote_code=True)
-    log(f"model skeleton built on meta in {time.time()-t0:.1f}s")
+    log(f"model skeleton built on meta in {time.monotonic()-t0:.1f}s")
 
     import sys
     layers_mod = sys.modules.get(type(model.model).__module__.rsplit(".", 1)[0] + ".layers")
@@ -155,6 +155,6 @@ def load_moondream_int8(snapshot, device="cuda", dtype=torch.bfloat16, log=print
     if left:
         raise RuntimeError(f"{len(left)} tensors were not in the checkpoint, e.g. {left[:5]}")
     model.to(device)          # small real CPU buffers created in __init__ (attention mask, ...)
-    log(f"loaded {n_int8} int8 + {n_other} other tensors in {time.time()-t0:.0f}s; "
+    log(f"loaded {n_int8} int8 + {n_other} other tensors in {time.monotonic()-t0:.0f}s; "
         f"torch alloc {torch.cuda.memory_allocated()/2**20:.0f} MB")
     return model.eval()
