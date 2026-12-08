@@ -297,6 +297,24 @@ class Tui(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(agent.ex.camera, cam)
                 self.assertIn("camera API connected", self._notes(app))
 
+    async def test_the_vlm_line_goes_from_loading_to_loaded(self):
+        app, agent = self._reconnecting_app(DryRunLink())
+        class Found(DryRunCamera):
+            url = "http://found:1"
+            state = "loading"
+            def health(self):
+                return {"vlm": {"state": self.state}, "ok": True}
+        cam = Found()
+        with mock.patch("ducale.connect.find_camera", return_value=cam), mock.patch("ducale.connect.find_drone", return_value=(None, {})):
+            async with app.run_test(size=(110, 40)) as pilot:
+                await pilot.pause(1.0)
+                self.assertIn("Moondream2 VLM", self._notes(app))
+                self.assertIn("loading", self._notes(app))
+                self.assertNotIn("loaded", self._notes(app))
+                cam.state = "ready"
+                await pilot.pause(4.5)
+                self.assertIn("Moondream2 VLM  loaded", self._notes(app))
+
     async def test_a_drone_that_goes_quiet_is_given_up(self):
         link = DryRunLink()
         link.age = lambda: 99

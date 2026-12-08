@@ -503,6 +503,8 @@ class DucaleApp(App):
             if "camera" in got:
                 self.agent.attach(self.link, got["camera"])
                 self._event("ok", "camera API connected", got["camera"].url)
+                self._vlm_shown, self._polls = None, 0          # the next poll asks the VLM state at once
+                self._vlm_line = self._event("wait", "Moondream2 VLM", "checking…")
         finally:
             self.io_lock.release()
         self._update("#top", self._top_text())
@@ -578,8 +580,27 @@ class DucaleApp(App):
         except NoMatches:
             pass
 
+    VLM_WORDS = {"loading": "loading…", "warming_up": "warming up…"}
+
+    def _show_vlm(self, vlm):
+        """The VLM line under the camera line: loading… / warming up… until the model answers, then loaded (once per change)."""
+        line = getattr(self, "_vlm_line", None)
+        if line is None or vlm == self._vlm_shown or vlm == "camera unreachable":
+            return
+        self._vlm_shown = vlm
+        if vlm in ("ready", "dry-run"):
+            line.update(self._status_line("ok", "Moondream2 VLM", "loaded" if vlm == "ready" else "dry run"))
+            if self.log_file:
+                self.log_file.write(ev.Notice("VLM " + ("loaded" if vlm == "ready" else "dry run")))
+        elif vlm in self.VLM_WORDS:
+            line.update(self._status_line("wait", "Moondream2 VLM", self.VLM_WORDS[vlm]))
+        else:
+            line.update(self._status_line("warn", "Moondream2 VLM", str(vlm)))
+
     def _merge_status(self, info):
         self.info.update(info)
+        if "vlm" in info:
+            self._show_vlm(info["vlm"])
         self._update("#status", self._status_text())
 
     def _status_text(self):
