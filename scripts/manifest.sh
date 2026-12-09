@@ -85,6 +85,8 @@ MANIFEST=(
 
   # the benchmark of the VLM on the Jetson (int8 / bf16, CUDA graph): a tool, run by hand with drone-ai stopped, never restarts anything
   "bench|platform/jetson/services/drone-ai/bench.py|/home/nano/drone-ai/bench.py|664|nano"
+  # the same for the Qwen command model: generate() against a hand-written loop against a CUDA graph (a tool, run by hand with drone-ai stopped)
+  "bench|platform/jetson/services/drone-ai/bench_qwen.py|/home/nano/drone-ai/bench_qwen.py|664|nano"
 
   # the `vlm` console: a plain HTTP client, so changing it never reloads the model
   "console|platform/jetson/services/vlm/vlm|/home/nano/vlm/vlm|775|nano"
