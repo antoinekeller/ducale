@@ -122,6 +122,11 @@ done
 cat >> "$STAGE/apply.sh" <<'EOF'
 [ "$units" = 1 ] && systemctl daemon-reload
 rc=0
+# one-process layout (boot/one-process.sh): the model service is inside drone-ai and ducale.service is disabled on purpose: restart drone-ai, never enable ducale.service
+if [ -n "${restart[ducale]:-}" ] && systemctl cat drone-ai.service 2>/dev/null | grep -q -e '--qwen-models'; then
+  unset 'restart[ducale]'; restart[drone-ai]=1
+  echo "  one-process layout: the model is served by drone-ai, so drone-ai is restarted and ducale.service is left alone"
+fi
 for svc in "${!restart[@]}"; do
   systemctl enable "$svc" >/dev/null 2>&1 || true     # no-op if already enabled
   systemctl restart "$svc"
