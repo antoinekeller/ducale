@@ -102,6 +102,8 @@ checked in the code; otherwise it is a guess and says so.
 - **moondream2 on TensorRT: tried, measured, no gain, and the code is removed (docs/vlm-speed.md; last commit that had it: `a037d18`).** bf16 TensorRT engines (same outputs as PyTorch within bf16 noise) were not faster than PyTorch bf16 on the Orin Nano and used more memory (5.1 vs 4.2 GB): vision is
   compute-bound, decode is bandwidth-bound. W8A8 INT8 for the vision encoder does not work with plain calibration (activation outliers). The only thing left that could beat the PyTorch int8 path on memory is weight-only int8 under TensorRT with a fused dequantise
   kernel, which was not tried: reconsider only if memory becomes the problem.
+- **An `openapi.yaml` for the HTTP APIs, served as a Swagger page (user's idea, 2026-12-09).** Today the endpoints are only described in prose (`docs/ducale.md`, `docs/drone-ai.md`) and in the code: the camera API (vision-api, port 8080: `/view`, `/snapshot`, `/vlm/query`, `/vlm/health`, detect, point, ...),
+  the VLM server (8090) and the Qwen service (8091: `POST /llm`, `GET /llm/health`). To do: write one `openapi.yaml` that lists every GET and POST with its body, answer and error codes, and serve it with Swagger UI (a static page on the vision API, e.g. `/docs`, with the Swagger UI files vendored so that it works without internet in the field). Questions to settle: one file for the three services or one each; a test that fails when a route exists in the code and not in the yaml (or the other way round), so that the file cannot rot; whether to keep the hand-written style of the services (no framework) and only add the yaml, which is the cheap way.
 
 ## Ideas (not started; written down from a brainstorm, nothing here is checked against the code)
 
