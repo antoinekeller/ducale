@@ -7,8 +7,7 @@ so 802.11 link-layer retries apply (unlike UDP broadcast, which is
 unacknowledged on WiFi and would shred a 10 Mbit/s stream).
 
 Pipeline notes (measured on this board, Orin Nano / L4T R36.4.4):
-  - MJPEG decode is on the Jetson's JPEG engine: nvv4l2decoder mjpeg=1 (2026-12-09: 52-83 fps on 4K files, ~8 ms CPU a frame).
-    Before that jpegdec was used: software, single-threaded, 4K decode capped around 23 fps and ~40 ms of CPU a frame;
+  - jpegdec is software, single-threaded; 4K decode caps around 23 fps.
     nvjpegdec is broken here (<2.5 fps) and avdec_mjpeg is slower.
   - No NVENC on Orin Nano, so x264enc speed-preset must stay 'ultrafast';
     veryfast drops to 18 fps, faster to 13.
@@ -103,69 +102,54 @@ except OSError:
 if SCALER == "nv" and Gst.ElementFactory.find("nvvidconv") is None:
     SCALER = "sw"
 
-# A queue right after the decoder puts decode (single-threaded, ~43 ms per 4K
+# A queue right after jpegdec puts decode (single-threaded, ~43 ms per 4K
 # frame) and crop/scale/convert/encode in separate streaming threads. Without
 # it everything shares one thread and any extra work in the crop stage delays
 # decoding the next frame. Buffer limits are by count only (a 4K I420 frame is
 # 12 MB, above the queue's default byte limit).
 DECODE_QUEUE = '! queue max-size-buffers=2 max-size-bytes=0 max-size-time=0 '
 
-def build_pipeline(scaler):
-    """The GStreamer launch string for a crop engine ("sw": videocrop + videoscale, "nv": nvvidconv).
+if SCALER == "nv":
+    # nvvidconv crop properties are absolute coordinates (left/top/right/bottom).
+    CROP_STAGE = (
+        '! nvvidconv name=vcrop interpolation-method=2 '
+        'left=1280 right=2560 top=720 bottom=1440 '
+        '! video/x-raw,format=I420,width=1280,height=720 ')
+else:
+    CROP_STAGE = (
+        '! videocrop name=vcrop left=1280 right=1280 top=720 bottom=720 '
+        '! videoscale n-threads=4 method=1 '
+        '! video/x-raw,width=1280,height=720 ')
 
-    The camera's 4K MJPEG is decoded on the Jetson's JPEG engine (nvv4l2decoder mjpeg=1), not by jpegdec on one CPU core: measured on 2026-12-09 on
-    4K JPEG files, 52-83 fps and 6-9 ms of CPU a frame against 22-26 fps and 36-45 ms, and 18-25 ms against 51 ms a frame for the whole pipeline
-    (docs/backlog.md). The decoded frames stay in NVMM (GPU-side) memory: with the "nv" crop engine nvvidconv reads them there and writes the 1280x720
-    I420 frame; with "sw" and for the snapshot branch one nvvidconv copy to system memory comes first."""
-    to_sysmem = '! nvvidconv ! video/x-raw,format=I420 '          # NVMM -> system memory (VIC copy), for the software elements
-    if scaler == "nv":
-        # nvvidconv crop properties are absolute coordinates (left/top/right/bottom).
-        crop_stage = (
-            '! nvvidconv name=vcrop interpolation-method=2 '
-            'left=1280 right=2560 top=720 bottom=1440 '
-            '! video/x-raw,format=I420,width=1280,height=720 ')
-    else:
-        crop_stage = (
-            to_sysmem +
-            '! videocrop name=vcrop left=1280 right=1280 top=720 bottom=720 '
-            '! videoscale n-threads=4 method=1 '
-            '! video/x-raw,width=1280,height=720 ')
-    return (
-        'v4l2src device=/dev/video0 '
-        '! image/jpeg,width=3840,height=2160,framerate=20/1 '
-        # num-extra-surfaces: the tee's queues hold up to 3 decoded frames, the decoder must not starve
-        '! jpegparse ! nvv4l2decoder mjpeg=1 num-extra-surfaces=4 '
-        '! tee name=raw '
-        'raw. ' + DECODE_QUEUE + crop_stage +
-        '! videoconvert '
-        '! tee name=t '
-        't. ! queue max-size-buffers=4 leaky=downstream '
-        '   ! video/x-raw,format=I420 '
-        '   ! x264enc tune=zerolatency bitrate=10000 speed-preset=ultrafast '
-        '     threads=4 sliced-threads=false key-int-max=20 '
-        '   ! h264parse ! rtph264pay name=pay0 pt=96 config-interval=-1 '
-        't. ! queue max-size-buffers=2 leaky=downstream '
-        '   ! videorate ! video/x-raw,framerate=1/1 '
-        '   ! videoconvert ! jpegenc quality=95 '
-        '   ! multifilesink location=/tmp/latest.jpg next-file=0 max-files=1 '
-        # On-demand snapshot branch. The valve is closed (frames dropped right
-        # away) until /snapshot opens it for one frame. It sits AFTER the queue so
-        # the queue's thread runs valve/crop/scale/encode strictly one frame at a
-        # time; the crop is only ever changed from that thread (snap_probe).
-        # The copy to system memory sits after the valve too: it is paid only for that one frame.
-        'raw. ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream '
-        '   ! valve name=snapvalve drop=true '
-        '   ' + to_sysmem +
-        '   ! videocrop name=snapcrop '
-        '   ! videoscale n-threads=4 method=1 '
-        '   ! video/x-raw,width=1280,height=720 '
-        '   ! videoconvert ! jpegenc quality=92 '
-        '   ! appsink name=snapsink drop=true max-buffers=1 sync=false async=false'
-    )
-
-
-PIPELINE = build_pipeline(SCALER)
-print(f"video: nvv4l2decoder (hardware MJPEG), scaler={SCALER}", flush=True)
+PIPELINE = (
+    'v4l2src device=/dev/video0 '
+    '! image/jpeg,width=3840,height=2160,framerate=20/1 '
+    '! jpegdec '
+    '! tee name=raw '
+    'raw. ' + DECODE_QUEUE + CROP_STAGE +
+    '! videoconvert '
+    '! tee name=t '
+    't. ! queue max-size-buffers=4 leaky=downstream '
+    '   ! video/x-raw,format=I420 '
+    '   ! x264enc tune=zerolatency bitrate=10000 speed-preset=ultrafast '
+    '     threads=4 sliced-threads=false key-int-max=20 '
+    '   ! h264parse ! rtph264pay name=pay0 pt=96 config-interval=-1 '
+    't. ! queue max-size-buffers=2 leaky=downstream '
+    '   ! videorate ! video/x-raw,framerate=1/1 '
+    '   ! videoconvert ! jpegenc quality=95 '
+    '   ! multifilesink location=/tmp/latest.jpg next-file=0 max-files=1 '
+    # On-demand snapshot branch. The valve is closed (frames dropped right
+    # away) until /snapshot opens it for one frame. It sits AFTER the queue so
+    # the queue's thread runs valve/crop/scale/encode strictly one frame at a
+    # time; the crop is only ever changed from that thread (snap_probe).
+    'raw. ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream '
+    '   ! valve name=snapvalve drop=true '
+    '   ! videocrop name=snapcrop '
+    '   ! videoscale n-threads=4 method=1 '
+    '   ! video/x-raw,width=1280,height=720 '
+    '   ! videoconvert ! jpegenc quality=92 '
+    '   ! appsink name=snapsink drop=true max-buffers=1 sync=false async=false'
+)
 
 # ---------------------------------------------------------------------------
 # View model: (cx, cy, zoom) with animated transitions.

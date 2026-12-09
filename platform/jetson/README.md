@@ -47,7 +47,7 @@ scripts/deploy.sh network       # network files; does NOT restart the hotspot
 
 ## Video streaming in short
 
-- Camera: USB UVC, MJPEG 3840x2160 @ 20 fps -> `nvv4l2decoder mjpeg=1` (the Jetson's JPEG engine; since 2026-12-09, it was `jpegdec`: software, one core, ~23 fps ceiling). The H.264 encode stays on the CPU (`x264enc`): the Orin Nano has no hardware encoder.
+- Camera: USB UVC, MJPEG 3840x2160 @ 20 fps -> `jpegdec` (software, ~23 fps ceiling).
 - A `queue` after the decoder is required: without it decode and crop/scale share
   one thread and fps drops to ~14 while the zoom animates.
 - Output is always 1280x720 H.264 on `rtsp://<jetson>:8554/video`.
