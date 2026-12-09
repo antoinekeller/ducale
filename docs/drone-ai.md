@@ -155,3 +155,12 @@ Default: `drone-ai` holds the VLM, `ducale.service` loads Qwen in a second proce
   `/llm` answers 503 `loading` until the VLM is ready (`QwenServer(gate=...)`), then serves.
 - A Qwen that fails to load does not stop the VLM (`/llm/health` says `failed`). A new Qwen model (`deploy.sh qwen`) now needs the whole server to restart, which `deploy.sh qwen` does not do: use `systemctl restart drone-ai`.
 - Measured on 2026-12-08: everything ready at 54.3 s instead of 59.4 s, and 1585 MB available at the end instead of 858 MB (`platform/jetson/README.md`, "Boot time"). Kept.
+
+## Qwen decoding in a CUDA graph (`ducale/qwen_graph.py`)
+
+A command took 0.3 to 1.4 s to parse: about 108 ms per output token (`go forward 10 m` is 9 tokens), for a 0.5B model that needs 15 to 30. Pinning the GPU clock at 918 MHz instead of 306 gained only 10 to 15 %: the time is the CPU launching about 600 small kernels per token from Python, not the GPU computing.
+`platform/jetson/services/drone-ai/bench_qwen.py` (run by hand with drone-ai stopped) measured three decoders on the Jetson on 2026-12-09, same 8 prompts, greedy: `generate()` 108 ms a token, our own loop 105 ms (so `generate()` itself costs nothing), **a static KV cache with the one-token step replayed from a CUDA graph 37 ms a token, output identical on every prompt**. `go forward 10 m` 962 -> 285 ms, `take off` 327 -> 169 ms, `go up 5 m and turn right 90 degrees` 1390 -> 345 ms. Kept.
+
+- `LocalModel` uses it on CUDA (`DUCALE_QWEN_GRAPH=0` turns it off). The first call captures the graph (about 1 s, taken by the service's warm-up); a prompt too long for the 384-token cache, or any failure of the capture, falls back to `generate()` (logged once on stderr: `qwen CUDA graph failed ...`).
+- What is left for a short command is the prompt (prefill), run eagerly: about 110 ms of the 146 ms of `land`. Not done: the system prompt and chat template are the same for every command, so their KV could be computed once and reused (prefix cache), or the prefill could be graphed at a padded length. To measure first.
+- To deploy: `scripts/deploy.sh ducale` (no restart), then `sudo systemctl restart drone-ai` in the one-process layout (a new `backends.py` is only read at start).

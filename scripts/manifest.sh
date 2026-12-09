@@ -64,6 +64,7 @@ MANIFEST=(
   "ducale|ducale/agent.py|/home/nano/drone-ai/ducale/agent.py|664|nano"
   "ducale|ducale/events.py|/home/nano/drone-ai/ducale/events.py|664|nano"
   "ducale|ducale/backends.py|/home/nano/drone-ai/ducale/backends.py|664|nano"
+  "ducale|ducale/qwen_graph.py|/home/nano/drone-ai/ducale/qwen_graph.py|664|nano"
   "ducale|ducale/qwen_worker.py|/home/nano/drone-ai/ducale/qwen_worker.py|664|nano"
   "ducale|ducale/connect.py|/home/nano/drone-ai/ducale/connect.py|664|nano"
   "ducale|ducale/netlink.py|/home/nano/drone-ai/ducale/netlink.py|664|nano"
