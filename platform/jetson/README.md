@@ -47,7 +47,7 @@ scripts/deploy.sh network       # network files; does NOT restart the hotspot
 
 ## Video streaming in short
 
-- Camera: USB UVC, MJPEG 3840x2160 @ 20 fps -> `jpegdec` (software, ~23 fps ceiling).
+- Camera: USB UVC, MJPEG 3840x2160 @ 20 fps (4:2:2, restart markers) -> `nvv4l2decoder mjpeg=1` (the Jetson's JPEG engine) -> `nvvidconv` (VIC) crops and scales to 1280x720, both for the stream and for `/snapshot`. All on the hardware since 2026-12-09 (before: `jpegdec` on one core, ~23 fps ceiling, then `videocrop`/`videoscale`). The H.264 encode stays on the CPU (`x264enc`): the Orin Nano has no hardware encoder. Never copy a 4K frame out of NVMM for a software element: it fails (`NvBufSurfaceCopy: buffer size mismatch`, garbage or green picture).
 - A `queue` after the decoder is required: without it decode and crop/scale share
   one thread and fps drops to ~14 while the zoom animates.
 - Output is always 1280x720 H.264 on `rtsp://<jetson>:8554/video`.
@@ -56,7 +56,6 @@ scripts/deploy.sh network       # network files; does NOT restart the hotspot
   work with nobody watching (the pipeline then runs permanently, ~1.8 of the 6 cores).
 - Zoom/pan HTTP API on port 8080, see `docs/zoom-api.md`.
 - RC wheel (channel 11) tilts the view through MAVLink (`tcp:127.0.0.1:5760`).
-- `VIEW_SCALER` (or `/home/nano/video-scaler.conf`): `sw` (default) or `nv`
   (nvvidconv). `nv` measured slower here because the 4K frame has to be copied
   to NVMM; it is kept as an option.
 
