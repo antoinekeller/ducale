@@ -56,6 +56,37 @@ class GraphMatchesGenerate(unittest.TestCase):
         finally:
             m.graph = saved
 
+    def test_the_capture_does_not_break_another_thread_using_the_gpu(self):
+        """One-process server (2026-12-09): Qwen captured its graph while the VLM thread streamed weights to the GPU; a global capture made
+        the VLM's copy fail ('operation not permitted when stream is capturing') and the whole server died."""
+        import threading
+        import time
+        from ducale.backends import LocalModel
+        m = LocalModel(MODEL)
+        stop, errors = threading.Event(), []
+
+        def other_thread():
+            src = torch.randn(4_000_000)
+            while not stop.is_set():
+                try:
+                    torch.empty(1_000_000, device="cuda")
+                    src.to("cuda")
+                except Exception as e:
+                    errors.append(str(e)[:80])
+                    return
+
+        t = threading.Thread(target=other_thread)
+        t.start()
+        time.sleep(0.2)
+        try:
+            out = m.translate("go forward 10 m")
+        finally:
+            stop.set()
+            t.join()
+        self.assertEqual(errors, [])
+        self.assertFalse(m.graph.broken)
+        self.assertEqual(out, "mv 10 0 0")
+
     def test_the_environment_switch_turns_it_off(self):
         from ducale.backends import LocalModel
         with mock.patch.dict(os.environ, {"DUCALE_QWEN_GRAPH": "0"}):
