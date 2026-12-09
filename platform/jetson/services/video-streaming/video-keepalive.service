@@ -2,7 +2,7 @@
 Description=Keeps the camera pipeline running when nobody watches the stream
 # The RTSP server builds the camera pipeline when a client connects and tears it
 # down when the last client leaves. Without a viewer there would be no frames:
-# /snapshot (and with it the whole vision API) and /tmp/latest.jpg would be dead.
+# /snapshot (and with it the whole vision API) would be dead.
 # This is a permanent local client that receives the stream and discards it
 # (~3% of one core, ~23 MB). To go back to "pipeline only while watched":
 #   sudo systemctl disable --now video-keepalive

@@ -60,7 +60,7 @@ and does not disturb the stream. Used by the vision API (`docs/vision-api.md`).
 The camera pipeline only exists while at least one RTSP client is connected (the RTSP server
 tears it down when the last one leaves, whatever `suspend_mode` says; verified with the
 original script too). `video-keepalive.service` is a permanent local client that keeps it up,
-so snapshots, the vision API and `/tmp/latest.jpg` work with nobody watching. Without it,
+so snapshots and the vision API work with nobody watching. Without it,
 `/snapshot` answers 504 `video_no_frame`. Cost: about 3 % of one core and 23 MB for the
 client, plus the pipeline itself running all the time (about 1.8 cores of the 6). To go back
 to "only while watched": `sudo systemctl disable --now video-keepalive`.

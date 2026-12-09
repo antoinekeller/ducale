@@ -107,5 +107,22 @@ class ServerGuards(unittest.TestCase):
         self.assertLess(call, src.index("safe_open(f"))
 
 
+class WarmupPicture(unittest.TestCase):
+    """The VLM warm-up used /tmp/latest.jpg, written by the video service later than the VLM starts (so it often ran on noise). It is a fixed picture now."""
+
+    def test_the_warmup_picture_is_a_1280x720_jpeg_shipped_with_the_server(self):
+        from PIL import Image
+        path = os.path.join(os.path.dirname(SERVER), "warmup.jpg")
+        im = Image.open(path)
+        self.assertEqual((im.format, im.size), ("JPEG", (1280, 720)))                 # the size the vision API's snapshots have
+
+    def test_the_server_defaults_to_that_picture_and_the_deploy_installs_it(self):
+        src = open(SERVER).read()
+        self.assertIn('os.path.join(os.path.dirname(os.path.abspath(__file__)), "warmup.jpg")', src)
+        self.assertNotIn("latest.jpg", src)
+        manifest = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts/manifest.sh")).read()
+        self.assertIn("ai|platform/jetson/services/drone-ai/warmup.jpg|/home/nano/drone-ai/warmup.jpg", manifest)
+
+
 if __name__ == "__main__":
     unittest.main()

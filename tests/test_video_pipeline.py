@@ -41,13 +41,14 @@ class VideoPipeline(unittest.TestCase):
         self.assertLess(vr.pipeline.index("valve name=snapvalve"), vr.pipeline.index("nvvidconv name=snapcrop"))
 
     def test_the_elements_the_service_binds_to_are_there(self):
-        for name in ("name=vcrop", "name=snapvalve", "name=snapcrop", "name=snapsink", "name=pay0", "name=raw", "name=t "):
+        for name in ("name=vcrop", "name=snapvalve", "name=snapcrop", "name=snapsink", "name=pay0", "name=raw"):
             self.assertIn(name, vr.pipeline)
 
     def test_the_encoder_and_the_outputs_are_what_they_were(self):
         self.assertIn("x264enc tune=zerolatency bitrate=10000 speed-preset=ultrafast", vr.pipeline)     # no hardware encoder on the Orin Nano
         self.assertIn("rtph264pay name=pay0", vr.pipeline)
-        self.assertIn("multifilesink location=/tmp/latest.jpg", vr.pipeline)
+        self.assertNotIn("latest.jpg", vr.pipeline)                               # the 1 fps picture was only the VLM warm-up's input: a fixed picture now
+        self.assertNotIn("tee name=t", vr.pipeline)                                # one output left: no tee
 
     def test_both_crop_probes_write_absolute_coordinates(self):
         """nvvidconv takes left/top/right/bottom as absolute pixels (videocrop took margins)."""

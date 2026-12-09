@@ -119,13 +119,13 @@ def draw_points(pil_image, points, label, out_path):
 # Env overrides:
 #   VLM_WARMUP=0           disable warm-up entirely
 #   VLM_WARMUP_SIZE=WxH    resolution to warm (default 1280x720)
-#   VLM_WARMUP_IMAGE=path  image to use (default /tmp/latest.jpg)
+#   VLM_WARMUP_IMAGE=path  image to use (default /home/nano/drone-ai/warmup.jpg)
 #   VLM_WARMUP_FULL=0      warm encode+query only, skip detect/point
 # ---------------------------------------------------------------------------
 
 WARMUP_ENABLED = os.environ.get("VLM_WARMUP", "1") != "0"
 WARMUP_SIZE = os.environ.get("VLM_WARMUP_SIZE", "1280x720")
-WARMUP_IMAGE = os.environ.get("VLM_WARMUP_IMAGE", "/tmp/latest.jpg")
+WARMUP_IMAGE = os.environ.get("VLM_WARMUP_IMAGE", "/home/nano/drone-ai/warmup.jpg")
 WARMUP_FULL = os.environ.get("VLM_WARMUP_FULL", "1") != "0"
 
 

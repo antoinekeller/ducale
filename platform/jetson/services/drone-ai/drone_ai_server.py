@@ -30,7 +30,8 @@ ap.add_argument("--llm-host", default="127.0.0.1")
 ap.add_argument("--llm-port", type=int, default=8091)
 ap.add_argument("--socket", default="/tmp/vlm.sock")
 ap.add_argument("--status", default="/tmp/vlm-status.json")
-ap.add_argument("--warmup-image", default="/tmp/latest.jpg")
+ap.add_argument("--warmup-image", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "warmup.jpg"),
+                help="the picture of the warm-up: a fixed 1280x720 camera snapshot shipped with the script (the size the vision API sends)")
 ap.add_argument("--watchdog-mb", type=int, default=0, help="abort if MemAvailable drops below this (0 = off)")
 ap.add_argument("--protect", action="store_true", help="make this process the first OOM-kill victim (tests only)")
 args = ap.parse_args()
@@ -190,6 +191,7 @@ try:
     if os.path.exists(args.warmup_image):
         img = Image.open(args.warmup_image).convert("RGB")
     else:
+        say(f"warm-up picture {args.warmup_image} not found: warming up on noise (deploy.sh ai installs it)")
         img = Image.fromarray(np.random.randint(0, 256, (720, 1280, 3), dtype=np.uint8), "RGB")
     for i in (1, 2):
         t = time.monotonic(); e = vlm.encode_image(img); _sync(); say(f"warm-up encode #{i}: {time.monotonic()-t:.2f}s")

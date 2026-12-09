@@ -18,7 +18,7 @@ Pipeline notes (measured on this board, Orin Nano / L4T R36.4.4):
   - bitrate 10000 costs ~0.6 fps vs 4000 and is the main quality win.
   - shared=True   -> one camera pipeline serves all clients.
   - suspend_mode=NONE -> pipeline keeps running when clients disconnect,
-    so /tmp/latest.jpg keeps updating with nobody watching.
+    so /snapshot (and the vision API) keep working with nobody watching.
 
 Virtual zoom / pan / tilt
   The sensor delivers 3840x2160. A videocrop + videoscale pair cuts a 16:9
@@ -114,16 +114,11 @@ def build_pipeline():
         '! tee name=raw '
         'raw. ' + DECODE_QUEUE + (crop % 'vcrop') +
         '! videoconvert '
-        '! tee name=t '
-        't. ! queue max-size-buffers=4 leaky=downstream '
+        '! queue max-size-buffers=4 leaky=downstream '
         '   ! video/x-raw,format=I420 '
         '   ! x264enc tune=zerolatency bitrate=10000 speed-preset=ultrafast '
         '     threads=4 sliced-threads=false key-int-max=20 '
         '   ! h264parse ! rtph264pay name=pay0 pt=96 config-interval=-1 '
-        't. ! queue max-size-buffers=2 leaky=downstream '
-        '   ! videorate ! video/x-raw,framerate=1/1 '
-        '   ! videoconvert ! jpegenc quality=95 '
-        '   ! multifilesink location=/tmp/latest.jpg next-file=0 max-files=1 '
         # On-demand snapshot branch. The valve is closed (frames dropped right
         # away) until /snapshot opens it for one frame. It sits AFTER the queue so
         # the queue's thread runs valve/crop/encode strictly one frame at a time;
