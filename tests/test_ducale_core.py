@@ -180,6 +180,21 @@ class DroneChat(unittest.TestCase):
         else:
             raise AssertionError("asked the VLM without a camera")
 
+    def test_only_a_dry_run_shows_the_curl_line(self):
+        from ducale.camera import Camera
+        class Real(Camera):
+            def set_zoom(self, level):
+                self.last_curl = "curl ..."
+                return float(level)
+            def query(self, question):
+                self.last_curl = "curl ..."
+                return {"answer": "A table.", "timings_s": {"encode": 1.8, "query": 1.1, "total": 3.1}}
+        real, dry = Real(), DryRunCamera()
+        assert Executor(DryRunLink(echo=False), real).run(c("zoom", level=2)) == "zoom x2"
+        assert "$ curl" in Executor(DryRunLink(echo=False), dry).run(c("zoom", level=2))
+        out = Executor(DryRunLink(echo=False), real).run(c("ask_vlm", question="describe"))
+        assert "curl" not in out and out.split("\n")[0] == "A table.", out
+
     def test_the_vlm_answer_shows_where_the_time_went(self):
         class Cam(DryRunCamera):
             def query(self, question):

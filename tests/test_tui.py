@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -121,16 +122,100 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             await submit(app2, pilot, "zoom")
             self.assertIn("no camera", app2.transcript())
 
-    async def test_the_input_is_locked_while_a_command_runs_and_back_after(self):
+    async def test_the_input_stays_usable_while_a_command_runs(self):
+        """Like Claude Code: the user can type the next thing while the drone is still doing the last one."""
         app, link = make_app(link=SlowLink())
         async with app.run_test(size=(110, 40)) as pilot:
             app.query_one(Input).value = "take off"
             await pilot.press("enter")
             await pilot.pause(0.3)
-            self.assertTrue(app.busy and app.query_one(Input).disabled)
+            box = app.query_one(Input)
+            self.assertTrue(app.busy)
+            self.assertFalse(box.disabled)
+            self.assertIn("next command", box.placeholder)
             await pilot.press("escape")
             await settle(app, pilot)
             self.assertFalse(app.query_one(Input).disabled)
+            self.assertEqual(app.query_one(Input).placeholder, "tell the drone what to do")
+
+    async def test_a_line_typed_while_a_command_runs_waits_and_then_runs(self):
+        app, link = make_app()
+        handled, gate = [], threading.Event()
+
+        def handle(line):
+            handled.append(line)
+            if len(handled) == 1:
+                gate.wait(5)
+            return iter(())
+        app.agent.handle = handle
+        async with app.run_test(size=(110, 40)) as pilot:
+            app.query_one(Input).value = "take off"
+            await pilot.press("enter")
+            await pilot.pause(0.3)
+            self.assertTrue(app.busy)
+            app.query_one(Input).value = "land"
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            self.assertEqual(app._queue, ["land"])
+            self.assertEqual(handled, ["take off"])                              # not started yet
+            self.assertIn("queued", self._notes(app))
+            self.assertEqual(app.query_one(Input).value, "")                     # the box is free for the next one
+            gate.set()
+            await settle(app, pilot)
+            self.assertEqual(handled, ["take off", "land"])                      # in order
+            self.assertEqual(app._queue, [])
+            self.assertFalse(app.busy)
+
+    async def test_several_queued_lines_run_in_the_order_typed(self):
+        app, link = make_app()
+        handled, gate = [], threading.Event()
+
+        def handle(line):
+            handled.append(line)
+            if len(handled) == 1:
+                gate.wait(5)
+            return iter(())
+        app.agent.handle = handle
+        async with app.run_test(size=(110, 40)) as pilot:
+            for line in ("take off", "go forward 5 m", "zoom 2"):
+                app.query_one(Input).value = line
+                await pilot.press("enter")
+                await pilot.pause(0.25)
+            self.assertEqual(app._queue, ["go forward 5 m", "zoom 2"])
+            gate.set()
+            await settle(app, pilot)
+            self.assertEqual(handled, ["take off", "go forward 5 m", "zoom 2"])
+
+    async def test_escape_holds_and_drops_what_was_typed_ahead(self):
+        """A hold means stop: a queued command must not start right after it."""
+        app, link = make_app(link=SlowLink())
+        async with app.run_test(size=(110, 40)) as pilot:
+            app.query_one(Input).value = "take off"
+            await pilot.press("enter")
+            await pilot.pause(0.4)
+            app.query_one(Input).value = "land"
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            self.assertEqual(app._queue, ["land"])
+            await pilot.press("escape")
+            await settle(app, pilot)
+            self.assertEqual(app._queue, [])
+            self.assertIn("1 queued command dropped", self._notes(app))
+            self.assertEqual(len(list(app.query(TurnView))), 1)                   # "land" never became a turn
+
+    async def test_help_answers_at_once_even_while_a_command_runs(self):
+        app, link = make_app(link=SlowLink())
+        async with app.run_test(size=(110, 40)) as pilot:
+            app.query_one(Input).value = "take off"
+            await pilot.press("enter")
+            await pilot.pause(0.3)
+            app.query_one(Input).value = "/help"
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            self.assertEqual(app._queue, [])
+            self.assertTrue(app.busy)
+            await pilot.press("escape")
+            await settle(app, pilot)
 
     async def test_escape_stops_a_step_that_is_waiting_and_holds_the_vehicle(self):
         app, link = make_app(link=SlowLink())

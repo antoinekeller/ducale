@@ -114,7 +114,7 @@ class ZoomPlan(unittest.TestCase):
         self.assertIn("encoded in 1.8 s", done[0].result)
         self.assertIn("found 1 'box'", done[1].result)
         self.assertIn("zoomed on 'box'", done[2].result)
-        self.assertIn("$ curl -X POST", done[1].result)
+        self.assertNotIn("curl", done[1].result)                  # a real run shows what happened, not the request (only a dry run shows the curl line)
 
     def test_one_encode_one_detect_one_move_and_no_second_pass(self):
         self.run_plan()

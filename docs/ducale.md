@@ -7,7 +7,6 @@
   model: zoomon the car
   plan: grab and encode the current view -> detect 'the car' in it -> zoom the camera on 'the car'
   [1/3] grab and encode the current view ... encoded in 1.8 s
-      $ curl -X POST http://127.0.0.1:8080/vlm/encode -d '{"source":"view"}'
   [2/3] detect 'the car' in it ... found 1 'car'
   [3/3] zoom the camera on 'the car' ... zoomed on 'car' (zoom x4.075)
 ```
@@ -140,9 +139,9 @@ the two test setups (PX4 SITL without camera, the Jetson's camera and VLM withou
   (and `tracking ...` while it follows something). The heading and a working VLM are not shown; the VLM appears only when it is not working (`VLM loading`, `VLM failed`, ...). It updates while a step is running (every poll of the executor), and once a second when idle.
 - **Esc or Ctrl-C holds the vehicle**: the running step stops waiting and the vehicle is put in hold, also when nothing
   is running. Ctrl-D on an empty line, or `/quit`, leaves; with text
-  typed Ctrl-D deletes to the right as in a shell, and it does not leave while a command is running. Up and down walk through the history (`~/.ducale_history`). `/help` shows the hints of the header
+  typed Ctrl-D deletes to the right as in a shell, and with a command running it does not leave (Esc holds first). Up and down walk through the history (`~/.ducale_history`). `/help` shows the hints of the header
   and **`/examples`** lists sentences to try, English only, by what they do (fly, telemetry, camera, ask, find, circle, chains: `take off to 15 meters`, `zoom on the car`, `describe the scene`, `look for the person`, `localize the car`, `orbit around the table`, `look for the person then orbit around it`...); all were checked against the current model.
-- The input is locked while a command runs; Esc is the one key that works then. A camera call (an HTTP request, up to
+- **The input stays open while a command runs** (like in Claude Code): what you type and submit is queued (`⏳ queued (1) land`) and runs, in order, as soon as the current command is done. `/help` and `/examples` answer at once. **Esc or Ctrl-C holds the vehicle and drops the queue** (a hold means stop: nothing typed ahead starts after it). While a plan waits for your OK in manual mode the box is locked so that `y`, `n` and Enter answer the question. A camera call (an HTTP request, up to
   tens of seconds for `zoomon`) cannot be interrupted midway; the stop applies to the next step that waits.
 - The simulated link (`--dry-run`) does not print over the screen: its MAVLink messages appear under the step that sent
   them (`↳`).
@@ -239,7 +238,7 @@ Motion is a MAVLink `DO_REPOSITION` (lat/lon as int x 1e7, altitude AMSL, so eve
 Rotation waits for a heading within 5 degrees. Takeoff arms first when needed and waits for the altitude minus 0.5 m.
 `land` and `hover` use PX4 modes; speed is `DO_CHANGE_SPEED`. A failed step stops the plan; later steps are skipped.
 
-The camera steps call `ducale/camera.py`: `POST /view {"zoom": 2}` (then wait for the 2 s animation). The curl line is printed under each step.
+The camera steps call `ducale/camera.py`: `POST /view {"zoom": 2}` (then wait for the 2 s animation). A real run shows what happened under each step, not the request; `--dry-run` prints the curl line (it is all a dry run has to show).
 
 **`zoom on X` is a plan of three steps**, not one call, so every stage shows its own status, time and request:
 

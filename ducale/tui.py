@@ -24,7 +24,8 @@ from . import netlink, status
 from .link import NoLink
 
 HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom on the car\", \"what is my battery?\"\n"
-        "Esc or Ctrl-C: hold now      up/down: history      /examples: more to try      /quit or Ctrl-D on an empty line: leave")
+        "Esc or Ctrl-C: hold now (drops what is queued)      up/down: history      /examples: more to try\n"
+        "you can type the next command while one runs: it waits its turn      /quit or Ctrl-D on an empty line: leave")
 EXAMPLES = """what ducale can do (each line is a sentence you can type; they can be chained with "then"):
   fly        take off to 15 meters  ·  go forward 10 m  ·  go right 20 m  ·  go up 5 m  ·  turn right 90 degrees  ·  set speed to 3 m/s  ·  return to launch  ·  land
   telemetry  what is my battery?  ·  what is my altitude?  ·  what is my heading?  ·  where am I?  ·  what time is it?  ·  what day is it?
@@ -196,6 +197,7 @@ class DucaleApp(App):
         self.busy, self.info, self.io_lock, self._last_progress, self._polls = False, {}, threading.Lock(), 0.0, 0
         self._reconnecting, self._pending, self._said = False, {}, set()
         self._asking, self._answer, self._ok = False, threading.Event(), False
+        self._queue = []                         # lines typed while a command runs: they run one after the other, in order
         agent.confirm = self._ask
         self.history = self._load_history()
         self.hist_pos = len(self.history)
@@ -323,8 +325,31 @@ class DucaleApp(App):
     def on_input_submitted(self, event):
         line = event.value.strip()
         event.input.value = ""
-        if not line or self.busy:
+        if not line:
             return
+        if self.busy:
+            self._type_ahead(line)
+            return
+        self._submit(line)
+
+    def _type_ahead(self, line):
+        """A line typed while a command runs (like in Claude Code): /help and /examples answer at once, anything else waits its turn."""
+        if line in ("/quit", "quit", "exit"):
+            self._append(Static("a command is running: press Esc to hold first, then /quit", classes="note"))
+        elif line == "/help":
+            self._append(Static(HELP, classes="note"))
+        elif line == "/examples":
+            self._append(Static(EXAMPLES, classes="note"))
+        elif self.loading and not line.startswith("{"):
+            self._append(Static("the model is still loading: try again in a moment (or type JSON)", classes="note"))
+        else:
+            self._remember(line)
+            self._queue.append(line)
+            self._append(Static(Text.assemble(("⏳ queued ", "yellow"), (f"({len(self._queue)}) ", "dim"), (line, "bold"), ("  runs when the current command is done · Esc drops the queue", "dim")), classes="note"))
+            if self.log_file:
+                self.log_file.write(ev.Notice(f"queued: {line}"))
+
+    def _submit(self, line):
         if line in ("/quit", "quit", "exit"):
             self.exit()
             return
@@ -343,7 +368,7 @@ class DucaleApp(App):
         self._view = view
         self._append(view)
         self.busy = True
-        self.query_one("#prompt", Input).disabled = True
+        self.query_one("#prompt", Input).placeholder = "type the next command: it runs when this one is done (Esc holds)"
         self.run_worker(functools.partial(self._work, line, view), thread=True)
 
     def _append(self, widget):
@@ -377,11 +402,14 @@ class DucaleApp(App):
             self._view.finish()
         self.busy = False
         box = self.query_one("#prompt", Input)
+        box.placeholder = "tell the drone what to do"
         box.disabled = False
         box.focus()
         if self._pending:
             self._apply({})
         self._poll()
+        while self._queue and not self.busy:     # the next typed-ahead line (a /help in the queue cannot occur: it answers at once)
+            self._submit(self._queue.pop(0))
 
     # -- auto / manual mode (Shift+Tab); in manual mode flight actions wait for an OK
     def _mode_text(self):
@@ -405,6 +433,11 @@ class DucaleApp(App):
         return self._ok
 
     def _show_asking(self, asking):
+        box = self.query_one("#prompt", Input)
+        box.disabled = asking                    # y / n / Enter answer the question: they must not be typed into the box
+        if not asking:
+            box.disabled = False
+            box.focus()
         view = getattr(self, "_view", None)
         if view is not None:
             view.asking = asking
@@ -422,21 +455,26 @@ class DucaleApp(App):
 
     # -- hold
     def action_hold(self):
+        dropped = len(self._queue)
+        self._queue.clear()                      # a hold means stop: nothing typed ahead may start afterwards
+        tail = f" · {dropped} queued command{'s' if dropped != 1 else ''} dropped" if dropped else ""
         if self._asking:
             self.action_answer(False)
+            if dropped:
+                self._append(Static(f"plan refused{tail}", classes="note"))
         elif self.busy:
             self.executor.stop()                 # the waiting step raises StopRequested; the agent holds the vehicle
-            self._append(Static("hold requested…", classes="note"))
+            self._append(Static(f"hold requested…{tail}", classes="note"))
 
     # -- leave
     def action_leave(self):
         """Like a shell: Ctrl-D leaves on an empty line, deletes to the right otherwise (the input box's own Ctrl-D),
         and does not leave while a command is running (Esc holds first)."""
         box = self.query_one("#prompt", Input)
-        if self.busy:
-            self._append(Static("a command is running: press Esc to hold first, then Ctrl-D", classes="note"))
-        elif box.value:
+        if box.value:
             box.action_delete_right()
+        elif self.busy:
+            self._append(Static("a command is running: press Esc to hold first, then Ctrl-D", classes="note"))
         else:
             self.exit()
 

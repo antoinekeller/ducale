@@ -20,6 +20,12 @@ def _zoom_check(sim, a, lim):
         return f"zoom x{a['level']:g} outside x{lim.min_zoom:g}-x{lim.max_zoom:g}"
 
 
+def _sent(cam):
+    """The curl line of the request just made. Only a dry run shows it: it is all a dry run has to show, while a real run shows what happened
+    (the request is an implementation detail that the user does not need to read)."""
+    return f"\n      $ {cam.last_curl}" if getattr(cam, "is_dry_run", False) else ""
+
+
 def _zoom_run(ex, level):
     cam = ex.require_camera()
     ex.stop_tracking("another camera command")
@@ -27,7 +33,7 @@ def _zoom_run(ex, level):
         got = cam.set_zoom(level)
     except CameraError as e:
         raise ExecError(str(e)) from None
-    return f"zoom x{got:g}\n      $ {cam.last_curl}"
+    return f"zoom x{got:g}{_sent(cam)}"
 
 
 LOOK_WHERE = ["up", "center", "down"]
@@ -44,7 +50,7 @@ def _look_run(ex, direction):
         return f"already looking {direction} (zoom x{zoom:.3g})"
     res = _cam(cam.set_view, cx, cy, zoom, zm.DURATION)
     _cam(cam.settle)
-    return f"{'dry run, not sent' if res.get('dry_run') else f'looking {direction}'} (zoom x{zoom:.3g}, the same)\n      $ {cam.last_curl}"
+    return f"{'dry run, not sent' if res.get('dry_run') else f'looking {direction}'} (zoom x{zoom:.3g}, the same){_sent(cam)}"
 
 
 def _zoom_on_check(sim, a, lim):
@@ -63,11 +69,11 @@ def _zoom_on_run(ex, target):
     except CameraError as e:
         raise ExecError(str(e)) from None
     if res.get("dry_run"):
-        return f"dry run, not sent\n      $ {cam.last_curl}"
+        return f"dry run, not sent{_sent(cam)}"
     found = res.get("found", 0)
     view = res.get("view", {})
     where = f" (zoom x{view['zoom']:g})" if "zoom" in view else ""
-    return f"found {found} '{res.get('target', target)}', zoomed{where}\n      $ {cam.last_curl}"
+    return f"found {found} '{res.get('target', target)}', zoomed{where}{_sent(cam)}"
 
 
 def _cam(fn, *args):
@@ -91,7 +97,7 @@ def _zoom_stages(a, mode="zoom"):
 
     def shown(ex, res, text):
         """The step's result line, then the request that was made (a dry run says it did not send it)."""
-        return f"{'dry run, not sent' if res.get('dry_run') else text}\n      $ {ex.camera.last_curl}"
+        return f"{'dry run, not sent' if res.get('dry_run') else text}{_sent(ex.camera)}"
 
     def look(ex, st, source):
         """Encode a picture of the camera (the current view, or the whole field of view) and remember when, for the tracker's catch-up."""
@@ -125,7 +131,7 @@ def _zoom_stages(a, mode="zoom"):
         if not boxes and not whole:                               # not in what the stream shows: look in the whole field of view
             st["insert"] = [("look in the whole field of view", look_whole),
                             (f"detect '{target}' in the whole view", lambda ex, st: detect(ex, st, whole=True))]
-            return f"no '{st['noun']}' in the current view: looking in the whole field of view\n      $ {ex.camera.last_curl}"
+            return f"no '{st['noun']}' in the current view: looking in the whole field of view{_sent(ex.camera)}"
         if not boxes:
             ex.stop_tracking("nothing found")                     # the recorder of a track plan is of no use any more
             raise ExecError(f"no '{st['noun']}' found, in the current view or in the whole field of view: the view was not moved")
@@ -257,7 +263,7 @@ def _search_stages(a):
     target = a["target"]
 
     def shown(ex, res, text):
-        return f"{'dry run, not sent' if res.get('dry_run') else text}\n      $ {ex.camera.last_curl}"
+        return f"{'dry run, not sent' if res.get('dry_run') else text}{_sent(ex.camera)}"
 
     def look(ex, st):
         cam = ex.require_camera()
@@ -326,12 +332,13 @@ def _ask_vlm_run(ex, question):
     except CameraError as e:
         raise ExecError(str(e)) from None
     if res.get("dry_run"):
-        return f"dry run, not sent\n      $ {cam.last_curl}"
+        return f"dry run, not sent{_sent(cam)}"
     lines = [res.get("answer", "").strip() or "(no answer)"]
     timing = _timing_line(res.get("timings_s"))
     if timing:
         lines.append(timing)                               # where the time went: image encoding, the question
-    lines.append(f"$ {cam.last_curl}")
+    if getattr(cam, "is_dry_run", False):
+        lines.append(f"$ {cam.last_curl}")
     return "\n      ".join(lines)
 
 
