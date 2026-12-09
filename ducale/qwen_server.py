@@ -39,11 +39,13 @@ def model_name(path):
 class QwenServer:
     """An HTTP front for a model with translate(text); `loader()` builds the model (in the background, after the port is open)."""
 
-    def __init__(self, loader, name, host="127.0.0.1", port=8091, log=print, warmed=None, gate=None):
+    def __init__(self, loader, name, host="127.0.0.1", port=8091, log=print, warmed=None, gate=None, warm_after=None):
         """`warmed` (an Event) is set when the model is loaded and warmed up, or has failed; `gate` (an Event), when given, keeps the state at "loading" until it is
-        set: drone_ai_server.py hosts this service next to the VLM and opens the gate once the VLM is ready (see docs/drone-ai.md, "one process")."""
+        set: drone_ai_server.py hosts this service next to the VLM and opens the gate once the VLM is ready (see docs/drone-ai.md, "one process").
+        `warm_after` (an Event), when given, holds the first generation back until it is set: that generation captures the CUDA graph, and a
+        capture fails any other GPU call, such as the VLM loader's torch.cuda.synchronize() (seen on 2026-12-09), so it runs while the VLM thread waits."""
         self.loader, self.name, self.log = loader, name, log
-        self.warmed, self.gate = warmed or threading.Event(), gate
+        self.warmed, self.gate, self.warm_after = warmed or threading.Event(), gate, warm_after
         self.state, self.error, self.model = "loading", None, None
         self._gpu = threading.Lock()                       # one generation at a time
         self.httpd = ThreadingHTTPServer((host, port), self._handler())
@@ -98,6 +100,8 @@ class QwenServer:
         try:
             self.model = self.loader()
             self.log(f"model {self.name} loaded in {time.monotonic() - t:.1f} s")
+            if self.warm_after is not None and not self.warm_after.wait(300):
+                self.log("the first generation waited 300 s for the go-ahead; going on")
             t = time.monotonic()
             out = self.model.translate(WARMUP)             # the first generation is slower (kernels): not the user's
             self.log(f"warm-up: {out!r} in {time.monotonic() - t:.2f} s")

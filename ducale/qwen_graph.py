@@ -66,8 +66,8 @@ class GraphDecoder:
         torch.cuda.current_stream().wait_stream(side)
         torch.cuda.synchronize()
         graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(graph, capture_error_mode="thread_local"):   # not "global": in the one-process server the VLM thread is
-            out = step()                                                    # copying its weights to the GPU meanwhile, and global capture refuses that
+        with torch.cuda.graph(graph):                  # no other thread may touch the GPU meanwhile (see QwenServer's warm_after)
+            out = step()
         self.graph, self.s_tok, self.s_pos, self.s_out = graph, s_tok, s_pos, out
         self.log("qwen decode step captured in a CUDA graph")
 

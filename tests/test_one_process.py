@@ -91,6 +91,10 @@ class ServerGuards(unittest.TestCase):
         src = open(SERVER).read()
         self.assertIn('if args.qwen_models and not args.no_llm:', src)
         self.assertLess(src.index("qwen_warmed.wait("), src.index('set_status("warming_up")'))     # no GPU work from the Qwen thread during the VLM warm-up (graph capture)
+        # Qwen's first generation (the CUDA graph capture) starts only when the VLM thread has finished loading and is waiting for it
+        self.assertIn("warm_after=vlm_idle", src)
+        self.assertLess(src.index("vlm = load_moondream_int8("), src.index("vlm_idle.set()"))
+        self.assertLess(src.index("vlm_idle.set()"), src.index("qwen_warmed.wait("))
         self.assertLess(src.index('set_status("ready")'), src.index("qwen_gate.set()"))            # /llm is served only once the VLM is ready
         self.assertLess(src.index("import transformers"), src.index("threading.Thread(target=_start_qwen"))   # transformers is imported once, before the thread
         self.assertIn("on_skeleton=start_qwen_once", src)                                          # Qwen starts when the VLM skeleton is built, not at the same time as it

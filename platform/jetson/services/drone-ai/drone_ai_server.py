@@ -82,7 +82,7 @@ from vlm_api import VlmApi
 say("imports done")
 
 qwen = {"server": None}
-qwen_warmed, qwen_gate = threading.Event(), threading.Event()
+qwen_warmed, qwen_gate, vlm_idle = threading.Event(), threading.Event(), threading.Event()
 if args.qwen_models:
     # Qwen loads in a thread while the VLM weights stream in. transformers is imported here, once, because two threads importing it for the first time can race.
     import transformers, accelerate
@@ -95,7 +95,7 @@ if args.qwen_models:
             from ducale.backends import LocalModel
             path = resolve(args.qwen_models)
             qwen["server"] = QwenServer(lambda: LocalModel(path), model_name(path), args.llm_host, args.llm_port,
-                                        log=lambda m: say("qwen: " + m), warmed=qwen_warmed, gate=qwen_gate)
+                                        log=lambda m: say("qwen: " + m), warmed=qwen_warmed, gate=qwen_gate, warm_after=vlm_idle)
             say(f"qwen: serving {model_name(path)} on http://{args.llm_host}:{args.llm_port}/llm (loading, in a thread)")
             qwen["server"].start()
         except Exception as ex:
@@ -179,6 +179,9 @@ api = VlmApi(vlm, _slot_get, _slot_set, sync=_sync, draw_boxes=draw_boxes, draw_
 if args.qwen_models:
     # the VLM captures a CUDA graph during its warm-up: no other thread may touch the GPU then, so Qwen's load and first generation come first
     # (they run while the weights stream in and are normally over by now); /llm answers 503 until the gate opens below
+    # Qwen's first generation captures its own CUDA graph: it must not overlap the VLM's weight loading (torch.cuda.synchronize() fails during a capture),
+    # so it starts only now, with this thread waiting for it
+    vlm_idle.set()
     t_wait = time.monotonic()
     ok = qwen_warmed.wait(120)
     say(f"qwen: {'ready to serve' if ok else 'still not warmed up after 120 s, going on'} (waited {time.monotonic() - t_wait:.1f} s for it before the VLM warm-up)")

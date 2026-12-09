@@ -89,6 +89,19 @@ class Service(unittest.TestCase):
         self.assertEqual(s.wait(), "ready")
         self.assertEqual(post(base, "/llm", {"text": "land"})[0], 200)
 
+    def test_the_first_generation_waits_for_the_go_ahead(self):
+        """It captures a CUDA graph, which fails every other GPU call (the VLM loader's synchronize): the model loads at once, the warm-up waits."""
+        model, warmed, go = Fake(), threading.Event(), threading.Event()
+        s = qs.QwenServer(lambda: model, "x", port=0, log=lambda m: None, warmed=warmed, warm_after=go)
+        self.addCleanup(s.close)
+        s.start()
+        time.sleep(0.4)
+        self.assertEqual(model.seen, [])                                      # loaded, but no generation yet
+        self.assertFalse(warmed.is_set())
+        go.set()
+        self.assertEqual(s.wait(), "ready")
+        self.assertEqual(model.seen, [qs.WARMUP])
+
     def test_while_loading_it_answers_503_and_health_says_so(self):
         gate = threading.Event()
 
