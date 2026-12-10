@@ -6,7 +6,7 @@
   python3 -m ducale --no-camera                    # flight and telemetry only (PX4 SITL on a laptop, no VLM)
   python3 -m ducale --camera http://192.168.55.1:8080 ...   # camera API on the Jetson, from a laptop
   python3 -m ducale --llm none ...                 # no model: type JSON like {"calls":[{"fn":"land","args":{}}]}
-  python3 -m ducale --log session.jsonl            # also write every event as a JSON line
+  python3 -m ducale --log session.jsonl            # write the session log here (default ~/logs/ducale/DATE.jsonl; --no-log: none)
   python3 -m ducale --plain                        # the line-by-line prompt instead of the terminal UI
 
 The model runs in-process by default (--llm local); --llm thor runs it on a remote GPU over SSH, an http URL uses the
@@ -28,7 +28,7 @@ from .backends import default_model_path, make_model, model_label, whoami
 from .camera import Camera, DryRunCamera
 from .connect import DEFAULT_CAMERAS, DEFAULT_MAVLINK, describe_connections, find_camera, find_drone
 from .events import (Confirm, Declined, EventLog, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, PlanChanged,
-                     Problem, Prompt, StepFailed, StepFinished, StepStarted, Unsafe)
+                     Problem, Prompt, StepFailed, StepFinished, StepStarted, Unsafe, default_log_path, prune_logs)
 from .executor import Executor
 from .link import DryRunLink, NoLink
 from .safety import Limits
@@ -108,7 +108,10 @@ def main():
                                                           "actions (in the terminal UI Shift+Tab switches modes)")
     ap.add_argument("--plain", action="store_true", help="the line-by-line prompt instead of the terminal UI "
                                                          "(also used automatically when input is not a terminal)")
-    ap.add_argument("--log", default=None, help="append every event of the session to this file, one JSON object per line")
+    ap.add_argument("--log", default=None, help="write every event of the session (what was typed, what the model answered, the plan, "
+                                                "the steps) to this file, one JSON object per line; default: a new file "
+                                                "~/logs/ducale/YYYY-MM-DD_HH-MM-SS.jsonl ($DUCALE_LOG_DIR), logs older than 30 days are deleted")
+    ap.add_argument("--no-log", action="store_true", help="do not write a session log")
     a = ap.parse_args()
     if a.no_camera and a.camera:
         ap.error("--no-camera and --camera cannot be used together")
@@ -165,7 +168,16 @@ def main():
     agent.ex.on_track = lambda info: print(f"  [tracking] {info['text']}")          # the tracker speaks from its own thread
     atexit.register(agent.ex.stop_tracking, "ducale closed")
     agent.manual = a.manual
-    log = EventLog(a.log) if a.log else None
+    log = None
+    if not a.no_log:
+        try:
+            path = a.log or default_log_path()
+            if not a.log:
+                prune_logs(os.path.dirname(path))
+            log = EventLog(path)
+            print(f"  session log: {path}")
+        except OSError as e:
+            print(f"  (no session log: {e})")
     hist = os.path.expanduser("~/.ducale_history")
     old = os.path.expanduser("~/.drone_exec_history")           # the name before ducale: keep the user's history
     if not os.path.exists(hist) and os.path.exists(old):

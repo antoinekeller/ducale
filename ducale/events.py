@@ -165,8 +165,34 @@ class EventLog:
         self.f = open(path, "a", encoding="utf-8")
 
     def write(self, event):
-        self.f.write(json.dumps(event.to_dict(), ensure_ascii=False) + "\n")
+        d = event.to_dict()
+        d.setdefault("t", time.time())                 # wall clock of every line, to line it up with the tlog
+        self.f.write(json.dumps(d, ensure_ascii=False) + "\n")
         self.f.flush()
 
     def close(self):
         self.f.close()
+
+
+LOG_KEEP_DAYS = 30
+
+
+def default_log_path(now=None, directory=None):
+    """~/logs/ducale/YYYY-MM-DD_HH-MM-SS.jsonl ($DUCALE_LOG_DIR overrides the folder); the folder is created."""
+    import os
+    directory = directory or os.environ.get("DUCALE_LOG_DIR") or os.path.expanduser("~/logs/ducale")
+    os.makedirs(directory, exist_ok=True)
+    return os.path.join(directory, time.strftime("%Y-%m-%d_%H-%M-%S", time.localtime(now)) + ".jsonl")
+
+
+def prune_logs(directory, keep_days=LOG_KEEP_DAYS, now=None):
+    """Delete the session logs (*.jsonl) of that folder that are older than keep_days; returns how many."""
+    import os
+    limit = (now or time.time()) - keep_days * 86400
+    n = 0
+    for name in os.listdir(directory):
+        path = os.path.join(directory, name)
+        if name.endswith(".jsonl") and os.path.isfile(path) and os.path.getmtime(path) < limit:
+            os.remove(path)
+            n += 1
+    return n

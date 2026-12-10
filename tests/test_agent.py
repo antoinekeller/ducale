@@ -186,6 +186,27 @@ class SessionLog(unittest.TestCase):
         self.assertEqual(rows[0]["text"], "far")
         self.assertIn("not flying", rows[2]["problems"][0])
 
+    def test_every_log_line_has_a_wall_clock_time_even_when_the_event_has_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "s.jsonl")
+            log = ev.EventLog(path)
+            log.write(ev.Plan(steps=["takeoff"]))
+            log.close()
+            row = json.loads(open(path, encoding="utf-8").read())
+        self.assertIsInstance(row["t"], float)
+
+    def test_default_log_is_a_dated_file_and_old_ones_are_pruned(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = ev.default_log_path(now=1796932300, directory=os.path.join(d, "x"))
+            self.assertTrue(path.endswith(".jsonl") and os.path.isdir(os.path.dirname(path)))
+            old, new, other = (os.path.join(d, n) for n in ("old.jsonl", "new.jsonl", "keep.txt"))
+            for f in (old, new, other):
+                open(f, "w").close()
+            os.utime(old, (1000, 1000))
+            os.utime(other, (1000, 1000))
+            self.assertEqual(ev.prune_logs(d, keep_days=30), 1)
+            self.assertEqual(sorted(os.listdir(d)), ["keep.txt", "new.jsonl", "x"])
+
 
 if __name__ == "__main__":
     unittest.main()
