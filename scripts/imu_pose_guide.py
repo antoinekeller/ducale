@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Live help for the accelerometer calibration: how well is each side of the drone placed? Read-only (it only listens to HIGHRES_IMU).
 
-Why (2026-12-10): QGC's calibration came out wrong because the four lateral sides were held tilted by 17 to 20 degrees (the log of the calibration:
-"front side result [-9.275 0.569 -3.199]": 3.2 m/s2 of gravity on the vertical axis of a side that should have none). PX4 accepted those poses and
-computed its scales from them (X 1.0417, Z 0.957; the clean poses then read 10.2 instead of 9.8). A side only counts if gravity is along ONE axis.
+Why (2026-12-10): QGC's calibration came out wrong with its four lateral sides held 17 to 20 degrees tilted ("front side result [-9.275 0.569
+-3.199]"). The tilt itself is not an error for the sensor: a proper fit (|s * (p - b)| = g for every pose, imu_check.py's fit_poses) on those very
+poses gives the right calibration (offsets 0.08 -0.15 -0.29, scales 0.999 1.002 0.984; the clean poses then read 9.79-9.82). PX4 itself turned the
+same poses into XSCALE 1.0417 / ZSCALE 0.957, so its computation takes each axis alone (offset = midpoint of the two sides of an axis, scale from the
+axis component) and every degree of tilt goes into the result. Until that is settled, the tilt is what you can control: place the sides within a few degrees.
 
   scripts/imu_pose_guide.py [--connect tcp:10.42.0.1:5760]
 
