@@ -104,7 +104,12 @@ def udp_down(user, jetson, seconds, mbit):
             seen.add(seq)
             arrival.append(now)
     rx.close()
-    out, err = ssh.communicate(timeout=10)
+    try:
+        out, err = ssh.communicate(timeout=10)
+    except subprocess.TimeoutExpired:      # the link was too bad for ssh to report: count from the rate
+        ssh.kill()
+        out, err = ssh.communicate()
+        out = "sent %d (estimated: the sender's report did not arrive)" % int(seconds * mbit * 1e6 / 8 / PKT)
     sent = int(re.search(r"sent (\d+)", out).group(1)) if "sent" in out else None
     if sent is None:
         return {"error": (err.strip().splitlines() or ["the sender did not start"])[-1][:120]}
