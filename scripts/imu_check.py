@@ -268,8 +268,11 @@ def check(path):
     return 1 if fails else 0
 
 
-def fit(path):
+def fit(path, since=None):
     L = read_log(path)
+    if since is not None:         # only the poses after this many seconds from the start of the log: the sensor warms up for the first half hour
+        keep = L["t"] >= L["t0"] + since
+        L["t"], L["acc"] = L["t"][keep], L["acc"][keep]
     if any(n.startswith("CAL_ACC") for n in L["changed"]):
         print("a CAL_ACC parameter changed during this log: the poses were not measured with one calibration. Record again.")
         return 2
@@ -297,12 +300,13 @@ def main():
     ap = argparse.ArgumentParser(description="IMU check (read-only)")
     ap.add_argument("ulog", nargs="?", help="a ULog; default: the newest on the Jetson")
     ap.add_argument("--fit", action="store_true", help="fit offsets and scales from a six-sides log")
+    ap.add_argument("--since", type=float, metavar="SECONDS", help="with --fit: use only the part of the log after this many seconds from its start (the idle warm-up before the poses reads a different gravity: it grows by about 0.02 m/s2 per degree)")
     a = ap.parse_args()
     path = a.ulog
     if path is None:
         import tempfile
         path = newest_ulog_from_jetson(tempfile.mkdtemp(prefix="imu-check-"))
-    return fit(path) if a.fit else check(path)
+    return fit(path, a.since) if a.fit else check(path)
 
 
 if __name__ == "__main__":
