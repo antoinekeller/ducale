@@ -548,6 +548,7 @@ class DucaleApp(App):
                 self._event("ok", "camera API connected", got["camera"].url)
                 self._vlm_shown, self._polls = None, 0          # the next poll asks the VLM state at once
                 self._vlm_line = self._event("wait", "Moondream2 VLM", "checking…")
+                self._vlm_line.styles.margin = (0, 0, 1, 0)           # a blank line before the first prompt
         finally:
             self.io_lock.release()
         self._update("#top", self._top_text())

@@ -394,6 +394,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             async with app.run_test(size=(110, 40)) as pilot:
                 await pilot.pause(1.0)
                 self.assertIn("Moondream2 VLM", self._notes(app))
+                self.assertEqual(app._vlm_line.styles.margin.bottom, 1)          # blank line before the first prompt
                 self.assertIn("loading", self._notes(app))
                 self.assertNotIn("loaded", self._notes(app))
                 cam.state = "ready"
