@@ -580,6 +580,8 @@ class TuiExamples(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(box.styles.border_top[0], "solid")
             self.assertEqual(box.styles.border_bottom[0], "solid")
             self.assertEqual(app.query_one("#prompt", Input).styles.border_top[0], "")
+            self.assertLess(app.query_one("#status").region.y, 3)            # the vehicle status is in the top-right corner
+            self.assertGreater(app.query_one("#status").region.x, app.query_one("#top").region.x + 20)
             self.assertEqual(app.screen.styles.background.ansi, -1)          # the terminal's own background, not Textual's
 
     async def test_the_header_hint_is_english_examples_and_examples_lists_more_that_all_work(self):

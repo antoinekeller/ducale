@@ -173,14 +173,15 @@ class TurnView(Static):
 class DucaleApp(App):
     CSS = """
     Screen { layout: vertical; }
-    #top { height: 5; padding: 1 1 0 1; }
+    #header { height: 5; }
+    #top { width: 1fr; height: 5; padding: 1 1 0 1; }
     #log { height: 1fr; padding: 0 1; }
     TurnView { margin-bottom: 1; }
     #promptbox { height: 3; margin: 0 1; border-top: solid gray; border-bottom: solid gray; }
     #chevron { width: 2; height: 1; color: $accent; text-style: bold; }
     #prompt { border: none; padding: 0; height: 1; background: transparent; }
     #prompt:focus { border: none; background: transparent; }
-    #status { height: 1; background: $boost; padding: 0 1; }
+    #status { width: auto; max-width: 60%; height: auto; padding: 1 1 0 1; text-align: right; }
     #mode { height: 1; padding: 0 1; }
     """
     BINDINGS = [Binding("escape", "hold", "hold", priority=True), Binding("ctrl+c", "hold", "hold", priority=True, show=False),
@@ -223,12 +224,13 @@ class DucaleApp(App):
 
     # -- layout
     def compose(self) -> ComposeResult:
-        yield Static(self._top_text(), id="top")
+        with Horizontal(id="header"):                    # the logo and names on the left, the vehicle status in the top-right corner
+            yield Static(self._top_text(), id="top")
+            yield Static(self._status_text(), id="status")
         yield VerticalScroll(id="log")
         with Horizontal(id="promptbox"):                 # two horizontal rules and a chevron, no box
             yield Static("❯ ", id="chevron")
             yield Input(placeholder="tell the drone what to do", id="prompt")
-        yield Static(self._status_text(), id="status")
         yield Static(self._mode_text(), id="mode")
 
     def on_mount(self):
