@@ -79,7 +79,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         async with app.run_test(size=(110, 40)) as pilot:
             await submit(app, pilot, "flowers")
             text = app.transcript()
-        self.assertIn("you  flowers", text)
+        self.assertIn("❯ flowers", text)
         self.assertRegex(text, r"understood · \d+ ms  zoomon the flowers")
         self.assertIn("✓ safety ok", text)
         self.assertIn("✓ safety ok", text)

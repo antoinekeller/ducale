@@ -125,7 +125,7 @@ class TurnView(Static):
     # -- state -> text
     def build(self):
         t = Text()
-        t.append("you  ", style="bold cyan")
+        t.append("❯ ", style="bold")
         t.append(self.line)
         for b in self.blocks:
             t.append("\n")
