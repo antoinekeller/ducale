@@ -422,8 +422,8 @@ class DucaleApp(App):
     # -- auto / manual mode (Shift+Tab); in manual mode flight actions wait for an OK
     def _mode_text(self):
         if self.agent.manual:
-            return Text("⏸ manual mode: asks before takeoff, land, move, turn… (shift+tab to cycle)", style="yellow")
-        return Text("⏵⏵ auto mode on (shift+tab to cycle)", style="cyan")
+            return Text.assemble(("⏸ manual mode", "yellow"), (": asks before takeoff, land, move, turn… (shift+tab to cycle) · esc to interrupt", "dim"))
+        return Text.assemble(("⏵⏵ auto mode on", "yellow"), (" (shift+tab to cycle) · esc to interrupt", "dim"))
 
     def action_cycle_mode(self):
         self.agent.manual = not self.agent.manual

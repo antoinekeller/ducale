@@ -443,7 +443,8 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(link.s.airborne)
             self.assertNotIn("Run this plan?", app.transcript())
             await pilot.press("shift+tab")
-            self.assertIn("auto mode on", str(app.query_one("#mode", Static).render()))
+            self.assertIn("⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt", str(app.query_one("#mode", Static).render()))
+            self.assertEqual(app._mode_text().spans[0].style, "yellow")
 
     async def test_manual_mode_declined_with_n_or_escape_runs_nothing(self):
         for key in ("n", "escape"):
