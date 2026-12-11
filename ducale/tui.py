@@ -36,9 +36,8 @@ EXAMPLES = """what ducale can do (each line is a sentence you can type; they can
   chains     take off to 10 m then go forward 20 m then land  ·  take off then look for the car  ·  look for the person then orbit around it"""
 LOST_AFTER = 5.0          # seconds of silence from the autopilot before the drone is given up
 GPS_FIX = {0: "no fix", 1: "no fix", 2: "2D", 3: "3D", 4: "3D DGPS", 5: "RTK float", 6: "RTK fixed"}
-LOGO = ("▀█▀      ▀█▀ ",              # a drone seen from the front, 13 wide: rotors, body, eyes, feet
-        " ▀▀██████▀▀  ",
-        "   █▌██▌█    ",
+LOGO = ("▀█▀      ▀█▀ ",              # a drone seen from the front, 13 wide, 3 rows: rotors, body with eyes, feet
+        " ▀▀█▌██▌█▀▀  ",
         "   ▀▀▀▀▀▀    ")
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 ICON = {"pending": ("○", "dim"), "running": ("▸", "bold yellow"), "done": ("✓", "green"), "failed": ("✗", "bold red")}
@@ -173,15 +172,15 @@ class TurnView(Static):
 class DucaleApp(App):
     CSS = """
     Screen { layout: vertical; }
-    #header { height: auto; min-height: 5; }
-    #top { width: 1fr; height: 5; padding: 1 1 0 1; }
+    #header { height: auto; min-height: 4; }
+    #top { width: 1fr; height: 4; padding: 0 1; }
     #log { height: 1fr; padding: 0 1; }
     TurnView { margin-bottom: 1; }
     #promptbox { height: 3; margin: 0 1; border-top: solid gray; border-bottom: solid gray; }
     #chevron { width: 2; height: 1; color: $accent; text-style: bold; }
     #prompt { border: none; padding: 0; height: 1; background: transparent; }
     #prompt:focus { border: none; background: transparent; }
-    #status { width: auto; max-width: 60%; height: auto; padding: 1 1 0 1; text-align: right; }
+    #status { width: auto; max-width: 60%; height: auto; padding: 0 1; text-align: right; }
     #mode { height: 1; padding: 0 1; }
     """
     BINDINGS = [Binding("escape", "hold", "hold", priority=True), Binding("ctrl+c", "hold", "hold", priority=True, show=False),
