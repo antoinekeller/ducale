@@ -402,6 +402,7 @@ class DucaleApp(App):
         self._view = view
         self._append(view)
         self.busy = True
+        self._update("#mode", self._mode_text())
         self.query_one("#prompt", Input).placeholder = "type the next command: it runs when this one is done (Esc holds)"
         self.run_worker(functools.partial(self._work, line, view), thread=True)
 
@@ -435,6 +436,7 @@ class DucaleApp(App):
         if getattr(self, "_view", None) is not None:
             self._view.finish()
         self.busy = False
+        self._update("#mode", self._mode_text())
         box = self.query_one("#prompt", Input)
         box.placeholder = "tell the drone what to do"
         box.disabled = False
@@ -447,9 +449,11 @@ class DucaleApp(App):
 
     # -- auto / manual mode (Shift+Tab); in manual mode flight actions wait for an OK
     def _mode_text(self):
+        """The mode line; 'esc to interrupt' only while a command runs (otherwise there is nothing to interrupt)."""
+        stop = " · esc to interrupt" if self.busy else ""
         if self.agent.manual:
-            return Text.assemble(("⏸ manual mode", "yellow"), (": asks before takeoff, land, move, turn… (shift+tab to cycle) · esc to interrupt", "dim"))
-        return Text.assemble(("⏵⏵ auto mode on", "yellow"), (" (shift+tab to cycle) · esc to interrupt", "dim"))
+            return Text.assemble(("⏸ manual mode", "yellow"), (f": asks before takeoff, land, move, turn… (shift+tab to cycle){stop}", "dim"))
+        return Text.assemble(("⏵⏵ auto mode on", "yellow"), (f" (shift+tab to cycle){stop}", "dim"))
 
     def action_cycle_mode(self):
         self.agent.manual = not self.agent.manual

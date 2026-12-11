@@ -436,6 +436,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             await pilot.press("enter")
             await pilot.pause(0.5)
             self.assertTrue(app.busy)
+            self.assertIn("esc to interrupt", str(app.query_one("#mode", Static).render()))        # shown while a command runs
             self.assertIn("Run this plan?", app.transcript())
             self.assertEqual(link.sent, [])                         # nothing ran yet
             await pilot.press("y")
@@ -443,7 +444,11 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(link.s.airborne)
             self.assertNotIn("Run this plan?", app.transcript())
             await pilot.press("shift+tab")
-            self.assertIn("⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt", str(app.query_one("#mode", Static).render()))
+            idle = str(app.query_one("#mode", Static).render())
+            self.assertEqual(idle, "⏵⏵ auto mode on (shift+tab to cycle)")                  # nothing to interrupt
+            app.busy = True
+            self.assertEqual(str(app._mode_text()), "⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt")
+            app.busy = False
             self.assertEqual(app._mode_text().spans[0].style, "yellow")
 
     async def test_manual_mode_declined_with_n_or_escape_runs_nothing(self):
