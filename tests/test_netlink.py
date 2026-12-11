@@ -35,19 +35,19 @@ class Netlink(unittest.TestCase):
         self.assertIsNone(netlink.link_mbps("wlp2s0", mock.Mock(side_effect=FileNotFoundError)))
 
     def test_a_good_link_is_described_without_a_warning(self):
-        self.assertEqual(netlink.describe("h", 12.4, dev="wlp2s0", dbm=-58.0, mbps=433.3), ("Wi-Fi -58 dBm 433 Mb/s 12 ms", False))
+        self.assertEqual(netlink.describe("h", 12.4, dev="wlp2s0", dbm=-58.0, mbps=433.3), ("Wi-Fi -58 dBm 433 Mb/s", False))
 
-    def test_a_weak_signal_a_slow_answer_or_none_is_a_warning(self):
+    def test_a_weak_signal_or_no_answer_is_a_warning(self):
         self.assertTrue(netlink.describe("h", 12, dev="w", dbm=-80.0)[1])
-        self.assertTrue(netlink.describe("h", 900, dev="w", dbm=-50.0)[1])
+        self.assertFalse(netlink.describe("h", 900, dev="w", dbm=-50.0)[1])          # the round-trip time is not shown nor judged
         text, warn = netlink.describe("h", None, dev="w", dbm=-50.0)
         self.assertTrue(warn)
         self.assertIn("no answer", text)
 
     def test_wired_and_local_routes_show_no_signal(self):
         with mock.patch.object(netlink, "wifi_dbm", return_value=None):
-            self.assertEqual(netlink.describe("h", 3, dev="enx1"), ("wired 3 ms", False))
-        self.assertEqual(netlink.describe("127.0.0.1", 3, dev="lo"), ("3 ms", False))
+            self.assertEqual(netlink.describe("h", 3, dev="enx1"), ("", False))
+        self.assertEqual(netlink.describe("127.0.0.1", 3, dev="lo"), ("", False))
 
 
 if __name__ == "__main__":

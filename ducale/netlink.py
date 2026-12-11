@@ -6,7 +6,7 @@ carries the route to the camera host (/proc/net/wireless, no tool needed) and th
 import re
 import subprocess
 
-WEAK_DBM, SLOW_MS = -75, 500          # worth a warning in the status bar
+WEAK_DBM = -75          # worth a warning in the status bar
 
 
 def route_dev(host, run=subprocess.run):
@@ -57,11 +57,6 @@ def describe(host, rtt_ms, dev=None, dbm=None, mbps=None):
     if dbm is not None:
         parts.append(f"Wi-Fi {dbm:.0f} dBm" + (f" {mbps:.0f} Mb/s" if mbps else ""))
         warn = warn or dbm <= WEAK_DBM
-    elif dev and dev != "lo":
-        parts.append("wired")
     if rtt_ms is None:
-        parts.append("no answer")
-    else:
-        parts.append(f"{rtt_ms:.0f} ms")
-        warn = warn or rtt_ms >= SLOW_MS
+        parts.append("no answer")          # the round-trip time of /health is not shown: it said little about the link
     return " ".join(parts), warn
