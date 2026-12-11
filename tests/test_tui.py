@@ -394,7 +394,8 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             async with app.run_test(size=(110, 40)) as pilot:
                 await pilot.pause(1.0)
                 self.assertIn("Moondream2 VLM", self._notes(app))
-                self.assertEqual(app._vlm_line.styles.margin.bottom, 1)          # blank line before the first prompt
+                self.assertFalse(app._vlm_line.display)                          # the start-up lines are not drawn, only problems
+                self.assertEqual([w for w in app.query(".note") if w.display], [])
                 self.assertIn("loading", self._notes(app))
                 self.assertNotIn("loaded", self._notes(app))
                 cam.state = "ready"
@@ -507,6 +508,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
                 if not app.loading:
                     break
             self.assertIn("did not load  no GPU memory", " | ".join(str(w.render()) for w in app.query(".note")))
+            self.assertTrue(any("did not load" in str(w.render()) and w.display for w in app.query(".note")))      # a problem is drawn
             self.assertTrue(app.is_running)
 
     async def test_help_and_quit(self):

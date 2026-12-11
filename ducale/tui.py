@@ -240,7 +240,7 @@ class DucaleApp(App):
             self.set_interval(self.retry.get("every", 3.0), self._reconnect)
             self.set_timer(self.retry.get("first", 3.0), self._reconnect)       # the first look right away, not after one period
         if self.load_model is not None:
-            self._model_line = self._event("wait", self._model_name(), "loading…")
+            self._model_line = self._event("wait", self._model_name(), "loading…", quiet=True)
             self.run_worker(self._load, thread=True, group="model")
         self._poll()
 
@@ -271,6 +271,7 @@ class DucaleApp(App):
         name = self._model_name()
         if error:
             self._model_line.update(self._status_line("fail", "model did not load", f"{error}  ·  type JSON by hand, or restart"))
+            self._model_line.display = True                 # only a problem is shown; the header says the rest
         else:
             self._model_line.update(self._status_line("ok", f"{name}", "loaded"))
         if self.log_file:
@@ -542,15 +543,14 @@ class DucaleApp(App):
                 old.close()
                 self.info["state"] = None
                 if getattr(got["link"], "no_position", False):
-                    self._event("warn", "drone connected", f"PX4  ·  {got['link'].conn}  ·  no GPS position yet: flight commands wait for a 3D fix")
+                    self._event("warn", "drone connected", f"PX4  ·  {got['link'].conn}  ·  no GPS position yet: flight commands wait for a 3D fix", quiet=True)
                 else:
-                    self._event("ok", "drone connected", f"PX4  ·  {got['link'].conn}")
+                    self._event("ok", "drone connected", f"PX4  ·  {got['link'].conn}", quiet=True)
             if "camera" in got:
                 self.agent.attach(self.link, got["camera"])
-                self._event("ok", "camera API connected", got["camera"].url)
+                self._event("ok", "camera API connected", got["camera"].url, quiet=True)
                 self._vlm_shown, self._polls = None, 0          # the next poll asks the VLM state at once
-                self._vlm_line = self._event("wait", "Moondream2 VLM", "checking…")
-                self._vlm_line.styles.margin = (0, 0, 1, 0)           # a blank line before the first prompt
+                self._vlm_line = self._event("wait", "Moondream2 VLM", "checking…", quiet=True)
         finally:
             self.io_lock.release()
         self._update("#top", self._top_text())
@@ -569,9 +569,11 @@ class DucaleApp(App):
         dot, colour = self.DOT[state]
         return Text.assemble((f"{dot} ", colour), (label, "bold"), (f"  {detail}" if detail else "", "dim"))
 
-    def _event(self, state, label, detail=""):
-        """Add a status line to the transcript and the session log; returns the widget so that it can be updated in place."""
+    def _event(self, state, label, detail="", quiet=False):
+        """Add a status line to the session log and the transcript; returns the widget so that it can be updated in place.
+        quiet: the normal start-up lines (loaded, connected) are not drawn: the header already says it, only a problem shows."""
         widget = Static(self._status_line(state, label, detail), classes="note")
+        widget.display = not quiet
         self._append(widget)
         if self.log_file:
             self.log_file.write(ev.Notice(f"{label} {detail}".strip()))
@@ -634,6 +636,7 @@ class DucaleApp(App):
         if line is None or vlm == self._vlm_shown or vlm == "camera unreachable":
             return
         self._vlm_shown = vlm
+        line.display = vlm not in ("ready", "dry-run") and vlm not in self.VLM_WORDS           # shown only when the VLM is down or odd
         if vlm in ("ready", "dry-run"):
             line.update(self._status_line("ok", "Moondream2 VLM", "loaded" if vlm == "ready" else "dry run"))
             if self.log_file:
