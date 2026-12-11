@@ -36,8 +36,9 @@ EXAMPLES = """what ducale can do (each line is a sentence you can type; they can
   chains     take off to 10 m then go forward 20 m then land  ·  take off then look for the car  ·  look for the person then orbit around it"""
 LOST_AFTER = 5.0          # seconds of silence from the autopilot before the drone is given up
 GPS_FIX = {0: "no fix", 1: "no fix", 2: "2D", 3: "3D", 4: "3D DGPS", 5: "RTK float", 6: "RTK fixed"}
-LOGO = ("▀█▀      ▀█▀ ",              # a drone seen from the front, 13 wide, 3 rows: rotors, body with eyes, feet
-        " ▀▀█▌██▌█▀▀  ",
+LOGO = ("▀█▀      ▀█▀ ",              # a drone seen from the front, 13 wide: rotors, body, eyes, feet
+        " ▀▀██████▀▀  ",
+        "   █▌██▌█    ",
         "   ▀▀▀▀▀▀    ")
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 ICON = {"pending": ("○", "dim"), "running": ("▸", "bold yellow"), "done": ("✓", "green"), "failed": ("✗", "bold red")}
