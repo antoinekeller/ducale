@@ -276,8 +276,8 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause(0.5)
             bar = str(app.query_one("#status", Static).render())
-        for want in ("battery 100%", "battery 100% 16.2 V │ Ready to fly │ GPS 3D, 12 sats", "alt 0.0 m", "zoom x1"):
-            self.assertIn(want, bar)
+        self.assertEqual(bar.split("\n"), ["Ready to fly", "GPS 3D, 12 sats", "battery 100% 16.2 V", "zoom x1"])        # no altitude
+        self.assertNotIn("alt ", bar)
         self.assertNotIn("hdg", bar)                                             # the heading and a working VLM are not shown
         self.assertNotIn("VLM", bar)
 
@@ -302,7 +302,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             await submit(app, pilot, "take off")
             await pilot.pause(1.2)
             bar = str(app.query_one("#status", Static).render())
-        self.assertIn("alt 10.0 m", bar)
+        self.assertNotIn("Ready to fly", bar)
 
     async def test_the_session_log_gets_the_same_events(self):
         with tempfile.TemporaryDirectory() as d:

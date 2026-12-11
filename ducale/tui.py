@@ -173,7 +173,7 @@ class TurnView(Static):
 class DucaleApp(App):
     CSS = """
     Screen { layout: vertical; }
-    #header { height: 5; }
+    #header { height: auto; min-height: 5; }
     #top { width: 1fr; height: 5; padding: 1 1 0 1; }
     #log { height: 1fr; padding: 0 1; }
     TurnView { margin-bottom: 1; }
@@ -657,8 +657,8 @@ class DucaleApp(App):
             parts.append("telemetry …")
         else:
             volts = "" if math.isnan(st.battery_v) else f" {st.battery_v:.1f} V"
-            parts += [f"battery {st.battery_pct}%{volts}" if st.battery_pct >= 0 else "battery ?", status.label(st),
-                      f"GPS {GPS_FIX.get(st.gps_fix, st.gps_fix)}, {st.sats} sats", f"alt {st.rel_alt:.1f} m"]
+            parts += [status.label(st), f"GPS {GPS_FIX.get(st.gps_fix, st.gps_fix)}, {st.sats} sats",
+                      f"battery {st.battery_pct}%{volts}" if st.battery_pct >= 0 else "battery ?"]
         if self.loading:
             parts.append("loading model…")
         if self.camera is None:
@@ -674,7 +674,7 @@ class DucaleApp(App):
                 parts.append(f"⚠ {net}" if warn else net)
             if self.info.get("tracking"):
                 parts.append(f"tracking {self.info['tracking']}")
-        return " │ ".join(parts)
+        return "\n".join(parts)                              # one item per line: mode, GPS, battery, zoom, then what is wrong
 
 
 def run_tui(agent, log=None, history_path=None, dry_run=False, retry=None, who=None, load_model=None):
