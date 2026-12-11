@@ -18,6 +18,22 @@ def load():
 vr = load()
 
 
+class DefaultView(unittest.TestCase):
+    def test_the_camera_boots_and_resets_at_zoom_x2_unless_overridden(self):
+        src = vr.source
+        self.assertIn('os.environ.get("VIEW_ZOOM_DEFAULT", "2")', src)
+        ns = {"os": os, "SRC_W": 3840, "SRC_H": 2160, "ZOOM_MIN": 1.0, "ZOOM_MAX": 6.0}
+        block = src[src.index("DEFAULT_ZOOM ="):src.index("ANIM_HZ")]
+        exec(block, ns)
+        self.assertEqual(ns["DEFAULT_VIEW"], (1920.0, 1080.0, 2.0))
+        os.environ["VIEW_ZOOM_DEFAULT"] = "9"
+        try:
+            exec(block, ns)
+        finally:
+            del os.environ["VIEW_ZOOM_DEFAULT"]
+        self.assertEqual(ns["DEFAULT_VIEW"][2], 6.0)                       # clamped to the range
+
+
 class VideoPipeline(unittest.TestCase):
     """2026-12-09: copying a 4K frame out of NVMM into system memory for a software videocrop broke the stream (garbage / solid green,
     'NvBufSurfaceCopy: buffer size mismatch'). Decode and both crops stay on the hardware; a 1280x720 picture is all that reaches system memory."""

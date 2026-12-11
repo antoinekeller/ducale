@@ -37,7 +37,7 @@ Virtual zoom / pan / tilt
                  {"view_x": 900, "view_y": 200, "zoom": 5}
                       pixel of the CURRENT 1280x720 image to centre on
                  optional "duration": seconds (0 = instant, default 2)
-    POST /view/reset                                  back to centre, x1
+    POST /view/reset                                  back to centre, default zoom (x2)
     POST /zoom_on, /find, /vlm/query|detect|points|encode, GET /vlm/health|last|overlay/..
                  forwarded to the vision service (127.0.0.1:8090, services/vision-api),
                  so everything is reachable on this one port. 502 if it is down.
@@ -64,6 +64,7 @@ Env overrides:
   VIEW_API_PORT=8080    HTTP API port (0 = disable)
   VIEW_DURATION=2.0     default transition time in seconds
   VIEW_ZOOM_MAX=6       maximum zoom
+  VIEW_ZOOM_DEFAULT=2   zoom at boot and after /view/reset
 """
 import ipaddress
 import json
@@ -141,7 +142,9 @@ VIEW_API_PORT = int(os.environ.get("VIEW_API_PORT", "8080"))
 DEFAULT_DURATION = float(os.environ.get("VIEW_DURATION", "2.0"))
 ZOOM_MIN = 1.0
 ZOOM_MAX = float(os.environ.get("VIEW_ZOOM_MAX", "6"))
-DEFAULT_VIEW = (SRC_W / 2.0, SRC_H / 2.0, 1.0)    # centre, the whole sensor (x3 is the native 1:1 crop)
+# The view at boot and after /view/reset: centre, x2 by default (x1 = the whole sensor, x3 = the native 1:1 crop).
+DEFAULT_ZOOM = float(os.environ.get("VIEW_ZOOM_DEFAULT", "2"))
+DEFAULT_VIEW = (SRC_W / 2.0, SRC_H / 2.0, min(max(DEFAULT_ZOOM, ZOOM_MIN), ZOOM_MAX))
 ANIM_HZ = 20.0
 
 
