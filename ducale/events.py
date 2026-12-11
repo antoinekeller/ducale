@@ -123,6 +123,7 @@ class StepFinished(Event):
     total: int
     result: str
     t: float = field(default_factory=time.time)
+    answer: bool = False          # the result is the answer to a question (the VLM, a telemetry query), not the report of an action
 
 
 @dataclass

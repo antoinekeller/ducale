@@ -89,6 +89,7 @@ class Agent:
             yield Unsafe(problems)
             return
         run = self._steps(calls)                      # [(plan line, thunk)]: a tool with stages is several lines
+        answers = {describe(c) for c in calls if c["fn"] == "ask_vlm" or TOOLS[c["fn"]].category == "telemetry"}
         steps = [text for text, _ in run]
         yield Plan(steps)
         if self.manual and any(TOOLS[c["fn"]].needs_confirmation for c in calls):
@@ -110,7 +111,7 @@ class Agent:
                 self.link.hold()
                 yield Interrupted()
                 return
-            yield StepFinished(i, len(run), result)
+            yield StepFinished(i, len(run), result, answer=text in answers)
             if self._inserted:                           # the step added steps (it needs a wider search): they come next
                 extra, self._inserted = self._inserted, []
                 run[i:i] = extra

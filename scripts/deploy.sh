@@ -8,7 +8,7 @@
 #          "model" copies the Qwen folder (QWEN_RUN in manifest.sh) to the Jetson, no sudo, no restart: ducale.service loads it when it
 #          is restarted (deploy.sh qwen, or sudo systemctl restart ducale), or ducale itself when there is no service;
 #          "qwen" installs and restarts ducale.service (the model reloads, about 30 s); "ducale" always brings the model along
-# Env:     JETSON_HOST  ssh destination (default nano@192.168.55.1, the USB link)
+# Env:     JETSON_HOST  ssh destination; default: the first that answers of nano@192.168.55.1 (USB) and nano@10.42.0.1 (the hotspot, Wi-Fi)
 #
 # Only files that differ are touched. Each replaced file is first copied to
 # /var/backups/drone-jetson/<timestamp>/ on the Jetson. One sudo prompt per run.
@@ -18,8 +18,14 @@ cd "$(dirname "$0")/.."
 # shellcheck source=scripts/manifest.sh
 source scripts/manifest.sh
 
-HOST="${JETSON_HOST:-nano@192.168.55.1}"
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=5)
+HOST="${JETSON_HOST:-}"
+if [[ -z "$HOST" ]]; then          # USB first (faster, no radio), else the Jetson's hotspot
+  for h in nano@192.168.55.1 nano@10.42.0.1; do
+    if ssh -o BatchMode=yes -o ConnectTimeout=3 "$h" true 2>/dev/null; then HOST="$h"; break; fi
+  done
+  HOST="${HOST:-nano@192.168.55.1}"
+fi
 DIFF_ONLY=0
 
 if [[ "${1:-}" == "-d" || "${1:-}" == "--diff" ]]; then DIFF_ONLY=1; shift; fi
@@ -34,6 +40,7 @@ for t in "${TARGETS[@]}"; do
 done
 
 "${SSH[@]}" "$HOST" true || { echo "cannot ssh to $HOST (is the USB/hotspot link up?)" >&2; exit 1; }
+echo "Jetson: $HOST"
 
 changed=()   # manifest lines whose remote copy differs
 for line in "${MANIFEST[@]}"; do

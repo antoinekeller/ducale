@@ -7,6 +7,9 @@ the running step to stop and holds the vehicle; Ctrl-D on an empty line leaves. 
 """
 import functools
 import math
+import os
+import re
+import textwrap
 import threading
 import time
 from urllib.parse import urlparse
@@ -40,7 +43,51 @@ LOGO = ("▀▛▘      ▝▜▀",              # a drone seen from the front i
         " ▀▜█▜██▛█▛▀ ",
         "  ▝█▀▀▀▀█▘  ")
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+STAR = "·✢✳✶✻✽✻✶✳✢"          # the glyph of the 'working' line, it grows and shrinks like a pulse (like Claude Code)
+STAR_TICKS = 2                  # ticks (0.1 s) per frame
+WORKING = "Ducaling"
+BULLET = os.environ.get("DUCALE_BULLET") or "●"      # the dot before each answer: Claude Code uses ● on Linux (⏺ on a Mac); DUCALE_BULLET=⏺ to try another
+
+
+def duration(secs):
+    """3s, 1m 05s, 1h 02m: how long a turn has been running."""
+    secs = int(secs)
+    if secs < 60:
+        return f"{secs}s"
+    if secs < 3600:
+        return f"{secs // 60}m {secs % 60:02d}s"
+    return f"{secs // 3600}h {secs % 3600 // 60:02d}m"
 ICON = {"pending": ("○", "dim"), "running": ("▸", "bold yellow"), "done": ("✓", "green"), "failed": ("✗", "bold red")}
+
+
+SAY_RULES = (                                    # (regex on the step's result, sentence) for the results that read badly as they are
+    (r"^zoom x([\d.]+)$", lambda m: f"Camera zoom is now x{m.group(1)}"),
+    (r"^looking (up|down|center)\b", lambda m: f"Camera now looks {m.group(1)}"),
+    (r"^zoomed on '(.*)' \(zoom x([\d.]+)\)", lambda m: f"Zoomed on the {m.group(1)} (x{float(m.group(2)):g})"),
+    (r"^found (\d+) '(.*)'", lambda m: f"Found {m.group(1)} {m.group(2)}"),
+    (r"^armed$", lambda m: "Armed"),
+    (r"^disarmed$", lambda m: "Disarmed"),
+    (r"^speed ([\d.]+) m/s$", lambda m: f"Speed set to {m.group(1)} m/s"),
+)
+
+
+def say(step):
+    """The sentence a finished step leaves in the transcript ('' = nothing: a working stage such as encoding the view)."""
+    head = step["result"].split("\n")[0].strip() if step["result"] else ""
+    if step.get("answer") and head:
+        return head                                              # the answer to a question, as it is
+    if head.startswith("encoded in"):
+        return ""
+    if head.startswith("dry run"):
+        head = ""
+    for pattern, make in SAY_RULES:
+        m = re.match(pattern, head)
+        if m:
+            return make(m)
+    if step["text"].startswith("take off") and head.startswith("at "):
+        return f"Took off, now {head}"
+    text = head or step["text"]
+    return text[:1].upper() + text[1:]
 
 
 class TurnView(Static):
@@ -50,6 +97,7 @@ class TurnView(Static):
         super().__init__("")
         self.line, self.t0, self.blocks, self.current, self.plan = line, None, [], None, []
         self.live, self.phase, self.began, self.frame, self.asking = False, "Understanding", time.monotonic(), 0, False
+        self.elapsed, self.ended = None, ""        # set when the turn ends: "Done in 3s · 9:41 PM"
         self.activity, self.detail = [], ""        # transient grey lines while the turn runs (the last few steps, and a live value); gone when it ends
         self.update(self.build())
 
@@ -74,6 +122,8 @@ class TurnView(Static):
 
     def finish(self):
         self.live = False
+        self.elapsed = time.monotonic() - self.began
+        self.ended = time.strftime("%I:%M %p").lstrip("0")
         self.update(self.build())
 
     def on_mount(self):
@@ -91,7 +141,7 @@ class TurnView(Static):
         elif isinstance(e, ev.ModelOutput):
             self.phase = "Checking the plan"
             self.blocks.append(("understood", e.raw, None if self.t0 is None else (e.t - self.t0) * 1000))
-            self.note("model answered" + ("" if self.t0 is None else f" in {(e.t - self.t0) * 1000:.0f} ms") + ", checking it against the safety limits")
+            self.note("understood" + ("" if self.t0 is None else f" in {(e.t - self.t0) * 1000:.0f} ms") + f": {e.raw}"[:100])
         elif isinstance(e, ev.Plan):
             self.plan = [{"text": t, "status": "pending", "result": "", "trace": []} for t in e.steps]
             self.blocks.append(("plan", self.plan))
@@ -106,7 +156,7 @@ class TurnView(Static):
             self.phase = e.text
             self.note(f"step {e.index}/{e.total}: {e.text}")
         elif isinstance(e, ev.StepFinished):
-            self.plan[e.index - 1].update(status="done", result=e.result)
+            self.plan[e.index - 1].update(status="done", result=e.result, answer=e.answer)
             self.note(f"done: {e.result}"[:100])
         elif isinstance(e, ev.StepFailed):
             self.plan[e.index - 1].update(status="failed", result=e.error)
@@ -144,43 +194,84 @@ class TurnView(Static):
             self.update(self.build())
 
     # -- state -> text
-    def build(self):
+    PROMPT_BG = "on #373737"
+
+    def _prompt_text(self):
+        """What was typed, on a grey band as wide as the window (a long line wraps inside the band), like Claude Code."""
+        width = self.size.width
+        if not width:                                            # not laid out yet: the band appears at the first resize
+            t = Text("❯ ", style=f"bold {self.PROMPT_BG}")
+            t.append(self.line, style=self.PROMPT_BG)
+            return t
+        lines = textwrap.wrap(self.line, width - 2, break_long_words=True) or [""]
         t = Text()
-        t.append("❯ ", style="bold")
-        t.append(self.line)
+        for i, line in enumerate(lines):
+            if i:
+                t.append("\n")
+            t.append(("❯ " if i == 0 else "  "), style=f"bold {self.PROMPT_BG}")
+            t.append(line.ljust(width - 2), style=self.PROMPT_BG)
+        return t
+
+    def _bullet(self, sentence):
+        """'● sentence', wrapped with the following lines indented under the text (like Claude Code), not under the dot."""
+        width = max(20, (self.size.width or 80) - 2)
+        lines = []
+        for para in sentence.split("\n"):
+            lines += textwrap.wrap(para, width) or [""]
+        t = Text(BULLET + " ")
+        t.append(("\n  ").join(lines))
+        return t
+
+    def on_resize(self, event):
+        self.update(self.build())                            # the wrapping depends on the width
+
+    def _parts(self):
+        """(one Text per finished step / note, stopped?): a sentence for each step that is done, the problems as they are."""
+        stopped, parts = False, []
         for b in self.blocks:
-            t.append("\n")
             kind = b[0]
-            if kind == "understood":
-                t.append("◇ understood", style="dim")
-                if b[2] is not None:
-                    t.append(f" · {b[2]:.0f} ms", style="dim")
-                t.append("  ")
-                t.append(b[1] or "(empty)", style="bold")
-            elif kind == "plan":
-                t.append("◇ plan  ", style="dim")
-                t.append("✓ safety ok", style="green")
-                for i, step in enumerate(b[1], 1):
-                    icon, style = ICON[step["status"]]
-                    if step["status"] == "running" and self.live:
-                        icon = SPIN[self.frame % len(SPIN)]
-                    t.append(f"\n    {icon} ", style=style)
-                    t.append(f"{i}  {step['text']}")
-                    head, *rest = step["result"].split("\n") if step["result"] else [""]
-                    if head:
-                        t.append(f"   {head}", style="red" if step["status"] == "failed" else "green")
-                    for extra in rest:
-                        t.append(f"\n        {extra.strip()}", style="dim")
-                    for line in step["trace"]:
-                        t.append(f"\n        ↳ {line}", style="dim")
+            if kind == "plan":
+                for step in b[1]:
+                    if step["status"] == "failed":
+                        stopped = True
+                        head = step["result"].split("\n")[0] if step["result"] else ""
+                        parts.append(Text(f"✗ {step['text']}" + (f"   {head}" if head else ""), style="red"))
+                    elif step["status"] == "done":
+                        sentence = say(step)
+                        if sentence:
+                            parts.append(self._bullet(sentence))
+                    elif not self.live:                                        # never ran (stopped before it)
+                        parts.append(Text(f"○ {step['text']}", style="dim"))
             elif kind == "verdict":
-                t.append("✗ the safety gate rejected the plan", style="bold red")
+                stopped = True
+                v = Text("✗ the safety gate rejected the plan", style="bold red")
                 for problem in b[1]:
-                    t.append(f"\n    - {problem}", style="red")
-            else:
-                t.append(b[2], style=b[1])
+                    v.append(f"\n    - {problem}", style="red")
+                parts.append(v)
+            elif kind == "note":
+                stopped = stopped or b[1].startswith(("bold red", "bold yellow"))
+                parts.append(Text(b[2], style=b[1]))
+            # "understood" is working, not a result: a grey line while it runs, then the session log only
+        return parts, stopped
+
+    def build(self):
+        """The turn as a chat: what was typed, then one plain sentence per step as soon as it is done (the answer itself for a
+        question), a blank line between them; while it runs a few grey lines say what is going on (they vanish), and when it
+        has ended a grey 'Done in 3s · 9:41 PM'."""
+        t = self._prompt_text()
+        t.append("\n")                                       # a blank line after what was typed
+        parts, stopped = self._parts()
+        for part in parts:
+            t.append("\n")
+            t.append_text(part)
+            t.append("\n")
         if self.live and self.asking:
-            t.append("\n? ", style="bold yellow")
+            for b in self.blocks:                              # the plan to approve
+                if b[0] == "plan":
+                    t.append("\n")
+                    for i, step in enumerate(b[1], 1):
+                        t.append(f"\n  ○ {i}  {step['text']}", style="dim")
+            t.append("\n\n? ", style="bold yellow")
             t.append("Run this plan?", style="bold")
             t.append("  Enter or y = yes · n or Esc = no", style="dim")
         elif self.live:
@@ -189,20 +280,28 @@ class TurnView(Static):
                 t.append(f"\n  · {line}", style="dim")
                 if last and self.detail:
                     t.append(f"  {self.detail}", style="dim italic")
-            secs = time.monotonic() - self.began
-            t.append(f"\n{SPIN[self.frame % len(SPIN)]} ", style="bold yellow")
-            t.append(f"{self.phase}…", style="yellow")
-            t.append(f"  ({secs:.0f}s · Esc to hold)", style="dim")
+        elif self.ended:
+            secs = 0 if self.elapsed is None else self.elapsed
+            t.append(f"\n✻ {'Stopped' if stopped else 'Done'} in {duration(secs)} · {self.ended}", style="dim")
+        return t
+
+    def working_text(self):
+        """The 'Ducaling… (3s)' line: the app draws it just above the prompt, not inside the transcript."""
+        t = Text()
+        t.append(f"{STAR[self.frame // STAR_TICKS % len(STAR)]} ", style="bold yellow")
+        t.append(f"{WORKING}…", style="yellow")
+        t.append(f" ({duration(time.monotonic() - self.began)})", style="dim")
         return t
 
 
 class DucaleApp(App):
     CSS = """
-    Screen { layout: vertical; }
+    Screen { layout: vertical; padding-top: 1; }          /* a blank line above the header */
     #header { height: auto; min-height: 4; }
     #top { width: 1fr; height: 4; padding: 0 1; }
     #log { height: 1fr; padding: 0 1; }
     TurnView { margin-bottom: 1; }
+    #working { height: auto; margin: 0 1; }
     #promptbox { height: 3; margin: 0 1; border-top: solid gray; border-bottom: solid gray; }
     #chevron { width: 2; height: 1; color: $accent; text-style: bold; }
     #prompt { border: none; padding: 0; height: 1; background: transparent; }
@@ -254,6 +353,7 @@ class DucaleApp(App):
             yield Static(self._top_text(), id="top")
             yield Static(self._status_text(), id="status")
         yield VerticalScroll(id="log")
+        yield Static("", id="working")                   # 'Ducaling… (3s)' while a command runs, just above the prompt
         with Horizontal(id="promptbox"):                 # two horizontal rules and a chevron, no box
             yield Static("❯ ", id="chevron")
             yield Input(placeholder="tell the drone what to do", id="prompt")
@@ -262,6 +362,7 @@ class DucaleApp(App):
     def on_mount(self):
         self.query_one("#prompt", Input).focus()
         self.set_interval(1.0, self._poll)
+        self.set_interval(0.2, self._tick_working)
         if self.retry.get("drone") or self.retry.get("camera"):
             self.set_interval(self.retry.get("every", 3.0), self._reconnect)
             self.set_timer(self.retry.get("first", 3.0), self._reconnect)       # the first look right away, not after one period
@@ -626,6 +727,15 @@ class DucaleApp(App):
             self._last_progress = now
             self.call_from_thread(self._merge_status, {"state": state})
             self.call_from_thread(self._live_detail, state)
+
+    def _tick_working(self):
+        view = getattr(self, "_view", None)
+        text = view.working_text() if (self.busy and view is not None and view.live and not view.asking) else Text("")
+        try:
+            self.query_one("#working", Static).update(text)
+            self.query_one("#working", Static).display = bool(text.plain)
+        except NoMatches:                                  # the screen is going away
+            pass
 
     def _live_detail(self, st):
         """The live value next to the transient line of the step that waits for the vehicle."""

@@ -18,6 +18,21 @@ def run(args, stdin="/quit\n", home=None):
                               env=env, timeout=60)
 
 
+class TerminalTitle(unittest.TestCase):
+    def test_the_tab_is_named_ducale_on_a_terminal_and_nothing_is_written_to_a_pipe(self):
+        import io
+        from ducale.cli import set_terminal_title
+
+        class Tty(io.StringIO):
+            def isatty(self):
+                return True
+        tty, pipe = Tty(), io.StringIO()
+        set_terminal_title("ducale", tty)
+        set_terminal_title("ducale", pipe)
+        self.assertEqual(tty.getvalue(), "\x1b]0;ducale\x07")
+        self.assertEqual(pipe.getvalue(), "")                      # piped output (tests, scripts) stays clean
+
+
 class Cli(unittest.TestCase):
     def test_the_history_file_is_ducale_history_and_the_old_one_is_migrated_once(self):
         with tempfile.TemporaryDirectory() as home:

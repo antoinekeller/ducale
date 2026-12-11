@@ -207,6 +207,12 @@ class SessionLog(unittest.TestCase):
             self.assertEqual(ev.prune_logs(d, keep_days=30), 1)
             self.assertEqual(sorted(os.listdir(d)), ["keep.txt", "new.jsonl", "x"])
 
+    def test_a_question_step_is_marked_as_an_answer_and_an_action_is_not(self):
+        a = agent(model=None)
+        done = [e for line in ('{"calls":[{"fn":"query","args":{"what":"battery"}}]}', '{"calls":[{"fn":"zoom","args":{"level":2}}]}')
+                for e in a.handle(line) if isinstance(e, ev.StepFinished)]
+        self.assertEqual([d.answer for d in done], [True, False])
+
 
 if __name__ == "__main__":
     unittest.main()

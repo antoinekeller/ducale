@@ -86,15 +86,15 @@ class InTheBar(unittest.IsolatedAsyncioTestCase):
     async def bar(self, app):
         return str(app.query_one("#status", Static).render())
 
-    async def test_the_mode_and_status_sit_right_after_the_battery_and_follow_the_vehicle(self):
+    async def test_the_mode_is_the_first_line_of_the_status_and_follows_the_vehicle(self):
         app, link = make_app()
         async with app.run_test(size=(140, 40)) as pilot:
             await pilot.pause(0.5)
-            self.assertIn("battery 100% 16.2 V │ Ready to fly │ GPS", await self.bar(app))
+            self.assertIn("Ready to fly\nGPS", await self.bar(app))          # one item per line: mode, GPS, battery, zoom
             await submit(app, pilot, "take off")
             await pilot.pause(0.6)
             bar = await self.bar(app)
-            self.assertIn("battery 100% 16.2 V │ Hold · Flying │ GPS", bar)
+            self.assertIn("Hold · Flying\nGPS", bar)
             self.assertNotIn("ARMED", bar)                                           # the old prefix and the raw mode name are gone
             self.assertNotIn("AUTO.", bar)
 
@@ -103,7 +103,7 @@ class InTheBar(unittest.IsolatedAsyncioTestCase):
         link.s.mav_state, link.s.mode = 0, "STABILIZED"
         async with app.run_test(size=(140, 40)) as pilot:
             await pilot.pause(0.5)
-            self.assertIn("battery 100% 16.2 V │ Stabilized · Not ready │ GPS", await self.bar(app))
+            self.assertIn("Stabilized · Not ready\nGPS", await self.bar(app))
 
 
 if __name__ == "__main__":

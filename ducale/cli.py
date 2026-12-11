@@ -72,6 +72,15 @@ def render(ev):
         print(f"  {ev.text}")
 
 
+def set_terminal_title(title="ducale", out=None):
+    """Name the terminal tab (the escape sequence xterm, GNOME Terminal and others understand), like `claude` does; the shell's own
+    prompt sets it back to user@host when ducale ends."""
+    out = out or sys.stdout
+    if out.isatty():
+        out.write(f"\x1b]0;{title}\x07")
+        out.flush()
+
+
 def tui_wanted(plain):
     """The terminal UI needs a terminal and the textual package; otherwise (or with --plain) the plain prompt is used."""
     if plain or not (sys.stdin.isatty() and sys.stdout.isatty()):
@@ -136,6 +145,7 @@ def main():
             failed[name] = e
 
     use_tui = tui_wanted(a.plain)
+    set_terminal_title()
     jobs = []
     # With the terminal UI nothing is waited for here: the window opens at once, and the model is loaded and the drone and
     # camera are looked for inside it (the plain prompt has no window to show that in, so it waits).
