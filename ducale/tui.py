@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import VerticalScroll
+from textual.containers import Horizontal, VerticalScroll
 from textual.css.query import NoMatches
 from textual.widgets import Input, Static
 
@@ -176,8 +176,10 @@ class DucaleApp(App):
     #top { height: 5; padding: 1 1 0 1; }
     #log { height: 1fr; padding: 0 1; }
     TurnView { margin-bottom: 1; }
-    #hint { margin-bottom: 1; color: $text-muted; }
-    #prompt { margin: 0 1; }
+    #promptbox { height: 3; margin: 0 1; border-top: solid gray; border-bottom: solid gray; }
+    #chevron { width: 2; height: 1; color: $accent; text-style: bold; }
+    #prompt { border: none; padding: 0; height: 1; background: transparent; }
+    #prompt:focus { border: none; background: transparent; }
     #status { height: 1; background: $boost; padding: 0 1; }
     #mode { height: 1; padding: 0 1; }
     """
@@ -190,6 +192,7 @@ class DucaleApp(App):
         """load_model: () -> model, run in the background after the window is up; who: (model label or a function of the model, user name) for the header; retry: what to keep looking for while it is missing, {"drone": [addresses], "camera": [urls], "seconds": s,
         "every": s}; a missing key or None means "do not look"."""
         super().__init__()
+        self.theme = "ansi-dark"                 # the terminal's own colours and background (the Ubuntu purple), not Textual's
         self.agent, self.executor, self.log_file = agent, agent.ex, log
         self.who = who or ("", "")
         self.load_model, self.loading = load_model, load_model is not None
@@ -221,8 +224,10 @@ class DucaleApp(App):
     # -- layout
     def compose(self) -> ComposeResult:
         yield Static(self._top_text(), id="top")
-        yield VerticalScroll(Static(HELP, id="hint"), id="log")
-        yield Input(placeholder="tell the drone what to do", id="prompt")
+        yield VerticalScroll(id="log")
+        with Horizontal(id="promptbox"):                 # two horizontal rules and a chevron, no box
+            yield Static("❯ ", id="chevron")
+            yield Input(placeholder="tell the drone what to do", id="prompt")
         yield Static(self._status_text(), id="status")
         yield Static(self._mode_text(), id="mode")
 

@@ -569,6 +569,18 @@ class TuiTracking(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipIf(DucaleApp is None, "textual not installed")
 class TuiExamples(unittest.IsolatedAsyncioTestCase):
+    async def test_the_screen_starts_without_a_hint_and_the_prompt_sits_between_two_rules(self):
+        app, _ = make_app()
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause(0.1)
+            self.assertEqual(len(app.query("#log > *")), 0)
+            self.assertEqual(str(app.query_one("#chevron", Static).render()).strip(), "❯")
+            box = app.query_one("#promptbox")
+            self.assertEqual(box.styles.border_top[0], "solid")
+            self.assertEqual(box.styles.border_bottom[0], "solid")
+            self.assertEqual(app.query_one("#prompt", Input).styles.border_top[0], "")
+            self.assertEqual(app.screen.styles.background.ansi, -1)          # the terminal's own background, not Textual's
+
     async def test_the_header_hint_is_english_examples_and_examples_lists_more_that_all_work(self):
         from ducale.tui import EXAMPLES, HELP
         self.assertIn("zoom on the car", HELP)

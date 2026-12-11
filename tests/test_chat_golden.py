@@ -145,7 +145,8 @@ def run_cli(sc):
         env = dict(os.environ, HOME=home, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=ROOT)
         env.pop("DRONE_LLM", None), env.pop("DRONE_MAVLINK", None), env.pop("DRONE_CAMERA_URL", None)
         r = subprocess.run(CLI + sc["args"], input=sc["stdin"], capture_output=True, text=True, env=env, timeout=60)
-    return f"exit={r.returncode}\n--- stdout\n{r.stdout}--- stderr\n{r.stderr}"
+    out = "".join(l for l in r.stdout.splitlines(True) if not l.startswith("  session log: "))      # the log path is in a temp HOME
+    return f"exit={r.returncode}\n--- stdout\n{out}--- stderr\n{r.stderr}"
 
 
 def transcripts():
