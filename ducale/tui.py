@@ -51,12 +51,27 @@ class TurnView(Static):
         super().__init__("")
         self.line, self.t0, self.blocks, self.current, self.plan = line, None, [], None, []
         self.live, self.phase, self.began, self.frame, self.asking = False, "Understanding", time.monotonic(), 0, False
+        self.activity, self.detail = [], ""        # transient grey lines while the turn runs (the last few steps, and a live value); gone when it ends
         self.update(self.build())
 
     # -- the running indicator: a spinner, what is going on, how long, and how to stop it (like Claude Code)
+    ACTIVITY_LINES = 4
+
     def start(self):
         self.live, self.began = True, time.monotonic()
+        self.note("asking the model")
         self.update(self.build())
+
+    def note(self, text):
+        """One more transient line (what ducale is doing right now); only the last few are kept, and none survives the turn."""
+        self.activity = (self.activity + [text])[-self.ACTIVITY_LINES:]
+        self.detail = ""
+
+    def set_detail(self, text):
+        """A live value that updates in place on the last transient line (altitude while climbing...)."""
+        if self.live and text != self.detail:
+            self.detail = text
+            self.update(self.build())
 
     def finish(self):
         self.live = False
@@ -77,9 +92,11 @@ class TurnView(Static):
         elif isinstance(e, ev.ModelOutput):
             self.phase = "Checking the plan"
             self.blocks.append(("understood", e.raw, None if self.t0 is None else (e.t - self.t0) * 1000))
+            self.note("model answered" + ("" if self.t0 is None else f" in {(e.t - self.t0) * 1000:.0f} ms") + ", checking it against the safety limits")
         elif isinstance(e, ev.Plan):
             self.plan = [{"text": t, "status": "pending", "result": "", "trace": []} for t in e.steps]
             self.blocks.append(("plan", self.plan))
+            self.note(f"safety check passed, plan of {len(e.steps)} step{'s' if len(e.steps) != 1 else ''}")
         elif isinstance(e, ev.PlanChanged):                    # steps added after the one that just finished: the plan block is the same list
             self.plan[e.index:e.index] = [{"text": t, "status": "pending", "result": "", "trace": []} for t in e.steps]
         elif isinstance(e, ev.Declined):
@@ -88,8 +105,10 @@ class TurnView(Static):
             self.current = self.plan[e.index - 1]
             self.current["status"] = "running"
             self.phase = e.text
+            self.note(f"step {e.index}/{e.total}: {e.text}")
         elif isinstance(e, ev.StepFinished):
             self.plan[e.index - 1].update(status="done", result=e.result)
+            self.note(f"done: {e.result}"[:100])
         elif isinstance(e, ev.StepFailed):
             self.plan[e.index - 1].update(status="failed", result=e.error)
             self.blocks.append(("note", "bold red", "stopped: the remaining steps were skipped"))
@@ -120,6 +139,9 @@ class TurnView(Static):
         """MAVLink messages sent by the simulated link, shown under the step that sent them."""
         if self.current is not None and lines:
             self.current["trace"].extend(lines)
+        for line in lines:
+            self.note("sent " + line.strip()[:100])
+        if lines:
             self.update(self.build())
 
     # -- state -> text
@@ -163,6 +185,11 @@ class TurnView(Static):
             t.append("Run this plan?", style="bold")
             t.append("  Enter or y = yes · n or Esc = no", style="dim")
         elif self.live:
+            for i, line in enumerate(self.activity):
+                last = i == len(self.activity) - 1
+                t.append(f"\n  · {line}", style="dim")
+                if last and self.detail:
+                    t.append(f"  {self.detail}", style="dim italic")
             secs = time.monotonic() - self.began
             t.append(f"\n{SPIN[self.frame % len(SPIN)]} ", style="bold yellow")
             t.append(f"{self.phase}…", style="yellow")
@@ -595,6 +622,13 @@ class DucaleApp(App):
         if now - self._last_progress >= 0.5:
             self._last_progress = now
             self.call_from_thread(self._merge_status, {"state": state})
+            self.call_from_thread(self._live_detail, state)
+
+    def _live_detail(self, st):
+        """The live value next to the transient line of the step that waits for the vehicle."""
+        view = getattr(self, "_view", None)
+        if view is not None and self.busy and st is not None:
+            view.set_detail(f"alt {st.rel_alt:.1f} m · {st.mode}")
 
     def _poll(self):
         if not self.busy:

@@ -573,6 +573,35 @@ class TuiTracking(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipIf(DucaleApp is None, "textual not installed")
 class TuiExamples(unittest.IsolatedAsyncioTestCase):
+    async def test_the_running_turn_shows_transient_grey_steps_that_disappear_at_the_end(self):
+        from ducale import events as ev
+        from ducale.tui import TurnView
+        app, _ = make_app()
+        async with app.run_test(size=(100, 30)) as pilot:
+            v = TurnView("take off")
+            app._append(v)
+            await pilot.pause(0.2)
+            self._turn(v, ev, TurnView)
+
+    def _turn(self, v, ev, TurnView):
+        v.start()
+        v.apply(ev.ModelOutput(raw='{"calls":[]}'))
+        v.apply(ev.Plan(steps=["take off to 15 m"]))
+        v.apply(ev.StepStarted(index=1, total=1, text="take off to 15 m"))
+        v.add_trace(["COMMAND_LONG MAV_CMD_NAV_TAKEOFF"])
+        v.set_detail("alt 8.2 m · TAKEOFF")
+        live = v.build().plain
+        for want in ("safety check passed, plan of 1 step", "· step 1/1: take off to 15 m",
+                     "· sent COMMAND_LONG MAV_CMD_NAV_TAKEOFF  alt 8.2 m · TAKEOFF"):
+            self.assertIn(want, live)
+        self.assertLessEqual(live.count("\n  · "), TurnView.ACTIVITY_LINES)
+        v.apply(ev.StepFinished(index=1, total=1, result="takeoff ok"))
+        v.finish()
+        done = v.build().plain
+        self.assertNotIn("· step 1/1", done)                    # nothing transient is left
+        self.assertNotIn("· sent", done)
+        self.assertIn("takeoff ok", done)                       # the persistent result stays
+
     async def test_the_screen_starts_without_a_hint_and_the_prompt_sits_between_two_rules(self):
         app, _ = make_app()
         async with app.run_test(size=(100, 30)) as pilot:
