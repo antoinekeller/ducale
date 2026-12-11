@@ -37,7 +37,7 @@ EXAMPLES = """what ducale can do (each line is a sentence you can type; they can
 LOST_AFTER = 5.0          # seconds of silence from the autopilot before the drone is given up
 GPS_FIX = {0: "no fix", 1: "no fix", 2: "2D", 3: "3D", 4: "3D DGPS", 5: "RTK float", 6: "RTK fixed"}
 LOGO = ("▀▛▘      ▝▜▀",              # a drone seen from the front in quadrant blocks (2x2 pixels a character), 12 wide: rotors, body with eyes, feet
-        " ▀▜█▀██▀█▛▀ ",
+        " ▀▜█▜██▛█▛▀ ",
         "  ▝█▀▀▀▀█▘  ")
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 ICON = {"pending": ("○", "dim"), "running": ("▸", "bold yellow"), "done": ("✓", "green"), "failed": ("✗", "bold red")}
