@@ -46,21 +46,7 @@ Virtual zoom / pan / tilt
                  view. Headers X-Rect "left,top,width,height" (source pixels) and
                  X-Source give the exact region. Used by the vision API.
 
-Virtual gimbal (RC wheel)
-  An RC channel (default 11 = the Zorro's S1 wheel) adds a vertical pitch
-  offset on top of the API position: wheel centred = no offset, full travel
-  = +-720 source pixels. With the default view this reproduces the previous
-  behaviour exactly. RC_CHANNELS comes from mavlink-router; nothing is ever
-  sent to the FC: this is a passive reader.
-
 Env overrides:
-  GIMBAL=0              disable the RC wheel
-  GIMBAL_CHANNEL=11     RC channel to follow
-  GIMBAL_MAVLINK=...    default tcp:127.0.0.1:5760
-  GIMBAL_RC_MIN/MAX     RC endpoints (default 1000/2000)
-  GIMBAL_INVERT=1       flip wheel direction
-  GIMBAL_ALPHA=0.25     smoothing (lower = smoother/laggier)
-  GIMBAL_DEADBAND=4     ignore sub-N-pixel wheel moves
   VIEW_API_PORT=8080    HTTP API port (0 = disable)
   VIEW_DURATION=2.0     default transition time in seconds
   VIEW_ZOOM_MAX=6       maximum zoom
@@ -265,8 +251,6 @@ class View:
 
 VIEW = View()
 
-# RC wheel pitch offset in source pixels (+ = window lower in the frame).
-_wheel_offset = 0.0
 # Rectangle actually produced by the render loop: (left, top, w, h)
 _current_rect = None
 _applied_rect = None
@@ -275,12 +259,12 @@ _rect_lock = threading.Lock()
 _applied_rect = None
 
 
-def compute_rect(cx, cy, zoom, offset_y):
+def compute_rect(cx, cy, zoom):
     """Return (left, top, w, h): an even-sized 16:9 window inside the frame."""
     w = _clamp(_even(SRC_W / zoom), 2, SRC_W)
     h = _clamp(_even(w * OUT_H / OUT_W), 2, SRC_H)
     left = _clamp(_even(cx - w / 2.0), 0, SRC_W - w)
-    top = _clamp(_even(cy + offset_y - h / 2.0), 0, SRC_H - h)
+    top = _clamp(_even(cy - h / 2.0), 0, SRC_H - h)
     return left, top, w, h
 
 
@@ -304,7 +288,7 @@ def crop_probe(pad, info, vc):
         pts = info.get_buffer().pts
         t = pts / 1e9 if pts != Gst.CLOCK_TIME_NONE else time.monotonic()
         cx, cy, zoom = VIEW.at(t)
-        rect = compute_rect(cx, cy, zoom, _wheel_offset)
+        rect = compute_rect(cx, cy, zoom)
         with _rect_lock:
             _current_rect = rect
         if rect != _applied_rect:
@@ -352,7 +336,7 @@ def take_snapshot(cx, cy, zoom, timeout=3.0):
     sink, valve = _snap["sink"], _snap["valve"]
     if sink is None or valve is None or _snap["crop"] is None:
         raise RuntimeError("video pipeline not ready")
-    left, top, w, h = compute_rect(cx, cy, zoom, 0.0)
+    left, top, w, h = compute_rect(cx, cy, zoom)
     rect = (left, top, w, h)
     with _snap_lock:
         _snap_pending[0] = rect               # applied before the next frame
@@ -402,14 +386,13 @@ def _state_json():
     cx, cy, zoom = VIEW.current()
     tx, ty, tz = VIEW.target_view()
     with _rect_lock:
-        rect = _current_rect or compute_rect(cx, cy, zoom, _wheel_offset)
+        rect = _current_rect or compute_rect(cx, cy, zoom)
     left, top, w, h = rect
     return {
         "cx": round(cx, 1), "cy": round(cy, 1), "zoom": round(zoom, 3),
         "target": {"cx": round(tx, 1), "cy": round(ty, 1), "zoom": round(tz, 3)},
         "transition_remaining_s": round(VIEW.remaining(), 2),
         "rect": {"left": left, "top": top, "width": w, "height": h},
-        "wheel_offset_px": round(_wheel_offset, 1),
         "source": {"width": SRC_W, "height": SRC_H},
         "output": {"width": OUT_W, "height": OUT_H},
         "zoom_range": [ZOOM_MIN, ZOOM_MAX],
@@ -449,8 +432,7 @@ def handle_post_view(body):
             raise ValueError("view not ready yet")
         left, top, w, h = rect
         cx = left + vx * w / OUT_W
-        # the wheel offset is added on top of cy when rendering
-        cy = top + vy * h / OUT_H - _wheel_offset
+        cy = top + vy * h / OUT_H
     if zoom is not None and not (ZOOM_MIN <= zoom <= ZOOM_MAX):
         raise ValueError(f"zoom must be within {ZOOM_MIN}..{ZOOM_MAX}")
     if dur is not None and not (0 <= dur <= 30):
@@ -599,56 +581,6 @@ def api_loop():
             time.sleep(3)
 
 
-# ---------------------------------------------------------------------------
-# Virtual gimbal (RC wheel -> vertical offset)
-# ---------------------------------------------------------------------------
-
-GIMBAL_ENABLED = os.environ.get("GIMBAL", "1") != "0"
-GIMBAL_CHANNEL = int(os.environ.get("GIMBAL_CHANNEL", "11"))
-GIMBAL_MAVLINK = os.environ.get("GIMBAL_MAVLINK", "tcp:127.0.0.1:5760")
-GIMBAL_RC_MIN = int(os.environ.get("GIMBAL_RC_MIN", "1000"))
-GIMBAL_RC_MAX = int(os.environ.get("GIMBAL_RC_MAX", "2000"))
-GIMBAL_INVERT = os.environ.get("GIMBAL_INVERT", "0") != "0"
-GIMBAL_ALPHA = float(os.environ.get("GIMBAL_ALPHA", "0.25"))
-GIMBAL_DEADBAND = int(os.environ.get("GIMBAL_DEADBAND", "4"))
-
-Y_TRAVEL = SRC_H - OUT_H          # 1440 px, the wheel's full range
-
-
-def gimbal_loop():
-    global _wheel_offset
-    from pymavlink import mavutil
-    span = float(max(1, GIMBAL_RC_MAX - GIMBAL_RC_MIN))
-    cur = None
-    while True:
-        try:
-            print(f"gimbal: connecting to {GIMBAL_MAVLINK} (ch{GIMBAL_CHANNEL})",
-                  flush=True)
-            m = mavutil.mavlink_connection(GIMBAL_MAVLINK, source_system=251,
-                                           source_component=191)
-            print("gimbal: connected", flush=True)
-            while True:
-                msg = m.recv_match(type='RC_CHANNELS', blocking=True, timeout=10)
-                if msg is None:
-                    raise IOError("no RC_CHANNELS for 10s")
-                raw = getattr(msg, f"chan{GIMBAL_CHANNEL}_raw", 0)
-                if raw in (0, 65535):
-                    continue
-                n = (raw - GIMBAL_RC_MIN) / span
-                n = min(1.0, max(0.0, n))
-                if GIMBAL_INVERT:
-                    n = 1.0 - n
-                # n=1 (wheel max) -> window at top of frame -> looking up
-                target = (1.0 - n) * Y_TRAVEL
-                cur = target if cur is None else cur + GIMBAL_ALPHA * (target - cur)
-                offset = cur - Y_TRAVEL / 2.0       # wheel centred -> 0
-                if abs(offset - _wheel_offset) >= GIMBAL_DEADBAND:
-                    _wheel_offset = offset
-        except Exception as e:
-            print(f"gimbal: {e}; reconnecting in 3s", flush=True)
-            time.sleep(3)
-
-
 class CameraFactory(GstRtspServer.RTSPMediaFactory):
     def __init__(self):
         super().__init__()
@@ -689,10 +621,6 @@ def main():
     server.attach(None)
     if VIEW_API_PORT:
         threading.Thread(target=api_loop, daemon=True).start()
-    if GIMBAL_ENABLED:
-        threading.Thread(target=gimbal_loop, daemon=True).start()
-    else:
-        print('gimbal disabled (GIMBAL=0)', flush=True)
     print('RTSP ready: rtsp://<host>:%s%s' % (PORT, MOUNT), flush=True)
     GLib.MainLoop().run()
 

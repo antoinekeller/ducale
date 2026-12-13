@@ -6,7 +6,6 @@ After=network.target
 Type=simple
 User=nano
 ExecStartPre=-/usr/bin/v4l2-ctl -d /dev/video0 --set-ctrl=contrast=0,sharpness=4
-Environment=GIMBAL_INVERT=1
 ExecStart=/usr/bin/python3 /usr/local/bin/video-rtsp.py
 # NB: the camera pipeline only runs while at least one RTSP client is connected (the
 # server tears it down when the last one leaves, whatever suspend_mode says). Keeping it

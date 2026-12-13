@@ -20,7 +20,7 @@ the frame centre, so zooming out then back in returns to the middle.
 ## Endpoints
 
 `GET /view` returns the current and target state, the crop rectangle, remaining
-transition time and the RC wheel offset.
+transition time.
 
 `POST /view` (JSON body, all fields optional):
 
@@ -71,8 +71,7 @@ to "only while watched": `sudo systemctl disable --now video-keepalive`.
   frame's timestamp. Zoom is interpolated geometrically (constant perceived speed),
   position and zoom share a smoothstep ease. A new request mid-transition starts
   from the current interpolated state.
-- RC wheel (default channel 11) adds a vertical offset on top of the API position,
-  +-720 source pixels over the wheel's travel; centred wheel = no offset.
-  `GIMBAL_INVERT`, `GIMBAL_CHANNEL`, ... are set through the unit's environment.
+- The RC wheel (a vertical offset added on top of the API position) was removed on 2026-12-13: it shifted
+  the picture away from what the API asked for ("zoom on the soccer goal" showed the sky above the goal).
 - Measured over USB: steady 20 fps through x3 -> x1 -> x5 transitions, no frame
   gap above 80 ms.

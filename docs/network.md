@@ -26,8 +26,7 @@ clients through the Jetson's own Wi-Fi uplink when one exists. dnsmasq uses
 ## MAVLink
 
 `mavlink-routerd` reads the Pixhawk on `/dev/ttyTHS1` at 921600 baud and offers it
-as a TCP server on :5760 (QGC over the hotspot, and the video service's gimbal
-reader on localhost) and as UDP broadcast to 10.42.0.255:14550.
+as a TCP server on :5760 (QGC over the hotspot, ducale and the logger on localhost) and as UDP broadcast to 10.42.0.255:14550.
 
 ## Wi-Fi driver
 

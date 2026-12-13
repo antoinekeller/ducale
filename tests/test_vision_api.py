@@ -25,7 +25,7 @@ def even(v):
 
 
 def window(cx, cy, zoom):
-    """Same geometry as video-rtsp.py compute_rect (no wheel offset)."""
+    """Same geometry as video-rtsp.py compute_rect ."""
     w = even(3840 / zoom)
     h = even(w * 720 / 1280)
     left = max(0, min(3840 - w, even(cx - w / 2)))

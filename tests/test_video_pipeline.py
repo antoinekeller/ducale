@@ -18,6 +18,24 @@ def load():
 vr = load()
 
 
+class NoRcWheel(unittest.TestCase):
+    """2026-12-13: the RC wheel (S1) added a vertical offset to every view, so 'zoom on the soccer goal' showed the sky above the goal
+    (the detection is made on a wheel-free snapshot). It is removed: the view is exactly what the API asked for."""
+
+    def test_the_wheel_and_its_gimbal_reader_are_gone(self):
+        src = vr.source.lower()
+        for word in ("gimbal", "wheel", "rc_channels", "offset_y"):
+            self.assertNotIn(word, src)
+
+    def test_the_window_is_centred_on_the_requested_point(self):
+        src = vr.source
+        block = src[src.index("def compute_rect"):src.index("def _apply_rect")]
+        ns = {"SRC_W": 3840, "SRC_H": 2160, "OUT_W": 1280, "OUT_H": 720,
+              "_clamp": lambda v, lo, hi: max(lo, min(hi, v)), "_even": lambda v: int(round(v / 2.0)) * 2}
+        exec(block, ns)
+        self.assertEqual(ns["compute_rect"](2655, 578, 6), (2336, 398, 640, 360))     # the soccer goal (y 552-604) is inside
+
+
 class DefaultView(unittest.TestCase):
     def test_the_camera_boots_and_resets_at_zoom_x2_unless_overridden(self):
         src = vr.source

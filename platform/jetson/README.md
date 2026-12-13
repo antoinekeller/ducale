@@ -12,7 +12,7 @@ repo root with `scripts/deploy.sh`. The deploy tooling lives in
 
 ```
 services/
-  video-streaming/   RTSP server + virtual zoom/gimbal (video-rtsp.py), unit file
+  video-streaming/   RTSP server + virtual zoom/pan (video-rtsp.py), unit file
   mavlink-router/    main.conf (Pixhawk on /dev/ttyTHS1 -> TCP :5760 + UDP broadcast); logger.conf + mavlink-logger.service (logs, below)
   drone-ai/          the model server that runs as drone-ai.service: moondream2 (int8) only; the Qwen
                      drone-command model (served by ducale.service, not by this one) and the int8 loader
@@ -55,7 +55,6 @@ scripts/deploy.sh network       # network files; does NOT restart the hotspot
   `video-keepalive.service` keeps one local client on it: snapshots and the vision API then
   work with nobody watching (the pipeline then runs permanently, ~1.8 of the 6 cores).
 - Zoom/pan HTTP API on port 8080, see `docs/zoom-api.md`.
-- RC wheel (channel 11) tilts the view through MAVLink (`tcp:127.0.0.1:5760`).
   (nvvidconv). `nv` measured slower here because the 4K frame has to be copied
   to NVMM; it is kept as an option.
 
