@@ -25,6 +25,10 @@ class Fake:
         self.kernel_log = ""
         self.commands, self.writes, self.logs = [], [], []
         self.fail = None
+        self.macs = []              # clients associated to wlan1
+        self.neigh = {}             # MAC -> IP known to the kernel
+        self.ping_ok = True
+        self.pings = []
 
     def plug(self, usb="2-1.1"):
         """wlan1 appears: /sys/class/net/wlan1/device -> .../usb2/2-1/<usb>/<usb>:1.0"""
@@ -47,6 +51,13 @@ class Fake:
             self.state = "active"
         elif cmd[0] == "journalctl":
             out = self.kernel_log
+        elif cmd[0] == "iw":
+            out = "".join(f"Station {m} (on wlan1)\n\tinactive time:\t200 ms\n" for m in self.macs)
+        elif cmd[0] == "ip":
+            out = "".join(f"{ip} lladdr {m} REACHABLE\n" for m, ip in self.neigh.items())
+        elif cmd[0] == "ping":
+            self.pings.append(cmd[-1])
+            return subprocess.CompletedProcess(cmd, 0 if self.ping_ok else 1, stdout="", stderr="")
         return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
 
     def watchdog(self):
@@ -167,6 +178,60 @@ class HotspotWatchdog(unittest.TestCase):
         self.f.kernel_log = "\n".join([STORM_LINE] * 30)
         self.f.advance(self.f.watchdog(), 10)
         self.assertEqual(self.f.writes, [])
+
+    # -- the silent stall of 2026-12-13: associated, no USB error, but nothing gets through
+    def client(self, mac="98:bd:80:b3:fd:53", ip="10.42.0.32"):
+        self.f.plug("2-1.1")
+        self.f.state = "active"
+        self.f.macs, self.f.neigh = [mac], {mac: ip}
+
+    def test_a_client_that_answered_and_then_goes_silent_gets_the_port_reset(self):
+        self.client()
+        wd = self.f.watchdog()
+        self.f.advance(wd, 20)                                   # it answers: all is well
+        self.assertEqual(self.f.writes, [])
+        self.assertIn("10.42.0.32", self.f.pings)
+        self.f.ping_ok = False                                   # the radio is stuck: the laptop still looks associated
+        self.f.advance(wd, hw.STALL_SECONDS - 6)
+        self.assertEqual(self.f.writes, [])                      # not yet
+        self.f.advance(wd, 16)
+        self.assertEqual(self.f.writes, [("unbind", "2-1.1"), ("bind", "2-1.1")])
+        self.assertTrue(any("radio stalled" in m and "resetting the port" in m for m in self.f.logs))
+
+    def test_a_client_that_never_answers_pings_is_left_alone(self):
+        self.client()
+        self.f.ping_ok = False                                   # a firewall: no ping ever came back
+        self.f.advance(self.f.watchdog(), 300)
+        self.assertEqual(self.f.writes, [])
+
+    def test_a_client_that_left_is_not_a_stall(self):
+        self.client()
+        wd = self.f.watchdog()
+        self.f.advance(wd, 20)
+        self.f.macs = []                                         # out of range: no longer associated (the neighbour entry lingers)
+        self.f.ping_ok = False
+        self.f.advance(wd, 120)
+        self.assertEqual(self.f.writes, [])
+
+    def test_a_short_silence_is_not_a_stall(self):
+        self.client()
+        wd = self.f.watchdog()
+        self.f.advance(wd, 20)
+        self.f.ping_ok = False
+        self.f.advance(wd, 10)
+        self.f.ping_ok = True
+        self.f.advance(wd, 60)
+        self.assertEqual(self.f.writes, [])
+
+    def test_the_stall_reset_waits_for_the_cooldown_and_a_new_answer(self):
+        self.client()
+        wd = self.f.watchdog()
+        self.f.advance(wd, 20)
+        self.f.ping_ok = False
+        self.f.advance(wd, 40)
+        self.assertEqual(len(self.f.writes), 2)
+        self.f.advance(wd, 200)                                  # still silent: it has to answer once more before it is watched again
+        self.assertEqual(len(self.f.writes), 2)
 
     def test_tools_that_fail_do_not_kill_the_watchdog(self):
         self.f.plug()

@@ -10,6 +10,10 @@ This does two things, as root, every 2 s:
      there is left alone.
   2. when the USB error storm starts (STORM_LINES errors in STORM_WINDOW s), reset the dongle's USB port right away instead of waiting for the kernel;
      at most once per RESET_COOLDOWN s. wlan1 then disappears and comes back, which brings us to 1.
+  3. when the radio goes silent without any error (2026-12-13, twice: the access point stopped beaconing or stopped carrying data while wlan1 looked
+     fine to the Jetson; only a power cycle brought it back): ping the associated client every PROBE_EVERY s, and when a client that answered
+     before has not answered for STALL_SECONDS, reset the port like in 2. A client that never answers pings (a firewall) or that is not
+     associated (it left) is never counted.
 
 Needs only the standard library. See platform/jetson/README.md ("Hotspot watchdog").
 """
@@ -27,6 +31,8 @@ START_COOLDOWN = 10.0   # do not try to start it more often than this
 STORM_WINDOW = 5        # seconds of kernel log looked at
 STORM_LINES = 20        # errors in that window that make a storm (a healthy boot has none)
 RESET_COOLDOWN = 60.0
+PROBE_EVERY = 4.0       # seconds between the pings of the associated client
+STALL_SECONDS = 20.0    # a client that used to answer and has been silent this long means the radio is stuck
 STORM_RE = re.compile(r"mt7921u .*failed:\s*-71|tegra-xusb .*ERROR Transfer event")
 USB_DEV_RE = re.compile(r"^\d+-\d+(\.\d+)*$")          # "2-1.1": bus 2, hub port 1, port 1
 
@@ -44,6 +50,9 @@ class Watchdog:
         self.down_since = None
         self.last_start = -1e9
         self.last_reset = -1e9
+        self.last_probe = -1e9
+        self.answered = set()       # MACs of the clients that answered a ping during this association
+        self.silent_since = None    # since when no client that used to answer does
 
     # -- reading the system
     def _out(self, cmd):
@@ -57,6 +66,54 @@ class Watchdog:
 
     def hotspot_state(self):
         return self._out(["systemctl", "show", "-p", "ActiveState", "--value", "hotspot.service"]).strip()
+
+    def stations(self):
+        """MACs of the clients associated to wlan1 (iw station dump)."""
+        return {m.lower() for m in re.findall(r"^Station ([0-9a-fA-F:]{17})", self._out(["iw", "dev", IFACE, "station", "dump"]), re.M)}
+
+    def neighbours(self):
+        """{MAC: IPv4} of the clients wlan1 has talked to (ip neigh)."""
+        out = {}
+        for line in self._out(["ip", "-4", "neigh", "show", "dev", IFACE]).splitlines():
+            m = re.match(r"(\d+\.\d+\.\d+\.\d+) .*lladdr ([0-9a-fA-F:]{17})", line)
+            if m and "FAILED" not in line:
+                out[m.group(2).lower()] = m.group(1)
+        return out
+
+    def ping(self, ip):
+        try:
+            return self.run(["ping", "-c", "1", "-W", "1", "-n", ip], capture_output=True, text=True, timeout=5).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def probe(self, now):
+        """Ping the associated clients (every PROBE_EVERY s) and keep silent_since: when a client that answered before stopped answering."""
+        if now - self.last_probe < PROBE_EVERY:
+            return
+        self.last_probe = now
+        macs = self.stations()
+        if not macs:                                            # nobody associated: nothing to watch, and a new association starts afresh
+            self.answered.clear()
+            self.silent_since = None
+            return
+        self.answered &= macs
+        neigh = self.neighbours()
+        alive = watched = False
+        for mac in macs:
+            if mac not in neigh:
+                continue
+            if self.ping(neigh[mac]):
+                self.answered.add(mac)
+                alive = True
+            elif mac in self.answered:
+                watched = True
+        if alive or not watched:
+            self.silent_since = None
+        elif self.silent_since is None:
+            self.silent_since = now
+
+    def stalled(self):
+        return self.silent_since is not None and self.clock() - self.silent_since >= STALL_SECONDS
 
     def usb_device(self):
         """'2-1.1': the USB device behind wlan1 (its interface is .../2-1.1/2-1.1:1.0), or None."""
@@ -72,8 +129,8 @@ class Watchdog:
         return sum(1 for line in lines if STORM_RE.search(line)) >= STORM_LINES
 
     # -- acting
-    def reset_usb(self, dev):
-        self.log(f"hotspot-watchdog: USB error storm on {dev}: resetting the port")
+    def reset_usb(self, dev, why="USB error storm"):
+        self.log(f"hotspot-watchdog: {why} on {dev}: resetting the port")
         drv = os.path.join(self.sysfs, "bus", "usb", "drivers", "usb")
         try:
             self.write(os.path.join(drv, "unbind"), dev)
@@ -98,6 +155,15 @@ class Watchdog:
             if dev:
                 self.last_reset = now
                 self.reset_usb(dev)
+                return
+        self.probe(now)
+        if self.stalled() and now - self.last_reset >= RESET_COOLDOWN:
+            dev = self.usb_device()
+            if dev:
+                self.last_reset = now
+                self.answered.clear()
+                self.silent_since = None
+                self.reset_usb(dev, f"radio stalled (a client that answered pings is silent for {STALL_SECONDS:.0f} s, no USB error)")
                 return
         if not self.lost:
             return

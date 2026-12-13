@@ -158,6 +158,11 @@ device-initiated U1/U2 failed`), the client was dropped, then the kernel reset t
   stopped yourself while `wlan1` was there is left alone.
 - **USB error storm:** 20 of those kernel errors within 5 s make it unbind and rebind the dongle's USB port (found from `/sys/class/net/wlan1/device`)
   instead of waiting for the kernel's own reset; at most once a minute. Expect about 10 s without Wi-Fi, instead of the minutes it took.
+- **Silent radio stall:** on 2026-12-13 the link died twice with no error anywhere. The laptop stayed associated but nothing got through (first loss), or the
+  access point stopped beaconing altogether (second loss: the laptop logged `BEACON-LOSS`, then `ssid-not-found`, until the Jetson was power-cycled), while
+  `wlan1` looked healthy to the Jetson. Every 4 s it now pings the associated client (found with `iw dev wlan1 station dump` and `ip neigh`); when a client
+  that had answered during this association stays silent for 20 s, it resets the port as above (at most once a minute; the client has to answer again
+  before it is watched again). A client that never answers pings (a firewall), or has left, is never counted.
 
 Its messages are in `journalctl -u hotspot-watchdog` (kept across boots). It repairs the symptom: the cause of the USB errors (connector, vibration,
 USB 3 sensitivity, supply) is not known yet. `wifi-monitor` records the errors with timestamps, so a repeat is easy to place.
