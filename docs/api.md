@@ -87,7 +87,7 @@ A question or a refusal in a plan cancels the whole plan, even if other steps we
 
 ## Safety gate and modes
 
-- **Rules** (`ducale/safety.py`, each tool brings its own): at most 5 steps; speed 0.5 to 12 m/s; zoom x1 to x6; the camera question or target at most
+- **Rules** (`ducale/safety.py`, each tool brings its own): at most 10 steps; speed 0.5 to 12 m/s; zoom x1 to x6; the camera question or target at most
   300 or 100 characters; flight commands need a 3D GPS fix and the right state (no move while landed, no takeoff while flying, no
   disarm in flight). There is no limit on distance, altitude or the size of a move.
 - **Auto mode** (default): a plan that passes the gate runs at once. **Manual mode** (Shift+Tab, or `ducale --manual`): every plan with a

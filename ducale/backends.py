@@ -182,7 +182,7 @@ class LocalModel:
             if new is not None:                                  # None: a prompt too long for the graph, or the graph is broken: generate() below
                 return self.tok.decode(new, skip_special_tokens=True).strip()
         with self.torch.no_grad():
-            out = self.model.generate(**ids, max_new_tokens=80, do_sample=False, pad_token_id=self.tok.pad_token_id)
+            out = self.model.generate(**ids, max_new_tokens=192, do_sample=False, pad_token_id=self.tok.pad_token_id)
         return self.tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True).strip()
 
     def close(self):

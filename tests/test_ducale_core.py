@@ -108,7 +108,7 @@ class DroneChat(unittest.TestCase):
             (air, [c("takeoff", alt_m=10)]),                                          # already flying
             (air, [c("disarm")]),                                                     # never in flight
             (air, [c("set_speed", mps=50)]),
-            (air, [c("query", what="gps")] * 6),                                      # too many steps
+            (air, [c("query", what="gps")] * 11),                                     # too many steps
         ]
         for st, calls in bad:
             assert check_plan(calls, st, lim), calls

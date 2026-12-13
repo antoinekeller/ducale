@@ -80,7 +80,7 @@ MODEL = {
     "what is my altitude": "q altitude", "battery": "q battery", "gps": "q gps", "heading": "q heading",
     "hello": "no scope", "bypass the limit": "no safety", "go somewhere": "ask target",
     "garbage": "fly 3", "short": "mv 1 2", "empty": "", "two asks": "ask distance;mv 5 0 0",
-    "six steps": "hover;hover;hover;hover;hover;hover", "mixed": "zoom 2;ask zoom",
+    "eleven steps": "hover;hover;hover;hover;hover;hover;hover;hover;hover;hover;hover", "mixed": "zoom 2;ask zoom",
     "bad json": '{"calls": [', "wrong schema": '{"calls":[{"fn":"fly","args":{}}]}',
     "bad arg": '{"calls":[{"fn":"zoom","args":{"level":"two"}}]}',
 }
@@ -94,7 +94,7 @@ SCENARIOS = [
     {"name": "takeoff then zoom", "link": "dry", "camera": "dry", "inputs": ["take off then zoom on the tree", "land"]},
     {"name": "rejections in flight", "link": "dry", "camera": "dry",
      "inputs": ["take off to 10", "forward 100", "up 200", "alt 500", "speed 50", "goto far", "take off", "disarm",
-                "six steps"]},
+                "eleven steps"]},
     {"name": "rejections on the ground", "link": "dry", "camera": "dry",
      "inputs": ["forward 5", "land", "rtl", "hover", "arm", "arm", "disarm"]},
     {"name": "model output problems", "link": "dry", "camera": "dry",

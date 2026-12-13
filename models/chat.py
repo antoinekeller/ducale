@@ -40,7 +40,7 @@ def main():
         streamer = TextStreamer(tok, skip_prompt=True, skip_special_tokens=True) if stream else None
         t0 = time.time()
         with torch.no_grad():
-            out = model.generate(**ids, max_new_tokens=80, do_sample=False,
+            out = model.generate(**ids, max_new_tokens=192, do_sample=False,
                                  pad_token_id=tok.pad_token_id, streamer=streamer)
         raw = tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True).strip()
         if not stream:

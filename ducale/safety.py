@@ -14,7 +14,7 @@ from .registry import TOOLS
 
 @dataclass
 class Limits:
-    max_calls: int = 5
+    max_calls: int = 10
     max_speed_mps: float = 12.0
     min_speed_mps: float = 0.5
     min_zoom: float = 1.0        # camera API range (VIEW_ZOOM_MAX defaults to 6 on the Jetson)

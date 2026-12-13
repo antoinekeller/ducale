@@ -14,7 +14,7 @@ and returns None from then on, so that an optimisation never takes the service d
 """
 import torch
 
-MAX_NEW = 80
+MAX_NEW = 192             # a plan of 10 steps with long targets and coordinates is up to ~150 tokens (a cut answer would run as a shorter plan)
 CACHE_LEN = 384          # prompt (system + at most 500 characters of text) + MAX_NEW, with room to spare: the cache is a few MB
 
 
