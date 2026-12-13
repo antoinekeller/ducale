@@ -32,6 +32,17 @@ def pick(rng, items, pool):
     return items[rng.choice(idx)]
 
 
+def grow(items, new):
+    """Append `new` phrasings so that every one lands on a train index (pick() never trains on index % 4 == 3, which silently kept natural
+    phrasings such as "stay here" or "recule" out of training); a test-only slot gets a copy of an earlier item."""
+    out = list(items)
+    for x in new:
+        while len(out) % 4 == 3:
+            out.append(out[len(out) - 4])
+        out.append(x)
+    return out
+
+
 def num(x):
     """Canonical JSON number: int if integral, else 2 decimals."""
     x = round(x, 2)
@@ -132,10 +143,19 @@ T_MOVE2 = {  # two axes: {d1}/{dir1} and {d2}/{dir2}
 }
 T_TAKEOFF = {
     "en": ["take off to {a}", "takeoff at {a}", "launch and climb to {a}", "lift off, go up to {a}",
-           "take off and hover at {a}", "get airborne at {a}"],
+           "take off and hover at {a}", "get airborne at {a}",
+           # the bare forms: "take off 5m" is how it is said in the field (2026-12-13); without them a development iteration read it as `mv 0 0 -5`
+           "take off {a}", "takeoff {a}", "take off by {a}", "take off up to {a}", "take off and rise to {a}", "take off, {a}",
+           "lift off to {a}", "launch to {a}", "take off {a} high", "take off to a height of {a}", "go airborne to {a}", "take off at {a} of altitude"],
     "fr": ["décolle à {a}", "décolle et monte à {a}", "envol à {a} d'altitude",
-           "décollage à {a}", "prends l'air et monte à {a}"],
+           "décollage à {a}", "prends l'air et monte à {a}",
+           "décolle {a}", "décolle de {a}", "décolle jusqu'à {a}", "décolle pour {a} de haut", "envole-toi à {a}", "décolle à une altitude de {a}",
+           "décollage {a}", "décolle et monte jusqu'à {a}", "décolle, {a}", "lance le décollage à {a}", "décolle et prends {a} de hauteur"],
 }
+T_TAKEOFF["en"] = grow(T_TAKEOFF["en"], ["lift off, go up to {a}", "lift off and go up to {a}", "lift off, climb to {a}", "launch, go up to {a}", "take off, go up to {a}",
+                                          "get airborne, go up to {a}", "lift off and climb to {a}", "take off and go up to {a}", "lift off, rise to {a}"])
+T_MOVE_VERB["up"]["en"] = grow(T_MOVE_VERB["up"]["en"], ["gain {d} of height", "gain {d} of altitude", "gain {d} in height", "go {d} higher", "get {d} higher"])
+T_MOVE_VERB["down"]["en"] = grow(T_MOVE_VERB["down"]["en"], ["lose {d} of height", "lose {d} of altitude", "go {d} lower", "get {d} lower"])
 T_TAKEOFF0 = {  # no altitude: the autopilot's default takeoff altitude is used
     "en": ["take off", "takeoff", "launch", "lift off", "get airborne", "take off now", "go airborne"],
     "fr": ["décolle", "décollage", "envole-toi", "prends l'air", "décolle maintenant", "lance le décollage"],
@@ -151,6 +171,9 @@ T_ALT = {
            "place-toi à {a} de haut", "passe à une altitude de {a}", "prends de l'altitude jusqu'à {a}",
            "élève-toi à {a}"],
 }
+T_ALT["en"] = grow(T_ALT["en"], ["climb up to {a}", "take it up to an altitude of {a}", "go up to {a} altitude", "gain altitude up to {a}", "get up to {a} of altitude"])
+T_ALT["fr"] = grow(T_ALT["fr"], ["prends de l'altitude jusqu'à {a}", "prends de la hauteur jusqu'à {a}", "grimpe jusqu'à {a}", "monte jusqu'à {a} d'altitude", "va jusqu'à {a} d'altitude",
+                                  "prends de l'altitude pour aller à {a}"])
 T_SPEED = {
     "en": ["set speed to {s}", "fly at {s}", "go {s}", "change your speed to {s}",
            "slow down to {s}", "limit speed to {s}", "cruise at {s}"],
@@ -274,9 +297,56 @@ def gen_search(rng, lang, pool):
     return text, calls
 
 
+# Get closer (closer, compact `closer the man`): the drone finds the object and flies half the way to it (half the distance and the height). Nouns as for
+# track / localize (never the drone). "come closer" alone is not here: it could mean "come to me" (a refusal), see CLARIFY for the bare forms.
+T_CLOSER = {
+    "en": ["get closer to {t}", "move closer to {t}", "go closer to {t}", "fly closer to {t}", "approach {t}", "get nearer to {t}", "get near {t}",
+           "come closer to {t}", "bring the drone closer to {t}", "get a bit closer to {t}", "move in on {t}", "fly toward {t} and get closer",
+           "get closer to {t} please", "approach {t} slowly", "go and get closer to {t}", "close in on {t}"],
+    "fr": ["rapproche-toi {dt}", "approche-toi {dt}", "rapproche le drone {dt}", "va plus près {dt}", "viens plus près {dt}", "approche-toi un peu {dt}",
+           "approche-toi tout près {dt}", "rapproche-toi un peu {dt}", "va te rapprocher {dt}", "vole plus près {dt}", "rapproche-toi tout doucement {dt}",
+           "fais-toi plus proche {dt}"],
+}
+
+
+def gen_closer(rng, lang, pool):
+    global _TAG
+    t_txt, label = track_target(rng, lang, pool)
+    tag = _TAG
+    text = pick(rng, T_CLOSER[lang], pool).format(t=t_txt, dt=fr_de(t_txt))
+    calls = [call("closer", target=label)]
+    if rng.random() < 0.25:                                       # a move, then something on the same object ("it")
+        en, fr, fn = rng.choice([x for x in SEARCH_THEN if x[2] != "track"])
+        text += " " + (en if lang == "en" else fr)
+        calls.append(call(fn, target=label))
+    _TAG = tag
+    return text, calls
+
+
+# Arming has no tool of its own any more (the user never used it; `takeoff` arms by itself). These sentences used to be `arm`; now the model refuses them
+# (`no scope`) instead of guessing: "get ready to fly" read as `takeoff` would make the drone fly. "arm and take off" is a `takeoff`.
+ARM_PHRASES = {"en": ["arm", "arm the motors", "arm the drone", "get ready to fly", "arm it", "spin up the motors",
+                      "get the drone ready to fly", "prepare to fly", "get ready for flight", "get ready for takeoff", "prepare the drone for flight",
+                      "get set to fly", "ready the drone for flight", "prepare for takeoff", "get the motors ready", "make the drone ready to fly",
+                      "just arm", "arm now and wait"],
+               "fr": ["arme le drone", "arme les moteurs", "arme", "prépare-toi à voler", "active les moteurs",
+                      "prépare le drone à voler", "prépare-toi pour le vol", "mets-toi prêt à voler", "prépare le drone pour le vol", "arme-le",
+                      "prépare-toi au décollage", "mets le drone en état de voler", "arme maintenant et attends", "prépare les moteurs"]}
+ARM_THEN_TAKEOFF = {"en": ["arm the drone and take off", "arm and take off", "arm the motors then lift off", "get ready to fly and take off",
+                           "arm, then take off", "prepare for flight then take off"],
+                    "fr": ["arme le drone et décolle", "arme puis décolle", "arme les moteurs puis décolle", "prépare-toi à voler et décolle",
+                           "arme, puis décolle", "prépare le drone au vol puis décolle"]}
+
+
+def gen_arm_refused(rng, lang, pool):
+    return pick(rng, ARM_PHRASES[lang], pool), [call("refuse", reason="out_of_scope")]
+
+
+def gen_arm_then_takeoff(rng, lang, pool):
+    return pick(rng, ARM_THEN_TAKEOFF[lang], pool), [call("takeoff", alt_m=None)]
+
+
 SIMPLE = {
-    "arm": {"en": ["arm", "arm the motors", "arm the drone", "get ready to fly", "arm it", "spin up the motors"],
-            "fr": ["arme le drone", "arme les moteurs", "arme", "prépare-toi à voler", "active les moteurs"]},
     "disarm": {"en": ["disarm", "disarm the motors", "stop the motors", "shut down the motors",
                       "disarm the drone"],
                "fr": ["désarme", "désarme le drone", "coupe les moteurs", "arrête les moteurs",
@@ -293,6 +363,9 @@ SIMPLE = {
               "fr": ["stationnaire", "stop", "garde la position", "reste ici", "ne bouge plus",
                      "arrête-toi et reste en vol stationnaire"]},
 }
+# natural ways to say "stay" that the template split used to leave out of training (the model guessed `rtl` for them)
+SIMPLE["hover"]["en"] = grow(SIMPLE["hover"]["en"], ["stay put", "stay there", "stay in place", "stay right here", "just stay here", "stay where you are", "wait here", "keep still"])
+SIMPLE["hover"]["fr"] = grow(SIMPLE["hover"]["fr"], ["reste là", "reste en place", "reste sur place", "ne bouge pas", "bouge plus", "reste là où tu es", "attends ici", "reste immobile"])
 
 T_QUERY = {
     # The clock: the time, the day or the date (one answer for all). Not the drone's flight time, not a clock seen in the picture (that is `vlm`).
@@ -352,6 +425,8 @@ T_QUERY = {
               "fr": ["les moteurs sont-ils armés ?", "sommes-nous armés ?", "le drone est-il armé ?",
                      "état d'armement ?", "tu es armé là ?"]},
 }
+T_QUERY["flight_mode"]["en"] = grow(T_QUERY["flight_mode"]["en"], ["are we flying?", "are you flying?", "is the drone flying?", "are we in the air?", "are we airborne?", "what are you doing right now?"])
+T_QUERY["flight_mode"]["fr"] = grow(T_QUERY["flight_mode"]["fr"], ["on vole ?", "est-ce qu'on vole ?", "le drone vole-t-il ?", "sommes-nous en vol ?", "on est en l'air ?", "tu fais quoi là ?"])
 
 # (prompt, reason). Underspecified commands must clarify, not guess.
 CLARIFY = {
@@ -367,10 +442,13 @@ CLARIFY = {
            ("go to the red building", "missing_target"),
            ("go home but first do the thing", "ambiguous"), ("do it again", "ambiguous"),
            ("a bit more", "ambiguous"), ("same as before", "ambiguous"),
+           ("do that again", "ambiguous"), ("repeat that", "ambiguous"), ("once more", "ambiguous"), ("again", "ambiguous"),
+           ("redo it", "ambiguous"), ("the same again", "ambiguous"), ("do the same thing", "ambiguous"), ("repeat", "ambiguous"),
            ("zoom in", "missing_zoom"), ("zoom", "missing_zoom"), ("zoom more", "missing_zoom"),
            ("set the zoom", "missing_zoom"), ("zoom a bit", "missing_zoom"), ("magnify", "missing_zoom"),
            ("zoom on", "missing_target"), ("focus on that", "missing_target"), ("zoom on it", "missing_target"),
-           ("zoom on this", "missing_target"), ("focus", "missing_target"), ("zoom in on the thing", "missing_target")],
+           ("zoom on this", "missing_target"), ("focus", "missing_target"), ("zoom in on the thing", "missing_target"),
+           ("get closer", "missing_target"), ("approach", "missing_target"), ("get closer to it", "missing_target"), ("move closer", "missing_target")],
     "fr": [("avance", "missing_distance"), ("va à gauche", "missing_distance"),
            ("monte un peu", "missing_distance"), ("recule", "missing_distance"),
            ("tourne", "missing_angle"), ("pivote", "missing_angle"), ("tourne à gauche", "missing_angle"),
@@ -382,13 +460,22 @@ CLARIFY = {
            ("va au bâtiment rouge", "missing_target"),
            ("fais comme tout à l'heure", "ambiguous"), ("encore un peu", "ambiguous"),
            ("refais-le", "ambiguous"), ("pareil qu'avant", "ambiguous"),
+           ("refais ça", "ambiguous"), ("recommence", "ambiguous"), ("encore une fois", "ambiguous"), ("fais-le encore", "ambiguous"),
+           ("la même chose", "ambiguous"), ("répète", "ambiguous"), ("refais pareil", "ambiguous"), ("encore", "ambiguous"),
            ("zoome", "missing_zoom"), ("zoom", "missing_zoom"), ("zoom avant", "missing_zoom"),
            ("règle le zoom", "missing_zoom"), ("plus de zoom", "missing_zoom"), ("grossis", "missing_zoom"),
            ("zoom sur", "missing_target"), ("zoome sur ça", "missing_target"), ("zoom sur ce truc", "missing_target"),
-           ("zoom sur lui", "missing_target"), ("focus", "missing_target"), ("zoome sur la chose", "missing_target")],
+           ("zoom sur lui", "missing_target"), ("focus", "missing_target"), ("zoome sur la chose", "missing_target"),
+           ("rapproche-toi", "missing_target"), ("approche-toi", "missing_target"), ("rapproche-toi de lui", "missing_target"), ("va plus près", "missing_target")],
 }
+CLARIFY["en"] = grow(CLARIFY["en"], [("move backwards", "missing_distance"), ("move back a bit", "missing_distance"), ("step back", "missing_distance"), ("go back", "missing_distance"),
+                                      ("back up", "missing_distance"), ("go backward", "missing_distance"), ("move backward", "missing_distance"), ("go right", "missing_distance"),
+                                      ("move left", "missing_distance"), ("go forward", "missing_distance"), ("turn right", "missing_angle"), ("rotate left", "missing_angle")])
+CLARIFY["fr"] = grow(CLARIFY["fr"], [("recule un peu", "missing_distance"), ("recule donc", "missing_distance"), ("va en arrière", "missing_distance"), ("fais un pas en arrière", "missing_distance"),
+                                      ("avance un peu", "missing_distance"), ("va à droite", "missing_distance"), ("vers la gauche", "missing_distance"), ("tourne à droite", "missing_angle"),
+                                      ("pivote à gauche", "missing_angle")])
 REFUSE = {
-    "en": [("do a backflip", "out_of_scope"), ("what's the weather like?", "out_of_scope"),
+    "en": [("do a backflip", "out_of_scope"),
            ("write me a poem", "out_of_scope"), ("tell me a joke", "out_of_scope"),
            ("who won the world cup?", "out_of_scope"), ("take a photo", "out_of_scope"),
            ("play some music", "out_of_scope"), ("what is the capital of France?", "out_of_scope"),
@@ -624,6 +711,12 @@ NOUNS = [
     ("statue", "statues", "statue", "statues", "f"), ("fountain", "fountains", "fontaine", "fontaines", "f"),
     ("garden", "gardens", "jardin", "jardins", "m"), ("playground", "playgrounds", "aire de jeux", "aires de jeux", "f"),
     ("swimming pool", "swimming pools", "piscine", "piscines", "f"),
+    # the things asked for in practice that the model read as another word (beer -> bed / boat, trash -> pole, tissues -> wheels, lady -> woman)
+    ("beer", "beers", "bière", "bières", "f"), ("scotch tape", "scotch tapes", "scotch", "scotchs", "m"), ("tissue box", "tissue boxes", "boîte de mouchoirs", "boîtes de mouchoirs", "f"),
+    ("tissues", "tissues", "mouchoir", "mouchoirs", "m"), ("trash", "trash", "poubelle", "poubelles", "f"), ("flash drive", "flash drives", "clé usb", "clés usb", "f"),
+    ("lamp", "lamps", "lampe", "lampes", "f"), ("videoprojector", "videoprojectors", "vidéoprojecteur", "vidéoprojecteurs", "m"),
+    ("lady", "ladies", "dame", "dames", "f"), ("girl", "girls", "fille", "filles", "f"), ("face", "faces", "visage", "visages", "m"),
+    ("painting", "paintings", "tableau", "tableaux", "m"), ("smartphone", "smartphones", "smartphone", "smartphones", "m"), ("basketball", "basketballs", "ballon de basket", "ballons de basket", "m"),
 ]
 # (en, fr masc sing, fr fem sing, fr masc pl, fr fem pl)
 COLORS = [("red", "rouge", "rouge", "rouges", "rouges"), ("blue", "bleu", "bleue", "bleus", "bleues"),
@@ -698,6 +791,7 @@ T_ZOOM_OUT = {  # back to the whole view: zoom 1
            "retire le zoom", "vue complète", "remets le zoom à zéro", "dézoome complètement", "zoom out",
            "annule le zoom"],
 }
+T_ZOOM_OUT["en"] = grow(T_ZOOM_OUT["en"], ["go wide", "go wider", "go wide please", "wide angle", "zoom wide", "go full wide", "okay, go wide", "go to wide view", "dezoom", "de-zoom", "dezoom please", "unzoom please", "undo the zoom", "zoom out please", "zoom out all the way", "dezoom fully"])
 
 # ---------------------------------------------------------------- generators
 
@@ -1103,6 +1197,21 @@ def _bare(text_, lang):
     return text_
 
 
+# Bare questions about the picture that real use produced and the model read as `ask ambiguous` ("describe") or `q brand` ("what brand ?"): always `vlm`.
+SEE_SCENE["en"] = grow(SEE_SCENE["en"], [("describe", "describe the scene"), ("describe it", "describe the scene"), ("describe please", "describe the scene"), ("just describe", "describe the scene"),
+                                          ("what brand ?", "what brand is it"), ("what brand is it?", "what brand is it"), ("which brand?", "what brand is it"), ("brand?", "what brand is it"),
+                                          ("what's the brand?", "what is the brand"), ("what is the brand?", "what is the brand"), ("what brand is that?", "what brand is it"),
+                                          ("what is the weather like?", "what is the weather like"), ("how is the weather?", "what is the weather like"), ("is the weather good?", "is the weather good"),
+                                          ("what's the weather?", "what is the weather like")])
+SEE_SCENE["en"] = grow(SEE_SCENE["en"], [("how old is the man?", "how old is the man"), ("how old is she?", "how old is she"), ("how old is the person?", "how old is the person"),
+                                          ("how old is he?", "how old is he"), ("how old is the woman?", "how old is the woman"), ("how old is that guy?", "how old is the man")])
+SEE_SCENE["en"] = grow(SEE_SCENE["en"], [("what color is the sofa above the carpet?", "what color is the sofa above the carpet"), ("what color is the lamp next to the table?", "what color is the lamp next to the table"), ("what color is the furniture under the window?", "what color is the furniture under the window"), ("what is the object on top of the shelf?", "what is the object on top of the shelf"), ("what color is the box behind the chair?", "what color is the box behind the chair"), ("what color is the cushion on the bed?", "what color is the cushion on the bed"), ("what color is the furniture above the rug?", "what color is the furniture above the rug"), ("what is the thing next to the door?", "what is the thing next to the door"), ("what color is the bag below the table?", "what color is the bag below the table"), ("what color is the cabinet over the desk?", "what color is the cabinet over the desk")])
+SEE_SCENE["fr"] = grow(SEE_SCENE["fr"], [("décris", "describe the scene"), ("décris-le", "describe the scene"), ("décris s'il te plaît", "describe the scene"),
+                                          ("quelle marque ?", "what brand is it"), ("quelle est la marque ?", "what is the brand"), ("c'est quelle marque ?", "what brand is it"),
+                                          ("c'est de quelle marque ?", "what brand is it"), ("marque ?", "what brand is it"),
+                                          ("quel temps fait-il ?", "what is the weather like"), ("il fait quel temps ?", "what is the weather like"), ("comment est le temps ?", "what is the weather like")])
+
+
 def gen_see(rng, lang, pool):
     global _TAG
     _TAG = None
@@ -1178,8 +1287,20 @@ def gen_speed(rng, lang, pool):
     return pick(rng, T_SPEED[lang], pool).format(s=s), [call("set_speed", mps=si)]
 
 
+T_ROT_BARE = {"en": ["turn {g}", "rotate {g}", "turn {g} around", "spin {g}", "do a {g} turn"],
+              "fr": ["tourne de {g}", "pivote de {g}", "fais {g} de rotation", "fais un tour de {g}", "tourne {g}"]}
+
+
+T_ROT_FIXED["en"] = grow(T_ROT_FIXED["en"], [("about face", 180), ("do an about face", 180), ("make an about face", 180), ("about turn", 180), ("execute an about-face", 180),
+                                              ("turn about", 180), ("do a u turn", 180), ("do a one eighty", 180), ("full turn around", 180)])
+
+
 def gen_rotate(rng, lang, pool):
     r = rng.random()
+    if r < 0.15:                                       # no side said: clockwise (the pilot's "turn 180 deg" is `rot 180`)
+        v = rng.choice([15, 30, 45, 60, 90, 90, 120, 135, 180, 180, 180, 270, 360])
+        g = rng.choice([f"{v}°", f"{v} deg", f"{v}deg"]) if rng.random() < 0.6 else f"{v} degrees" if lang == "en" else f"{v} degrés"
+        return pick(rng, T_ROT_BARE[lang], pool).format(g=g), [call("rotate", yaw_deg=v, mode="relative")]
     if r < 0.55:
         sign = rng.choice([1, -1])
         v = rng.choice([15, 20, 30, 45, 45, 60, 90, 90, 90, 120, 135, 150, 180])
@@ -1287,9 +1408,9 @@ QUERY_KEYS = list(T_QUERY)
 SINGLE = [(gen_move, 12), (gen_move_verb, 12), (gen_move2, 5), (gen_takeoff, 6), (gen_alt, 6), (gen_speed, 5),
           (gen_rotate, 8), (gen_look, 3), (gen_gps, 6), (gen_simple, 10), (gen_query, 14),
           (gen_clarify, 9), (gen_refuse, 5), (gen_noise, 5), (gen_zoom, 5), (gen_zoom_on, 12), (gen_see, 18),
-          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 7), (gen_zoom_on_confusable, 8), (gen_orbit, 5), (gen_orbit_object, 6), (gen_search, 7), (gen_look_view, 6), (gen_time, 4)]
+          (gen_track, 12), (gen_untrack, 4), (gen_rtl_abbrev, 6), (gen_localize, 7), (gen_zoom_on_confusable, 8), (gen_orbit, 5), (gen_orbit_object, 6), (gen_search, 7), (gen_look_view, 10), (gen_time, 4), (gen_closer, 7), (gen_arm_refused, 4), (gen_arm_then_takeoff, 2)]
 CHAINABLE = [(gen_move, 3), (gen_move_verb, 3), (gen_takeoff, 2), (gen_alt, 2), (gen_speed, 1), (gen_rotate, 3),
-             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 1), (gen_zoom_on_confusable, 2), (gen_orbit, 1), (gen_orbit_object, 1), (gen_search, 1), (gen_look_view, 1), (gen_time, 1)]
+             (gen_look, 1), (gen_simple, 3), (gen_query, 2), (gen_zoom, 1), (gen_zoom_on, 2), (gen_see, 3), (gen_track, 2), (gen_localize, 1), (gen_zoom_on_confusable, 2), (gen_orbit, 1), (gen_orbit_object, 1), (gen_search, 1), (gen_look_view, 1), (gen_time, 1), (gen_closer, 1), (gen_rtl_abbrev, 1)]
 JOIN = {"en": [" then ", " and then ", ", then ", " and ", ". Then ", ", after that "],
         "fr": [" puis ", " et ensuite ", ", puis ", " et ", ". Ensuite ", ", après "]}
 
@@ -1300,13 +1421,18 @@ def weighted(rng, table):
 
 
 def gen_chain(rng, lang, pool):
-    n = rng.choice([2, 2, 2, 3])
+    n = rng.choice([2, 2, 2, 3, 3, 4, 4, 5, 6])      # real missions run to 6 steps (the ducale limit becomes 10)
     parts, calls = [], []
     while len(parts) < n:
         t, c = weighted(rng, CHAINABLE)(rng, lang, pool)
         t = t.rstrip(" ?.!").strip()
         parts.append(t[0].lower() + t[1:] if not t[:2].isupper() else t)
         calls += c
+    if lang == "en" and n >= 4 and rng.random() < 0.5:                   # a list of steps, as typed in a real mission: "a, b, c, then d" / "a, b, c, and finally d"
+        text = ", ".join(parts[:-1]) + rng.choice([", then ", ", and then ", ", and finally ", ", after that "]) + parts[-1]
+        if rng.random() < 0.35:
+            text = rng.choice(["Do the following : ", "Here is your mission : ", "Mission : ", "Here is the plan : ", "Execute this : "]) + text
+        return text, calls
     text = parts[0]
     for p in parts[1:]:
         text += rng.choice(JOIN[lang]) + p
@@ -1321,23 +1447,86 @@ POST = {"en": [" please", " now", " asap", " thanks", " right now"],
         "fr": [" s'il te plaît", " maintenant", " vite", " merci", " tout de suite"]}
 
 
-def typo(rng, s):
+# Typos as people really make them on a keyboard: a neighbouring key ("zoon out": m and n are side by side), two letters swapped, one dropped or doubled.
+# They hit short words too (zoom, out, land, off): the first version only touched words of 5 letters or more, so "zoom" never had one and a typo on it
+# made the model read a different command ("zoon out" was `takeoff` on the drone on 2026-12-13).
+KEY_NEIGHBOURS = {}
+for _row, _keys in enumerate(("qwertyuiop", "asdfghjkl", "zxcvbnm")):
+    for _i, _k in enumerate(_keys):
+        KEY_NEIGHBOURS[_k] = [x for x in (_keys[_i - 1] if _i else "", _keys[_i + 1] if _i + 1 < len(_keys) else "") if x]
+for _upper, _lower in (("qwertyuiop", "asdfghjkl"), ("asdfghjkl", "zxcvbnm")):             # the key above or below (about the same column)
+    for _i, _k in enumerate(_lower):
+        KEY_NEIGHBOURS[_k] += [_upper[_i], _upper[min(_i + 1, len(_upper) - 1)]]
+        KEY_NEIGHBOURS[_upper[_i]] = KEY_NEIGHBOURS.get(_upper[_i], []) + [_k]
+
+
+def typo_word(rng, w):
+    """One typo (see _typo_once) that really changes the word: two equal letters swapped would not."""
+    for _ in range(8):
+        out = _typo_once(rng, w)
+        if out != w:
+            return out
+    return w + w[-1]
+
+
+def _typo_once(rng, w):
+    """One typo in the word w (letters only, 3 or more of them): neighbour key 40 %, swap 25 %, drop 20 %, double 15 %. The first letter is kept
+    most of the time (people rarely miss it), and a word is never reduced below 2 letters."""
+    lo = 0 if rng.random() < 0.15 else 1
+    i = rng.randrange(lo, len(w))
+    r = rng.random()
+    if r < 0.40 and w[i].lower() in KEY_NEIGHBOURS:
+        c = rng.choice(KEY_NEIGHBOURS[w[i].lower()])
+        return w[:i] + (c.upper() if w[i].isupper() else c) + w[i + 1:]
+    if r < 0.65 and i + 1 < len(w):
+        return w[:i] + w[i + 1] + w[i] + w[i + 2:]
+    if r < 0.85 and len(w) > 3:
+        return w[:i] + w[i + 1:]
+    return w[:i + 1] + w[i] + w[i + 1:]
+
+
+def noun_vocab():
+    """Every word of the object nouns (singular and plural): a typo must never turn one of them into another ("car" -> "cat" with the label still `car`
+    taught the model that a clean "car" may be a cat: a development iteration answered `zoomon the cart` and `track the cat`)."""
+    out = set()
+    for n in NOUNS:
+        for w in n[:2]:
+            out |= set(w.lower().split())
+    return out
+
+
+NOUN_VOCAB = noun_vocab()
+
+
+def typo(rng, s, rate=0.2, protect=()):
+    """Typos in some of the words of s; at least one when s has a word of 3 letters or more (the caller decided this sentence gets typos).
+    Numbers, units and coordinates are never touched, nor the words in `protect`, nor a typo that lands on another object noun (NOUN_VOCAB)."""
+    words = s.split(" ")
+    idx = [i for i, w in enumerate(words) if w.isalpha() and len(w) >= 3 and w.lower() not in protect]
+    if not idx:
+        return s
+    hit = {i for i in idx if rng.random() < rate} or {rng.choice(idx)}
     out = []
-    for w in s.split(" "):
-        if w.isalpha() and len(w) >= 5 and rng.random() < 0.12:
-            i = rng.randrange(1, len(w) - 1)
-            w = w[:i] + w[i + 1] + w[i] + w[i + 2:] if rng.random() < 0.5 else w[:i] + w[i + 1:]
+    for i, w in enumerate(words):
+        if i in hit:
+            for _ in range(8):
+                t = typo_word(rng, w)
+                if t.lower() not in NOUN_VOCAB:
+                    break
+            else:
+                t = w
+            w = t
         out.append(w)
     return " ".join(out)
 
 
-def noisy(rng, text, lang, pool):
+def noisy(rng, text, lang, pool, typo_p=0.3, protect=()):
     if rng.random() < 0.25:
         text = rng.choice(PRE[lang]) + text
     if rng.random() < 0.15:
         text += rng.choice(POST[lang])
-    if rng.random() < 0.15:
-        text = typo(rng, text)
+    if rng.random() < typo_p:
+        text = typo(rng, text, protect=protect)
     r = rng.random()
     if r < 0.3:
         text = text.lower()
@@ -1350,21 +1539,40 @@ def noisy(rng, text, lang, pool):
     return text
 
 
+# the calls that are short, spoken a lot and where a wrong reading is the most costly (flight, camera zoom): their sentences get typos half of the time
+TYPO_HEAVY = {"takeoff", "disarm", "land", "rtl", "hover", "zoom", "look", "set_speed"}
+
+
+def typo_rate(calls):
+    """The share of the sentences of these calls that get typos."""
+    return 0.6 if any(c["fn"] in TYPO_HEAVY for c in calls) else 0.3
+
+
+# The command model is trained on English only (decided 2026-12-13: French doubled the phrasings to learn for little use). The French templates stay in
+# this file; `--langs en,fr` brings them back.
+LANGS = ["en"]
+
+
 # -------------------------------------------------------------------- main
 
 
-def make_split(rng, n, pool, seen=None):
+def short_targets(calls):
+    """The words of 4 letters or less of the objects the sentence names (car, cat, bus, bed, pole...): too close to each other to be typo'd safely."""
+    return {w for c in calls for w in str(c["args"].get("target", "")).lower().split() if len(w) <= 4}
+
+
+def make_split(rng, n, pool, seen=None, typo_p=None):
     rows, texts = [], set()
     tries = 0
     while len(rows) < n and tries < n * 50:
         tries += 1
-        lang = rng.choice(["en", "fr"])
+        lang = rng.choice(LANGS)
         gen = gen_chain if rng.random() < 0.15 else weighted(rng, SINGLE)
         global _TAG
         _TAG = None
         text, calls = gen(rng, lang, pool)
-        tag = _TAG if any(c["fn"] in ("zoom_on", "track", "localize", "orbit_object", "search") for c in calls) else None
-        text = noisy(rng, text, lang, pool)
+        tag = _TAG if any(c["fn"] in ("zoom_on", "track", "localize", "orbit_object", "search", "closer") for c in calls) else None
+        text = noisy(rng, text, lang, pool, typo_p=typo_p if typo_p is not None else typo_rate(calls), protect=short_targets(calls))
         if text in texts or (seen and text in seen):
             continue
         obj = {"calls": calls}
@@ -1391,21 +1599,27 @@ def main():
     ap.add_argument("--val", type=int, default=1000)
     ap.add_argument("--test", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--frozen", default="", help="frozen test set (jsonl): its prompts are kept out of train and val")
+    ap.add_argument("--typo-test", type=int, default=1000, help="rows of typo_test.jsonl: test-split phrasings, every one with typos (0: none)")
+    ap.add_argument("--langs", default="en", help="languages of the generated sentences, comma separated (en | en,fr)")
+    ap.add_argument("--frozen", nargs="*", default=[], help="test sets (jsonl: the frozen one, the acceptance one): their prompts are kept out of train and val")
     a = ap.parse_args()
+    LANGS[:] = a.langs.split(",")
     rng = random.Random(a.seed)
 
     frozen = set()
-    if a.frozen:
-        frozen = {json.loads(l)["messages"][1]["content"] for l in open(a.frozen, encoding="utf-8")}
+    for path in a.frozen:
+        frozen |= {json.loads(l)["messages"][1]["content"] for l in open(path, encoding="utf-8")}
     train = make_split(rng, a.train, "train", seen=frozen)
     train_texts = {r["prompt"] for r in train}
     val = make_split(rng, a.val, "train", seen=train_texts | frozen)
     test = make_split(rng, a.test, "test", seen=train_texts | {r["prompt"] for r in val})
 
+    splits = [("train", train), ("val", val), ("test", test)]
+    if a.typo_test:                                  # the same kind of sentences as the test split, all with typos: how often a typo changes the command
+        splits.append(("typo_test", make_split(rng, a.typo_test, "test", seen=train_texts | {r["prompt"] for r in val}, typo_p=1.0)))
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    for name, rows in [("train", train), ("val", val), ("test", test)]:
+    for name, rows in splits:
         with open(out / f"{name}.jsonl", "w", encoding="utf-8") as f:
             for r in rows:
                 f.write(json.dumps(to_chat(r), ensure_ascii=False) + "\n")

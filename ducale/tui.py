@@ -65,7 +65,7 @@ SAY_RULES = (                                    # (regex on the step's result, 
     (r"^looking (up|down|center)\b", lambda m: f"Camera now looks {m.group(1)}"),
     (r"^zoomed on '(.*)' \(zoom x([\d.]+)\)", lambda m: f"Zoomed on the {m.group(1)} (x{float(m.group(2)):g})"),
     (r"^found (\d+) '(.*)'", lambda m: f"Found {m.group(1)} {m.group(2)}"),
-    (r"^armed$", lambda m: "Armed"),
+    (r"^closer to '(.*)': (.*)$", lambda m: f"Got closer to {m.group(1)}: {m.group(2)}"),
     (r"^disarmed$", lambda m: "Disarmed"),
     (r"^speed ([\d.]+) m/s$", lambda m: f"Speed set to {m.group(1)} m/s"),
 )

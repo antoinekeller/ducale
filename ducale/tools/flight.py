@@ -13,13 +13,7 @@ from ..registry import Arg, Compact, Tool, register
 M = "m"
 
 
-# -- arm / disarm
-def _arm_check(sim, a, lim):
-    if sim.armed:
-        return "already armed"
-    sim.armed = True
-
-
+# -- arm (no tool of its own: takeoff arms) / disarm
 def _arm_run(ex):
     ex.link.arm(True)
     ex.wait(lambda s: s.armed, 5, "did not arm")
@@ -233,6 +227,23 @@ def _orbit_compact():
     return Compact(("orbit",), "orbit LAT LON", lambda a: f"orbit {fmt6(a['lat'])} {fmt6(a['lon'])}", decode)
 
 
+# Get closer to an object (the last step of `closer TARGET`): halve the horizontal distance and the height, facing it.
+CLOSER_FRACTION = 0.5        # the share of the horizontal distance and of the height that is kept
+CLOSER_MIN_HEIGHT = 5.0      # m above home: it never descends below this (and never climbs: a drone already lower keeps its height)
+CLOSER_MIN_STANDOFF = 3.0    # m: it never comes nearer to the object than this (a drone already nearer does not move sideways at all)
+
+
+def closer_target(north, east, height):
+    """Where to fly to get closer to something `north`, `east` metres away (from the drone, horizontally) when the drone is `height` m up:
+    -> (move_north, move_east, new_height, distance_before, distance_after). Half the horizontal distance (but not nearer than CLOSER_MIN_STANDOFF)
+    and half the height (but not below CLOSER_MIN_HEIGHT, and never up)."""
+    d = math.hypot(north, east)
+    d_new = d if d <= CLOSER_MIN_STANDOFF else max(d * CLOSER_FRACTION, CLOSER_MIN_STANDOFF)
+    k = (d - d_new) / d if d > 1e-6 else 0.0
+    h_new = max(height * CLOSER_FRACTION, min(height, CLOSER_MIN_HEIGHT))
+    return north * k, east * k, h_new, d, d_new
+
+
 def _alt_check(sim, a, lim):
     return sim.go(sim.n, sim.e, a["alt_m"], lim)
 
@@ -278,8 +289,6 @@ def _speed_run(ex, mps):
     return f"speed {mps:g} m/s"
 
 
-register(Tool("arm", "flight", "arm the motors", (), noargs("arm"), lambda a: "arm motors",
-              run=_arm_run, check=_arm_check, examples=(("arm the drone", "arm"),)))
 register(Tool("disarm", "flight", "disarm the motors", (), noargs("disarm"), lambda a: "disarm motors",
               run=_disarm_run, check=_disarm_check, notes="refused in flight", examples=(("disarm", "disarm"),)))
 register(Tool("takeoff", "flight", "take off", (Arg("alt_m", (float, type(None)), M),),

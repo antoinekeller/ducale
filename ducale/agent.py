@@ -92,7 +92,7 @@ class Agent:
         answers = {describe(c) for c in calls if c["fn"] == "ask_vlm" or TOOLS[c["fn"]].category == "telemetry"}
         steps = [text for text, _ in run]
         yield Plan(steps)
-        if any(c["fn"] in ("arm", "takeoff") for c in calls) and self.link.state().rc_ok is False:
+        if any(c["fn"] == "takeoff" for c in calls) and self.link.state().rc_ok is False:
             yield Notice("no RC signal: the autopilot does not receive your transmitter, you could not take manual control")
         if self.manual and any(TOOLS[c["fn"]].needs_confirmation for c in calls):
             yield Confirm(steps)

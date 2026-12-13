@@ -23,8 +23,7 @@ MAVLink goes to PX4 (UDP 14540 for the simulator, `tcp:127.0.0.1:5760` on the Je
 
 | You type | Qwen output | What happens |
 |---|---|---|
-| arm the drone | `arm` | `COMMAND_LONG MAV_CMD_COMPONENT_ARM_DISARM` param1=1, waits until armed (5 s) |
-| disarm | `disarm` | same with param1=0, waits until disarmed. Refused in flight |
+| disarm | `disarm` | `COMMAND_LONG MAV_CMD_COMPONENT_ARM_DISARM` param1=0, waits until disarmed. Refused in flight |
 | take off | `takeoff` | arms if needed, then `MAV_CMD_NAV_TAKEOFF` to home altitude + PX4's own takeoff altitude (`MIS_TAKEOFF_ALT`); waits for the altitude |
 | take off to 15 m | `takeoff 15` | same, to 15 m above home; result `at 15.0 m` |
 | décolle à 20 mètres | `takeoff 20` | same, to 20 m |
@@ -101,5 +100,5 @@ A question or a refusal in a plan cancels the whole plan, even if other steps we
 
 The Qwen column is what v10 wrote for these sentences on one day; another wording can give another output. Known misses
 at the time of writing: "find the person and tell me what he is wearing" gave `see find the person;see what is he wearing` (v10 wrote `see`; v12 writes `vlm`)
-(it should start with `zoomon the person`), `arm` and `rtl` are the weakest commands (see `docs/llm-training.md`), and French
+(it should start with `zoomon the person`), `rtl` is one of the weakest commands (see `docs/llm-training.md`), and French
 nouns the model has not seen can be mistranslated.

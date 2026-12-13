@@ -133,7 +133,7 @@ class DroneChat(unittest.TestCase):
                  c("goto_gps", lat=47.39777, lon=-8.5, alt_m=None), c("goto_gps", lat=1.5, lon=2.5, alt_m=20),
                  c("rotate", yaw_deg=-90, mode="relative"), c("rotate", yaw_deg=270, mode="absolute"),
                  c("set_altitude", alt_m=30), c("set_speed", mps=2.78), c("query", what="home_distance"),
-                 c("arm"), c("land"), c("clarify", reason="missing_angle"), c("refuse", reason="safety_override")]
+                 c("disarm"), c("land"), c("clarify", reason="missing_angle"), c("refuse", reason="safety_override")]
         text = encode(calls)
         assert decode(text) == {"calls": calls} and not validate_calls(decode(text))
         assert decode("takeoff;mv 5 0 0")["calls"][0] == c("takeoff", alt_m=None)

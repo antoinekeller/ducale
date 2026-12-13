@@ -129,6 +129,8 @@ class LookView(unittest.TestCase):
         return [r for r in g.make_split(random.Random(11), n, pool) if r["kind"] == "look"]
 
     def test_look_rows_are_valid_in_both_languages_and_pools_for_all_three_directions(self):
+        self.addCleanup(g.LANGS.__setitem__, slice(None), list(g.LANGS))
+        g.LANGS[:] = ["en", "fr"]                       # the default is English only; French stays generatable
         for pool in ("train", "test"):
             rows = self.rows(pool)
             self.assertGreater(len(rows), 60, pool)
@@ -168,6 +170,8 @@ class TimeQuestions(unittest.TestCase):
     """`q time`: the time, the day, the date. "what time is it?" used to be an out-of-scope refusal."""
 
     def test_time_rows_are_valid_in_both_languages_and_pools(self):
+        self.addCleanup(g.LANGS.__setitem__, slice(None), list(g.LANGS))
+        g.LANGS[:] = ["en", "fr"]
         for pool in ("train", "test"):
             rows = [r for r in g.make_split(random.Random(4), 5000, pool) if r["kind"] == "query" and r["label"]["calls"][0]["args"]["what"] == "time"]
             self.assertGreater(len(rows), 30, pool)
@@ -243,7 +247,7 @@ class ReturnToLaunch(unittest.TestCase):
             frozen = {json.loads(l)["messages"][1]["content"] for l in f}
         rows = g.make_split(random.Random(0), 1500, "train", seen=frozen)       # what generate_dataset.py --frozen does
         hits = [r for r in rows if r["label"]["calls"] == [{"fn": "rtl", "args": {}}] and ("rtl" in r["prompt"].lower() or "rth" in r["prompt"].lower())]
-        self.assertGreater(len(hits), 20)
+        self.assertGreater(len(hits), 10)                                       # (typos now change some of the 3-letter words: fewer exact "rtl" / "rth")
         self.assertFalse({r["prompt"] for r in rows} & frozen)
 
 
@@ -326,7 +330,7 @@ class V14(unittest.TestCase):
         locate = [r for r in rows if r["label"]["calls"][0]["fn"] == "zoom_on" and r["prompt"].lower().startswith(("locate", "repère"))]
         close = [r for r in rows if r["label"]["calls"][0]["fn"] == "zoom_on" and ("closely" in r["prompt"].lower() or "de près" in r["prompt"].lower())]
         self.assertGreater(len(locate), 40)
-        self.assertGreater(len(close), 40)
+        self.assertGreater(len(close), 30)  # (typos now change a few of the words counted here)
 
     def test_follow_me_is_a_refusal_in_both_languages(self):
         for lang, phrases in (("en", ("follow me", "come with me", "keep following me")), ("fr", ("suis-moi", "viens avec moi", "continue de me suivre"))):
@@ -399,6 +403,104 @@ class OrbitObject(unittest.TestCase):
             fns = [c["fn"] for c in r["label"]["calls"]]
             if "orbit_object" in fns and len(fns) == 1:
                 self.assertFalse(any(ch.isdigit() for ch in r["prompt"]), r["prompt"])
+
+
+class Closer(unittest.TestCase):
+    def test_closer_rows_name_an_object_never_the_drone_and_never_numbers(self):
+        rng = random.Random(91)
+        for lang in ("en", "fr"):
+            for pool in ("train", "test"):
+                for _ in range(150):
+                    text, calls = g.gen_closer(rng, lang, pool)
+                    self.assertEqual(calls[0]["fn"], "closer", text)
+                    self.assertTrue(all(c["args"]["target"] == calls[0]["args"]["target"] for c in calls), text)
+                    self.assertRegex(calls[0]["args"]["target"], r"^the \S")
+                    self.assertNotIn("drone", calls[0]["args"]["target"].split()[-1], text)
+                    self.assertEqual(validate_calls({"calls": calls}), [], text)
+                    self.assertEqual(decode(encode(calls)), {"calls": calls}, text)
+                    self.assertNotIn("track", [c["fn"] for c in calls])                  # "closer then follow it" is not offered: tracking is its own plan
+                    self.assertFalse(any(ch.isdigit() for ch in text), text)             # "go closer by 5 m" is a move, not this
+
+    def test_a_french_closer_never_starts_with_avance_which_is_a_move(self):
+        for tpl in g.T_CLOSER["fr"]:
+            self.assertFalse(tpl.lower().startswith(("avance", "recule", "monte", "descends")), tpl)
+
+    def test_a_bare_get_closer_is_a_question_about_the_target(self):
+        for text in ("get closer", "approach", "rapproche-toi", "approche-toi"):
+            self.assertIn((text, "missing_target"), g.CLARIFY["en"] + g.CLARIFY["fr"])
+
+    def test_the_tool_is_in_the_data_alone_and_in_chains(self):
+        rows = g.make_split(random.Random(0), 3000, "train")
+        calls = [[c["fn"] for c in r["label"]["calls"]] for r in rows]
+        self.assertGreater(sum(c == ["closer"] for c in calls), 30)
+        self.assertGreater(sum("closer" in c and len(c) > 1 for c in calls), 10)
+
+
+class TakeoffForms(unittest.TestCase):
+    def test_the_bare_forms_exist_in_both_languages_and_in_train(self):
+        """"take off 5m" read as `mv 0 0 -5` by a development iteration: the bare forms ("take off {a}", "décolle {a}") were not in the templates."""
+        for lang, bare in (("en", "take off {a}"), ("fr", "décolle {a}")):
+            tpl = g.T_TAKEOFF[lang]
+            self.assertIn(bare, tpl)
+            self.assertNotEqual(tpl.index(bare) % 4, 3, "it would be test-only")
+
+    def test_takeoff_rows_never_become_a_move_label(self):
+        rng = random.Random(11)
+        for lang in ("en", "fr"):
+            for pool in ("train", "test"):
+                for _ in range(200):
+                    text, calls = g.gen_takeoff(rng, lang, pool)
+                    self.assertEqual([c["fn"] for c in calls], ["takeoff"], text)
+
+
+class EnglishOnly(unittest.TestCase):
+    def test_the_default_dataset_is_english(self):
+        self.assertEqual(g.LANGS, ["en"])
+        self.assertEqual({r["lang"] for r in g.make_split(random.Random(1), 500, "train")}, {"en"})
+
+
+class Typos(unittest.TestCase):
+    def test_a_typo_never_turns_a_word_into_another_object(self):
+        """"car" typo'd to "cat" under the label `car` made a development iteration answer `zoomon the cart` / `track the cat` for a clean "zoom on the car"."""
+        rng = random.Random(3)
+        for _ in range(3000):
+            out = g.typo(rng, "zoom on the car and the bus", rate=1.0)
+            self.assertFalse(set(out.split()) & {"cat", "bar", "bud", "bug", "bis"} & g.NOUN_VOCAB, out)
+        for w in g.short_targets([{"fn": "zoom_on", "args": {"target": "the car"}}]):
+            self.assertEqual(g.typo(rng, f"zoom on the {w}", protect={w}).split()[-1], w)
+
+
+    """2026-12-13: "zoon out" was read as `takeoff` on the drone. Typos now hit short words too, keyboard-style, and flight sentences get more of them."""
+
+    def test_a_typo_changes_exactly_the_letters_and_never_digits_or_units(self):
+        rng = random.Random(5)
+        for _ in range(500):
+            out = g.typo(rng, "go forward 10 m then zoom out", rate=1.0)
+            words = out.split()
+            self.assertEqual(words[2:3], ["10"], out)                                    # the digits and the unit "m" stay as typed
+            self.assertEqual(words[3], "m", out)
+
+    def test_short_words_get_typos_too_and_the_neighbouring_key_is_the_most_common(self):
+        rng = random.Random(6)
+        outs = [g.typo_word(rng, "zoom") for _ in range(2000)]
+        self.assertTrue(all(o != "zoom" for o in outs))
+        self.assertGreater(sum(o == "zoon" for o in outs), 20)                          # m and n are side by side
+        self.assertTrue(all(len(o) >= 3 for o in outs))
+
+    def test_flight_and_zoom_sentences_get_more_typos_than_the_others(self):
+        self.assertGreater(g.typo_rate([{"fn": "takeoff", "args": {}}]), g.typo_rate([{"fn": "move_relative", "args": {}}]))
+        self.assertGreater(g.typo_rate([{"fn": "zoom", "args": {}}]), 0.3)
+        self.assertEqual(g.typo_rate([{"fn": "ask_vlm", "args": {}}, {"fn": "land", "args": {}}]), 0.6)      # a chain with a flight call
+
+    def test_the_typo_sentences_keep_valid_labels(self):
+        for r in g.make_split(random.Random(1), 1000, "train", typo_p=1.0):
+            self.assertEqual(validate_calls(r["label"]), [], r["prompt"])
+
+    def test_the_typo_test_split_has_a_typo_in_every_sentence(self):
+        rows = g.make_split(random.Random(2), 300, "test", typo_p=1.0)
+        words = {w.lower().strip(".,!?") for r in g.make_split(random.Random(2), 300, "test", typo_p=0.0) for w in r["prompt"].split()}
+        self.assertEqual(len(rows), 300)
+        self.assertGreater(sum(1 for r in rows if any(w.lower().strip(".,!?") not in words for w in r["prompt"].split())), 250)
 
 
 class RefusalQuestions(unittest.TestCase):

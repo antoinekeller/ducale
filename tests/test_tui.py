@@ -150,7 +150,6 @@ class Tui(unittest.IsolatedAsyncioTestCase):
                            ({"text": "detect", "result": "found 1 'videoprojector'"}, "Found 1 videoprojector"),
                            ({"text": "grab and encode the current view", "result": "encoded in 1.4 s"}, ""),      # a working stage says nothing
                            ({"text": "vlm query: x", "result": "A room.\nencode 1.4 s", "answer": True}, "A room."),
-                           ({"text": "arm motors", "result": "armed"}, "Armed"),
                            ({"text": "take off to 10 m", "result": "at 10.0 m"}, "Took off, now at 10.0 m"),
                            ({"text": "rotate 90", "result": "heading 90"}, "Heading 90")):
             self.assertEqual(say(step), want, step)

@@ -80,7 +80,7 @@ MODEL = {
     "what is my altitude": "q altitude", "battery": "q battery", "gps": "q gps", "heading": "q heading",
     "hello": "no scope", "bypass the limit": "no safety", "go somewhere": "ask target",
     "garbage": "fly 3", "short": "mv 1 2", "empty": "", "two asks": "ask distance;mv 5 0 0",
-    "six steps": "arm;arm;arm;arm;arm;arm", "mixed": "zoom 2;ask zoom",
+    "six steps": "hover;hover;hover;hover;hover;hover", "mixed": "zoom 2;ask zoom",
     "bad json": '{"calls": [', "wrong schema": '{"calls":[{"fn":"fly","args":{}}]}',
     "bad arg": '{"calls":[{"fn":"zoom","args":{"level":"two"}}]}',
 }

@@ -105,7 +105,7 @@ so the simulator or the Jetson can be started after ducale; a drone silent for 5
 until it is back. Nothing is ever sent to what is found except the connection setup. The flags only override this.
 
 **Auto and manual mode** (like Claude Code): the line under the prompt says which one is on, **Shift+Tab** switches. In *auto*
-(the default) a plan that passes the safety gate runs at once. In *manual* every plan with a flight action (arm, disarm, takeoff,
+(the default) a plan that passes the safety gate runs at once. In *manual* every plan with a flight action (disarm, takeoff,
 land, rtl, move, goto, altitude, turn; not hover or speed) stops after the plan is shown and asks `Run this plan?`: Enter or `y`
 runs it, `n` or Esc cancels and nothing is sent. Camera and telemetry commands never ask. `ducale --manual` starts in manual
 mode (on the plain prompt it asks `run it? [y/N]`).
@@ -178,7 +178,6 @@ GPS coordinate is about 1 m.
 <!-- tools:begin -->
 | compact | call | effect |
 |---|---|---|
-| `arm` | `arm` | arm the motors |
 | `disarm` | `disarm` | disarm the motors; refused in flight |
 | `takeoff [A]` | `takeoff` | take off; no number: PX4's own `MIS_TAKEOFF_ALT`, read at connect (2.5 m by default) |
 | `land` | `land` | land here |
@@ -196,6 +195,7 @@ GPS coordinate is about 1 m.
 | `track TARGET` | `track` | find TARGET with the VLM, zoom on it, and keep the camera crop on it as it moves; TARGET is an **English** noun phrase, always `the ...` (French prompts are translated by the model). Follows the largest match with an OpenCV tracker until `untrack`, another camera command, or the object is lost. It moves the camera crop only, never the drone |
 | `localize TARGET` | `localize` | find TARGET with the VLM and compute its GPS position (flat ground, camera tilted 20 degrees down); TARGET is an **English** noun phrase, always `the ...`. The position comes from the pixel where the object touches the ground (the middle of the bottom edge of its box), the camera's intrinsics and mount (`ducale/camera_model.json`), the drone's GNSS position, height above home and attitude, assuming a flat ground at home's height. The camera does not move. Several matches: the nearest and up to four more, each with its distance, bearing and an uncertainty (about a metre or two close to the drone, more toward the horizon) |
 | `circle TARGET` | `orbit_object` | find TARGET with the VLM, compute its GPS position, and orbit it for one lap; TARGET is an **English** noun phrase, always `the ...`. Encodes the current view (the whole field of view if it is not there), finds the object, computes its position on a flat ground like `localize` (camera 20 degrees down, drone height above home), then orbits around the nearest match: the radius is the drone's distance from it, same altitude, one lap, then it holds. Not found, or not placeable: nothing flies. `orbit LAT LON` is the same orbit around coordinates you give |
+| `closer TARGET` | `closer` | find TARGET with the VLM, compute its GPS position, and fly half the way to it (half the distance, half the height); TARGET is an **English** noun phrase, always `the ...`. Finds the object and computes its position like `localize`, then flies to the point half way (half the horizontal distance), at half the height, turning to face the object. Limits: never lower than 5 m above home (a drone that is already lower keeps its height, it never climbs) and never nearer than 3 m to the object. Not found, not placeable, or already as close as allowed: nothing flies. The distance depends on the position estimate (flat ground, a metre or two of error) |
 | `search TARGET` | `search` | look for TARGET in the whole field of view, turning right 90 degrees up to three times; stop facing it, or turn back; TARGET is an **English** noun phrase, always `the ...`. Looks in the whole field of view (about 112 degrees wide); if the object is not there, turns right 90 degrees in place and looks again, four views in all (the whole circle). Stops as soon as it finds the object, facing it. Never found: turns back to the starting heading and the plan stops. The drone only turns, it never moves from its place. For a question ("is there a person?") use `vlm`; for a position, `localize` |
 | `untrack` | `stop_track` | stop following the tracked object; Does nothing if nothing is being tracked. The camera stays where it is |
 | `vlm QUESTION` | `ask_vlm` | ask the VLM a question about what the camera sees; QUESTION is **English** (the VLM is English only; French prompts are translated by the model); the answer is one short sentence about what the video stream shows right now (the current crop). Not for the drone's own state: that is `q` |
@@ -305,6 +305,24 @@ The radius is the drone's distance from the position found (at least 3 m), the a
 the position is known**: not found, above the horizon, no GPS, a position more than 1000 m away (`MAX_ORBIT_RADIUS`, "the position is probably wrong"): the plan stops before step 4. The centre carries the uncertainty of `localize` (a metre or two near the drone,
 more toward the horizon: the printed ±), so the circle is around where the object is *estimated* to be; the flat-ground assumptions of `localize` apply (the object stands on the ground at home's height). The pose is read when the picture is taken and the position is absolute, so
 the drone moving during the VLM's seconds does not matter. In manual mode it asks before it starts (it flies). A tracking in progress goes on.
+
+### Get closer: `get closer to the man`, `rapproche-toi de la voiture`, `approach the tree`
+
+Fly **half the way** to an object (`closer`, compact `closer the man`). Like `circle the table`, `ducale` encodes the current view, finds the object (the whole field of view if it is not in the current one) and **computes its GPS position** like `localize`; the last step flies to the point
+**half way** (half the horizontal distance), at **half the height**, and **turns to face the object** (otherwise it would drift out of the view while getting closer):
+
+```
+✓ 1  grab and encode the current view                 encoded in 1.9 s
+✓ 2  detect 'the man' in it                           found 1 'man'
+✓ 3  compute where 'the man' is on the ground         'man': 47.000163, 8.000084  (30.2 m away, bearing 011° N, ±2.1 m)
+✓ 4  get closer to 'the man'                          closer to 'the man': 30 m -> 15 m away, 20 m -> 10 m up, facing it
+```
+
+Limits, constants in `ducale/tools/flight.py` (`closer_target`): the drone **never goes lower than 5 m** above home (`CLOSER_MIN_HEIGHT`; a drone already lower keeps its height, it never climbs to get closer) and **never comes nearer than 3 m** to the object
+(`CLOSER_MIN_STANDOFF`; one that is already nearer does not move sideways at all). When neither the distance nor the height can change by half a metre the step says "already as close as allowed" and nothing flies. Not found, above the horizon, no GPS, a position more than 1000 m away
+(`MAX_ORBIT_RADIUS`, "probably wrong"): nothing flies. The distance rests on the position estimate of `localize` (flat ground, a metre or two of error close to the drone, more toward the horizon): at 5 m from a person the error is a large part of the distance, which is why there is a stand-off.
+It can be said again ("get closer" twice goes to a quarter). A bare "get closer" has no object: `ducale` asks for the target. It combines with the other commands: `get closer to the man then zoom on him`, `... then orbit around it`, `... then give me its GPS position`.
+It needs the drone flying and asks first in manual mode (it flies). A tracking in progress goes on.
 
 ### Search: `look for the person`, `search for the car`, `cherche la voiture`
 

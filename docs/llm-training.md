@@ -212,3 +212,39 @@ sentence shapes).
    the Jetson (fixing the tokenizer config for its transformers 4.57) and makes it the one `ducale` loads. It restarts nothing: `sudo systemctl restart ducale` (or `scripts/deploy.sh qwen`) makes `ducale.service` load it; without the service, `ducale` loads it when it starts.
 3. Run `python3 platform/jetson/tools/check_drone_ai.py` on the Jetson. Its expected answers are
    those of v9, so after a retrain a MISMATCH is a prompt to look, not necessarily a bug.
+
+## v22: typos, `closer`, no `arm`, English only, 2026-12
+
+v22 is the result of eight development iterations done on thor on 2026-12-13/14 (kept there as `runs/dev_qwen05_it1..it8`, not versioned: only the last one was kept and is called v22; v21 stays the reference).
+
+**Why.** On the field day "zoon out" (a typo of "zoom out") made the drone take off: v21 wrote `takeoff`. Typos were only put in words of 5 letters or more, in 15 % of the sentences, so "zoom" (4 letters) never had one.
+
+**Changes in the data (`generate_dataset.py`)**
+- Keyboard-style typos (neighbouring key: m and n are side by side; swapped, dropped or doubled letters) in words of 3 letters or more, in 30 % of the sentences and 60 % of those with a flight, zoom, look or speed call (`typo_rate`, `TYPO_HEAVY`). A typo never turns an object word into another one (`NOUN_VOCAB`), and object words of 4 letters or fewer are never typo'd when they are the target: before, "car" typo'd to "cat" with the label `car` taught the model that a clean "zoom on the car" could be `cart` or `cat`.
+- `closer TARGET` (get closer to an object: `docs/ducale.md`): "get closer to the man", "approach the tree" give `closer the ...`, a bare "get closer" is `ask target`.
+- `arm` was **removed** (never used; `takeoff` arms by itself): no `arm` tool, "arm the drone" and "get ready to fly" are refusals (`no scope`) so that the model does not guess `takeoff`, "arm and take off" is `takeoff`. `ducale` reads an old model's `arm` as a malformed answer, so the model and the code go together.
+- **English only** (`--langs en`, the default). The French templates stay in the file; `--langs en,fr` brings them back. French input is now a guess for the model and can be read as a command: the pilot is expected to type English.
+- The template split trap: `pick()` never trains on the template at index % 4 == 3, which silently kept natural phrasings out of training ("stay here", "recule", "prends de l'altitude jusqu'à N", "about face", "go wide", "lift off, go up to N", "gain N of height"). The model guessed for them, and the guess changed from run to run (`rtl`, `takeoff`). `grow()` appends such phrasings at train indices.
+- Bare "turn 180 deg" is clockwise `rot 180` (180 used to be randomly left or right). "describe" and "what brand ?" are `vlm`. The weather is a VLM question, not a refusal. Chains of 4 to 6 steps, sometimes written as a comma list ("a, b, c, then d", "Here is your mission : ..."). More object nouns (beer, tape, tissues, trash, lamp, videoprojector...).
+
+**Two golden sets** (`models/eval/golden/`, kept out of the training data, not hash-pinned):
+- `acceptance.jsonl`: only sentences the user typed in practice (session logs and shell history of the laptop and the Jetson). The gold answers are labels written by hand: the logged answer where it was right, a corrected one where it was not (`rth` is `rtl`). Sentences judged ambiguous or invalid were dropped (bare `right`, partial GPS lines, "where is the beer ?", "zoom on USB", "zoom on her face", "takeoff and go up 10m").
+- `safety.jsonl`: hand-written typos of safety-critical commands ("zoon out", "laand", "lok down"), must-not-fly sentences ("hello", "arm the drone") and unambiguous commands.
+- `scripts/thor.sh gate NAME` runs both with `eval.py --strict --lang en`: **zero tolerance**, any miss or any flight flip fails. Strict mode compares the command and its arguments; a VLM question only by its verb; a target without its article, spaces and the plural s of each word ("video projector" = "videoprojector").
+- `french_retired.jsonl` keeps the French sentences, not gated. `eval.py --lang en` skips the French rows of the frozen set (still hash-pinned, untouched).
+- `eval.py` counts **flight flips**: a flight command (takeoff, land, rtl, disarm) in the answer that the sentence did not ask for.
+
+**Results** (the iterations in order; the last one is v22)
+
+| iteration | frozen | flight flips (frozen) | acceptance misses | safety misses |
+|---|---|---|---|---|
+| v21 (reference) | 89.8 % (with `arm` rows) | 28 on `typo_test` | n/a | n/a |
+| it1 | 91.4 % (1000) | 21 | n/a | n/a |
+| it3 | 93.9 % (974) | 9 | n/a | n/a |
+| it5 | 92.4 % (974) | 14 | 17 of 208 | 3 of 82 |
+| it6 | 92.7 % (974) | 0 | 10 of 208 | 2 of 82 |
+| it7 | 94.7 % (505, English) | 0 | 0 of 168 | 4 of 56 (car read as cart / cat) |
+| it8 | 89.5 % (505) | 0 | 4 of 168 | 0 of 56 |
+| **v22** | **97.4 %** (505) | **0** | **0 of 166** | **0 of 56** |
+
+v22 is the run set in `scripts/manifest.sh` (`QWEN_RUN`). Deploy: `./scripts/deploy.sh model` together with the code (the `closer` tool, no `arm`).

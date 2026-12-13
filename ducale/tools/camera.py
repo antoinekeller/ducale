@@ -6,7 +6,7 @@ import time
 from .. import zoom as zm
 from ..compact import noargs, numbers, text, word
 from ..errors import CameraError, ExecError
-from ..geometry import ne_between
+from ..geometry import ne_between, offset_latlon
 from ..registry import Arg, Compact, Tool, register
 
 # What the VLM is asked to find: anything the user can name (USB, Eiffel tower, "red 2CV", accents). Only what would break the
@@ -93,7 +93,7 @@ def _zoom_stages(a, mode="zoom"):
     mode "orbit" is `circle the table`: the same, then one more step that orbits around the nearest match's position (the drone flies one lap)."""
     target = a["target"]
     tracking = mode == "track"
-    locating = mode in ("localize", "orbit")
+    locating = mode in ("localize", "orbit", "closer")
 
     def shown(ex, res, text):
         """The step's result line, then the request that was made (a dry run says it did not send it)."""
@@ -203,11 +203,29 @@ def _zoom_stages(a, mode="zoom"):
                             f"(limit {MAX_ORBIT_RADIUS:.0f} m), the position is probably wrong")
         return _orbit_run(ex, lat, lon)
 
+    def approach(ex, st):
+        from .flight import CLOSER_MIN_HEIGHT, CLOSER_MIN_STANDOFF, MAX_ORBIT_RADIUS, closer_target, hold_yaw
+        lat, lon = st["center"]
+        s = ex.link.state()
+        n, e = ne_between(s.lat, s.lon, lat, lon)                 # from the drone to the object
+        if math.hypot(n, e) > MAX_ORBIT_RADIUS:                   # (the gate cannot know it: the position was computed just now)
+            raise ExecError(f"'{st['noun']}' is placed {math.hypot(n, e):.0f} m away, the position is probably wrong: not moving")
+        dn, de, h_new, d, d_new = closer_target(n, e, s.rel_alt)
+        if math.hypot(dn, de) < 0.5 and abs(s.rel_alt - h_new) < 0.5:
+            raise ExecError(f"already as close as allowed to '{st['noun']}' ({d:.0f} m away, {s.rel_alt:.0f} m up; "
+                            f"never nearer than {CLOSER_MIN_STANDOFF:g} m or lower than {CLOSER_MIN_HEIGHT:g} m)")
+        bearing = math.degrees(math.atan2(e, n)) % 360            # facing it: the camera looks along the nose, and half the distance would take it out of the view
+        new_lat, new_lon = offset_latlon(s.lat, s.lon, dn, de)
+        ex.go(new_lat, new_lon, s.home_amsl + h_new, yaw_rad=hold_yaw(bearing))
+        return (f"closer to '{st['noun']}': {d:.0f} m -> {d_new:.0f} m away, {s.rel_alt:.0f} m -> {h_new:.0f} m up, facing it")
+
     stages = [("grab and encode the current view", grab), (f"detect '{target}' in it", detect)]
     if locating:
         stages.append((f"compute where '{target}' is on the ground", where))
         if mode == "orbit":
             stages.append((f"orbit around '{target}'", circle))
+        elif mode == "closer":
+            stages.append((f"get closer to '{target}'", approach))
     else:
         stages.append((f"zoom the camera on '{target}'", zoom))
     if tracking:
@@ -231,6 +249,10 @@ def _orbit_object_stages(a):
     return _zoom_stages(a, "orbit")
 
 
+def _closer_stages(a):
+    return _zoom_stages(a, "closer")
+
+
 def _run_stages(ex, stages):
     """A tool with stages outside a plan (a call made by hand): the stages one after the other, including the ones a stage adds (the search in the whole view)."""
     state, queue, out = {}, list(stages), None
@@ -251,6 +273,10 @@ def _localize_run(ex, target):
 
 def _orbit_object_run(ex, target):
     return _run_stages(ex, _orbit_object_stages({"target": target}))
+
+
+def _closer_run(ex, target):
+    return _run_stages(ex, _closer_stages({"target": target}))
 
 
 SEARCH_VIEWS = 4              # looks in a search: at the starting heading and after each 90 degrees to the right: the whole circle (the camera sees about 112 degrees)
@@ -398,6 +424,16 @@ register(Tool("orbit_object", "camera", "find TARGET with the VLM, compute its G
                     "`orbit LAT LON` is the same orbit around coordinates you give",
               examples=(("orbit around the table", "circle the table"), ("fais le tour de la voiture", "circle the car"),
                         ("circle around the person", "circle the person"))))
+register(Tool("closer", "camera", "find TARGET with the VLM, compute its GPS position, and fly half the way to it (half the distance, half the height)",
+              (Arg("target", str),), text("closer", "closer", "target", "closer TARGET"),
+              lambda a: f"get closer to '{a['target']}' (half the distance and the height)", run=_closer_run, check=_zoom_on_check, stages=_closer_stages,
+              needs_airborne=True, needs_telemetry=True, moves_vehicle=True,
+              notes="TARGET is an **English** noun phrase, always `the ...`. Finds the object and computes its position like `localize`, then flies to the point "
+                    "half way (half the horizontal distance), at half the height, turning to face the object. Limits: never lower than 5 m above home (a "
+                    "drone that is already lower keeps its height, it never climbs) and never nearer than 3 m to the object. Not found, not placeable, or "
+                    "already as close as allowed: nothing flies. The distance depends on the position estimate (flat ground, a metre or two of error)",
+              examples=(("get closer to the man", "closer the man"), ("rapproche-toi de la voiture", "closer the car"),
+                        ("approach the tree", "closer the tree"))))
 register(Tool("search", "camera", "look for TARGET in the whole field of view, turning right 90 degrees up to three times; stop facing it, or turn back",
               (Arg("target", str),), text("search", "search", "target", "search TARGET"),
               lambda a: f"search for '{a['target']}', turning right if needed", run=_search_run, check=_zoom_on_check, stages=_search_stages,
