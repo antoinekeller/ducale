@@ -123,6 +123,25 @@ class Camera:
     def settle(self):
         self._settle()
 
+    # The tracker that runs inside the video service (ducale/tracking.py: OnboardTracker); a video service without it answers 404.
+    def track_prepare(self):
+        """POST /track/prepare: start collecting frames, before the VLM looks. Raises CameraError (404: the service has no /track)."""
+        self.last_curl = self.curl("/track/prepare", {})
+        return self._request("/track/prepare", {})
+
+    def track_start(self, target, box, age_s, zoom, view):
+        """POST /track/start: follow the box (x0, y0, x1, y1 source pixels) of the picture seen `age_s` seconds ago -> {tracker, caught_up}."""
+        body = {"target": target, "box": [round(v, 1) for v in box], "age_s": round(age_s, 3), "zoom": round(zoom, 4),
+                "view": [round(v, 1) for v in view]}
+        self.last_curl = self.curl("/track/start", body)
+        return self._request("/track/start", body, timeout=20)
+
+    def track_stop(self, reason="stopped"):
+        return self._request("/track/stop", {"reason": reason})
+
+    def track_status(self, since=0):
+        return self._request(f"/track?since={int(since)}")
+
     def zoom_on(self, target, pick="all"):
         body = {"target": target, "pick": pick}
         self.last_curl = self.curl("/zoom_on", body)

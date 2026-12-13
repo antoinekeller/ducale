@@ -84,6 +84,10 @@ OUT_W, OUT_H = 1280, 720
 # 12 MB, above the queue's default byte limit).
 DECODE_QUEUE = '! queue max-size-buffers=2 max-size-bytes=0 max-size-time=0 '
 
+# The tracker's picture: the whole field of view, reduced on the VIC to TRACK_W x TRACK_H (I420: the first TRACK_W*TRACK_H bytes are the grey
+# picture, which is all the tracker needs). 960x540 keeps 5 seconds of frames (the VLM takes 2-3 s) in about 50 MB.
+TRACK_W, TRACK_H = int(os.environ.get("TRACK_W", "960")), int(os.environ.get("TRACK_H", "540"))
+
 def build_pipeline():
     """The GStreamer launch string. The 4K MJPEG is decoded on the JPEG engine (nvv4l2decoder mjpeg=1), and both crops (the streamed view and the
     on-demand snapshot) are done by nvvidconv, which reads the NVMM frame and writes a fixed 1280x720 I420 picture: the output caps never change, so
@@ -114,7 +118,14 @@ def build_pipeline():
         '   ! valve name=snapvalve drop=true '
         '   ' + (crop % 'snapcrop') +
         '   ! videoconvert ! jpegenc quality=92 '
-        '   ! appsink name=snapsink drop=true max-buffers=1 sync=false async=false'
+        '   ! appsink name=snapsink drop=true max-buffers=1 sync=false async=false '
+        # Tracker branch: the valve is closed (nothing is copied, no CPU) until a `track` plan asks for frames (POST /track/prepare); the whole
+        # view is fixed, the crop never changes, and the frames go to the tracker inside this process (no JPEG, no HTTP).
+        'raw. ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream '
+        '   ! valve name=trkvalve drop=true '
+        '   ! nvvidconv interpolation-method=2 left=0 right=%d top=0 bottom=%d '
+        '   ! video/x-raw,format=I420,width=%d,height=%d '
+        '   ! appsink name=trksink drop=true max-buffers=2 sync=false async=false' % (SRC_W, SRC_H, TRACK_W, TRACK_H)
     )
 
 
@@ -365,6 +376,88 @@ def take_snapshot(cx, cy, zoom, timeout=3.0):
 
 
 # ---------------------------------------------------------------------------
+# On-board tracker: `track X` follows an object with the crop, on the pipeline's own frames (ducale/tracking.py has the logic; it is
+# imported on use, so a missing OpenCV or ducale folder only makes /track answer 503, the video itself is never affected).
+# ---------------------------------------------------------------------------
+
+DUCALE_HOME = os.environ.get("DUCALE_HOME", "/home/nano/drone-ai")        # the folder that holds the ducale package
+_trk = {"valve": None, "sink": None, "tracker": None, "error": None}
+_trk_lock = threading.Lock()
+
+
+def _trk_valve(open_):
+    valve = _trk["valve"]
+    if valve is not None:
+        valve.set_property("drop", not open_)
+        if not open_ and _trk["sink"] is not None:
+            _drain(_trk["sink"])
+
+
+def get_tracker():
+    """The OnboardTracker (made on first use). Raises RuntimeError with a message ducale shows as it is."""
+    with _trk_lock:
+        if _trk["tracker"] is not None:
+            return _trk["tracker"]
+        if _trk["sink"] is None:
+            raise RuntimeError("video pipeline not ready")
+        try:
+            import sys
+            if DUCALE_HOME not in sys.path:
+                sys.path.append(DUCALE_HOME)
+            from ducale.tracking import OnboardTracker
+        except Exception as e:
+            raise RuntimeError(f"the tracker is not installed on the video service ({type(e).__name__}: {e})") from None
+        _trk["tracker"] = OnboardTracker(_trk_valve, lambda cx, cy, z, d: VIEW.set_target(cx, cy, z, d))
+        return _trk["tracker"]
+
+
+def trk_reader(sink):
+    """Thread: hands every frame of the tracker branch to the tracker (only the grey plane), while the valve is open."""
+    n = TRACK_W * TRACK_H
+    while _trk["sink"] is sink:
+        try:
+            sample = sink.emit("try-pull-sample", 100 * Gst.MSECOND)
+            tracker = _trk["tracker"]
+            if tracker is None:
+                continue
+            tracker.tick()
+            if sample is None:
+                continue
+            buf = sample.get_buffer()
+            if buf.get_size() < n:
+                continue
+            import numpy as np
+            tracker.push(np.frombuffer(buf.extract_dup(0, n), np.uint8).reshape(TRACK_H, TRACK_W))
+        except Exception as e:
+            print(f"tracker: reader error: {type(e).__name__}: {e}", flush=True)
+            time.sleep(0.2)
+
+
+def handle_track(method, path, body):
+    """The /track API -> (status, json). prepare: start collecting frames; start: follow a box; stop; GET /track: state and events."""
+    sub = path.rstrip("/")
+    try:
+        tracker = get_tracker()
+        if method == "GET" and sub == "/track":
+            return 200, tracker.status(int(body.get("since", 0)))
+        if method == "POST" and sub == "/track/prepare":
+            return 200, tracker.prepare()
+        if method == "POST" and sub == "/track/start":
+            box = body.get("box")
+            if not (isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box)):
+                return 400, {"error": "box must be [x0, y0, x1, y1] in source pixels"}
+            return 200, tracker.start(str(body.get("target", "object")), box, float(body.get("age_s", 0.0)),
+                                      float(body.get("zoom", 1.0)), body.get("view") or (SRC_W / 2, SRC_H / 2))
+        if method == "POST" and sub == "/track/stop":
+            return 200, {"target": tracker.stop(str(body.get("reason", "stopped")))}
+    except RuntimeError as e:
+        return 503, {"error": str(e)}
+    except (ValueError, TypeError) as e:
+        return 400, {"error": str(e)}
+    return 404, {"error": "not found"}
+
+
+# ---------------------------------------------------------------------------
 # HTTP API
 # ---------------------------------------------------------------------------
 
@@ -482,6 +575,9 @@ class ApiHandler(BaseHTTPRequestHandler):
             return self._send(200, _state_json())
         if path == "/snapshot":
             return self._snapshot(parse_qs(url.query))
+        if path == "/track":
+            q = parse_qs(url.query)
+            return self._send(*handle_track("GET", path, {"since": (q.get("since") or ["0"])[0]}))
         self._send(404, {"error": "not found"})
 
     def _proxy(self, method):
@@ -557,6 +653,8 @@ class ApiHandler(BaseHTTPRequestHandler):
         try:
             if path == "/view":
                 handle_post_view(self._body())
+            elif path.startswith("/track/"):
+                return self._send(*handle_track("POST", path, self._body()))
             elif path == "/view/reset":
                 body = self._body()
                 dur = _num(body, "duration") if isinstance(body, dict) else None
@@ -608,6 +706,15 @@ def on_media_configure(factory, media):
     else:
         _snap["crop"].get_static_pad('sink').add_probe(
             Gst.PadProbeType.BUFFER, snap_probe, _snap["crop"])
+    old = _trk["tracker"]
+    if old is not None:                                          # a new pipeline: whatever was following belongs to the old one
+        old.stop("the video pipeline restarted")
+    _trk.update(valve=pipeline.get_by_name('trkvalve'), sink=pipeline.get_by_name('trksink'))
+    if _trk["valve"] is None or _trk["sink"] is None:
+        print("tracker: branch NOT FOUND", flush=True)
+        _trk.update(valve=None, sink=None)
+    else:
+        threading.Thread(target=trk_reader, args=(_trk["sink"],), daemon=True).start()
     vc.get_static_pad('sink').add_probe(Gst.PadProbeType.BUFFER, crop_probe, vc)
     print("view: crop elements bound (nvv4l2decoder + nvvidconv, all on the Jetson hardware)", flush=True)
 

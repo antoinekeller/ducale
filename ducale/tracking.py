@@ -90,7 +90,10 @@ def match(a, b):
 
 
 def decode(jpeg):
+    """A frame -> a BGR picture. A JPEG (what the camera API gives) is decoded; a numpy picture (what the on-board tracker gets from the pipeline) is used as it is."""
     cv2, np = cv()
+    if isinstance(jpeg, np.ndarray):
+        return cv2.cvtColor(jpeg, cv2.COLOR_GRAY2BGR) if jpeg.ndim == 2 else jpeg
     img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         raise CameraError("the camera API gave a picture that is not a JPEG")
@@ -298,3 +301,203 @@ def start_following(camera, recorder, target, box_src, t_ref, zoom, view, notify
     follower.start()
     notify({"kind": "started", "target": target, "text": f"tracking '{target}' with {name}"})
     return follower, name, follower.last_seq - first[0]            # the frames it caught up on
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# On-board tracking: the tracker runs inside the video service (platform/jetson/services/video-streaming/video-rtsp.py), on the frames
+# of the pipeline itself (every frame the camera gives, no HTTP, no JPEG), and moves the crop directly. ducale only starts and stops it
+# and hears what it says (RemoteFollower). The old path (Recorder + Follower in ducale, on /snapshot) stays for a video service that
+# does not have /track yet.
+# ---------------------------------------------------------------------------------------------------------------------------------
+
+TRACK_PREPARE_TTL = 60.0          # a prepared ring that nobody adopted (a plan that failed half-way) stops by itself after this
+TRACK_STALL = 3.0                 # no frame from the pipeline for this long: the camera stopped, the tracking ends
+
+
+class FrameRing:
+    """Duck-types Recorder for the Follower: the last `window` seconds of frames, pushed by the pipeline instead of polled from /snapshot.
+    A frame is (seq, time, picture). `on_stop` is called once when the ring ends (the pipeline closes its valve)."""
+
+    def __init__(self, window=5.0, ttl=TRACK_PREPARE_TTL, on_stop=None, clock=time.time):
+        self.frames, self.window, self.ttl, self.on_stop, self.clock = deque(), window, ttl, on_stop, clock
+        self.seq, self.error, self.adopted, self.stopped = 0, None, False, False
+        self.started, self.last_push = clock(), None
+        self._lock = threading.Lock()
+
+    def push(self, picture, t=None):
+        t = self.clock() if t is None else t
+        with self._lock:
+            if self.stopped:
+                return
+            self.seq += 1
+            self.frames.append((self.seq, t, picture))
+            self.last_push = t
+            while len(self.frames) > 1 and t - self.frames[0][1] > self.window:
+                self.frames.popleft()
+
+    def tick(self):
+        """Called often by the pipeline's reader: an unclaimed ring times out."""
+        if not self.stopped and not self.adopted and self.clock() - self.started > self.ttl:
+            self.stop()
+
+    def since(self, seq):
+        with self._lock:
+            return [f for f in self.frames if f[0] > seq]
+
+    def alive(self):
+        if self.stopped:
+            return False
+        last = self.started if self.last_push is None else self.last_push
+        if self.clock() - last > TRACK_STALL:
+            self.error = "the camera stopped giving pictures"
+            return False
+        return True
+
+    def stop(self):
+        with self._lock:
+            if self.stopped:
+                return
+            self.stopped = True
+            self.frames.clear()
+        if self.on_stop:
+            self.on_stop()
+
+
+class _ViewSetter:
+    def __init__(self, fn):
+        self.set_view = fn
+
+
+class OnboardTracker:
+    """What the video service runs for `track`: prepare() starts collecting frames (before the VLM looks), start() initialises the tracker on
+    the box the VLM found and catches up, stop() ends it. `open_valve(bool)` lets the pipeline feed frames only while this is needed;
+    `set_view(cx, cy, zoom, seconds)` moves the crop. Events (lost, error, ...) are kept for ducale to read with events(since)."""
+
+    def __init__(self, open_valve, set_view, window=5.0, clock=time.time):
+        self.open_valve, self.view, self.window, self.clock = open_valve, _ViewSetter(set_view), window, clock
+        self.ring, self.follower, self._events, self._n = None, None, deque(maxlen=50), 0
+        self._lock = threading.RLock()
+
+    def _notify(self, info):
+        with self._lock:
+            self._n += 1
+            self._events.append(dict(info, id=self._n))
+
+    def _closed(self):
+        self.open_valve(False)
+
+    def push(self, picture, t=None):
+        ring = self.ring
+        if ring is not None:
+            ring.push(picture, t)
+
+    def tick(self):
+        ring = self.ring
+        if ring is not None:
+            ring.tick()
+
+    def prepare(self):
+        """Start collecting frames. Raises RuntimeError when OpenCV is missing (the message says how to get it)."""
+        cv()                                                  # fail now, clearly
+        with self._lock:
+            self.stop("a new tracking")
+            self.ring = FrameRing(self.window, on_stop=self._closed, clock=self.clock)
+            self.open_valve(True)
+        return {"ok": True}
+
+    def start(self, target, box, age_s, zoom, view):
+        """box: x0, y0, x1, y1 in source pixels of the picture the VLM saw `age_s` seconds ago. Returns {"tracker", "caught_up"}."""
+        with self._lock:
+            ring = self.ring
+            if ring is None or ring.stopped:
+                raise RuntimeError("no tracking was prepared (or it timed out): try again")
+            follower, name, caught = start_following(self.view, ring, target, box, self.clock() - age_s, zoom, tuple(view), self._notify)
+            self.follower = follower
+        return {"tracker": name, "caught_up": caught}
+
+    def stop(self, reason="stopped"):
+        """Ends the tracking and the ring; returns the target that was followed, or None."""
+        with self._lock:
+            ring, follower, self.ring, self.follower = self.ring, self.follower, None, None
+        target = None
+        if follower is not None:
+            target = follower.target
+            follower.stop(reason)
+        if ring is not None:
+            ring.stop()
+        return target
+
+    def status(self, since=0):
+        with self._lock:
+            f = self.follower
+            active = f is not None and not f.ended
+            out = {"active": active, "events": [e for e in self._events if e["id"] > since]}
+            if f is not None:
+                out.update(f.status())
+        return out
+
+
+class RemoteRecorder:
+    """ducale's handle on the video service's frame ring while the plan is being built (what Executor.recorder holds)."""
+
+    def __init__(self, camera):
+        self.camera = camera
+        self.adopted = False
+
+    def stop(self):
+        if not self.adopted:
+            try:
+                self.camera.track_stop("plan ended")
+            except CameraError:
+                pass
+
+
+class RemoteFollower:
+    """ducale's handle on a tracking that runs in the video service: stop() it, and a thread forwards what it says (lost, error)."""
+
+    def __init__(self, camera, target, tracker_name, notify, period=0.4):
+        self.camera, self.target, self.tracker_name, self.notify, self.period = camera, target, tracker_name, notify, period
+        self.ended, self._stop, self.fps, self.lost, self.center, self._since = False, threading.Event(), 0.0, 0, None, 0
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self):
+        self.thread.start()
+        return self
+
+    def _run(self):
+        fails = 0
+        while not self._stop.wait(self.period):
+            try:
+                st = self.camera.track_status(self._since)
+                fails = 0
+            except CameraError as e:
+                fails += 1
+                if fails >= 10:
+                    self.ended = True
+                    self.notify({"kind": "error", "target": self.target, "text": f"tracking '{self.target}' stopped: {e}"})
+                    return
+                continue
+            for e in st.get("events", ()):
+                self._since = max(self._since, e.get("id", 0))
+                if e.get("kind") in ("lost", "error"):                # started / stopped are told by this side
+                    self.ended = True
+                    self.notify({"kind": e["kind"], "target": self.target, "text": e.get("text", "")})
+                    return
+            self.fps, self.lost, self.center = st.get("fps", 0.0), st.get("lost", 0), st.get("center")
+            if not st.get("active"):
+                self.ended = True
+                return
+
+    def stop(self, reason="stopped"):
+        was_running = not self.ended
+        self._stop.set()
+        self.ended = True
+        try:
+            self.camera.track_stop(reason)
+        except CameraError:
+            pass
+        if was_running:
+            self.notify({"kind": "stopped", "target": self.target, "text": f"stopped tracking '{self.target}' ({reason})"})
+
+    def status(self):
+        return {"target": self.target, "tracker": self.tracker_name, "fps": self.fps, "lost": self.lost, "center": self.center}

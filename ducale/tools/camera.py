@@ -115,10 +115,17 @@ def _zoom_stages(a, mode="zoom"):
         if not locating:                                          # (localizing, or orbiting, does not move the view: a tracking in progress goes on)
             ex.stop_tracking("another camera command")            # the view is about to move: anything following must let go
         if tracking and not cam.is_dry_run:
-            from ..tracking import Recorder, cv
-            cv()                                                  # fail now, with a clear message, not after the VLM's seconds
-            ex.recorder = Recorder(cam).start()
-            st["recorder"] = ex.recorder
+            from ..tracking import RemoteRecorder
+            try:
+                cam.track_prepare()                               # the video service collects frames from now on (and says now if it cannot track)
+                ex.recorder = st["recorder"] = RemoteRecorder(cam)
+            except CameraError as e:
+                if "HTTP 404" not in str(e):                      # a real error (no OpenCV there, camera down): say it before the VLM's seconds
+                    raise
+                from ..tracking import Recorder, cv               # an older video service without /track: the tracker runs here, on /snapshot
+                cv()
+                ex.recorder = Recorder(cam).start()
+                st["recorder"] = ex.recorder
         return look(ex, st, "view")                               # what the video stream shows now
 
     def look_whole(ex, st):
@@ -158,7 +165,18 @@ def _zoom_stages(a, mode="zoom"):
         cam = ex.require_camera()
         if cam.is_dry_run:
             return f"dry run, not sent\n      (the camera would follow '{st['noun']}' with an OpenCV tracker)"
-        from ..tracking import start_following
+        from ..tracking import RemoteFollower, RemoteRecorder, start_following
+        if isinstance(st["recorder"], RemoteRecorder):            # the tracker runs in the video service, on the pipeline's own frames
+            try:
+                res = cam.track_start(st["noun"], st["box"], time.time() - st["t_encode"], st["final"][2], st["final"][:2])
+            except CameraError as e:
+                ex.stop_tracking("could not start")
+                raise ExecError(str(e)) from None
+            st["recorder"].adopted = True
+            ex.tracking, ex.recorder = RemoteFollower(cam, st["noun"], res.get("tracker", "?"), ex.track_event).start(), None
+            ex.track_event({"kind": "started", "target": st["noun"], "text": f"tracking '{st['noun']}' with {res.get('tracker', '?')}"})
+            return (f"following '{st['noun']}' with {res.get('tracker', '?')} on the camera's own frames (caught up on {res.get('caught_up', 0)} "
+                    "pictures); the camera crop now moves with it")
         try:
             follower, name, caught = start_following(cam, st["recorder"], st["noun"], st["box"], st["t_encode"], st["final"][2],
                                                      st["final"][:2], ex.track_event)

@@ -354,6 +354,16 @@ Not set from the sentence for now: the direction (always right), the angle (90°
 ✓ 4  start tracking 'the car'            following 'car' with csrt (caught up on 14 pictures); the camera crop now moves with it
 ```
 
+**Where it runs (2026-12-14).** The tracker runs **inside the video service** (`video-rtsp.py`, class `OnboardTracker` in `ducale/tracking.py`), on the
+pipeline's own frames: a third branch of the pipeline (valve closed, so no cost, until a `track` plan opens it) gives the whole field of view reduced to
+960 x 540 (`TRACK_W`, `TRACK_H`), every frame the camera produces (20 a second), without a JPEG or an HTTP call, and the tracker moves the crop itself.
+`ducale` only starts and stops it and hears what it says: `POST /track/prepare` (before the VLM looks: starts collecting the last 5 s of frames),
+`POST /track/start {target, box, age_s, zoom, view}` (the box is where the VLM saw the object `age_s` seconds ago; the tracker starts on the frame of
+that moment and catches up), `POST /track/stop`, `GET /track?since=N` (state and events: `lost`, `error`). The video service finds ducale's code in
+`$DUCALE_HOME` (default `/home/nano/drone-ai`) and OpenCV the way ducale does (`pylib`); without them `/track` answers 503 and the video is not
+affected. A video service without `/track` (404) makes ducale use the older path described below (a recorder polling `/snapshot`, 12 a second at most).
+Deploy: `./scripts/deploy.sh video ducale`. Not measured on the Jetson yet: the tracker's real frame rate (`GET /track` shows `fps`) and CPU.
+
 How it works. The camera shows a window of the 3840 x 2160 frame; `GET /snapshot` at zoom 1 gives the **whole** field of view (1280 x 720)
 whatever the window is, so the object is always in that picture and the crop can chase it. An OpenCV tracker (CSRT; KCF or MIL when CSRT is
 not in the build; `DUCALE_TRACKER=kcf` picks one) is initialised on the box the VLM found (the largest match) and runs on those snapshots; the crop

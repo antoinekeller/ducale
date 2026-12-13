@@ -10,8 +10,9 @@ def load():
     src = open(SRC).read()
     queue = src[src.index("DECODE_QUEUE ="):src.index("\n", src.index("DECODE_QUEUE ="))]
     func = src[src.index("def build_pipeline"):src.index("PIPELINE = build_pipeline()")]
-    ns = {}
-    exec(queue + "\n" + func, ns)
+    track = src[src.index("TRACK_W, TRACK_H ="):src.index("\n", src.index("TRACK_W, TRACK_H ="))]
+    ns = {"os": os, "SRC_W": 3840, "SRC_H": 2160}
+    exec(queue + "\n" + track + "\n" + func, ns)
     return types.SimpleNamespace(pipeline=ns["build_pipeline"](), source=src)
 
 

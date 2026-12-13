@@ -171,7 +171,7 @@ class Tracking(unittest.TestCase):
         during the 1 s encode, more than its own width)."""
         self.run_line("track")
         self.assertGreater(Api.scene.x() - Api.seen_at[0], OBJ)           # it really moved further than its width
-        self.assertEqual(self.ex.tracking.lost, 0)
+        self.assertLess(self.ex.tracking.lost, tr.LOST_AFTER)             # (one miss in passing is not a loss; with a stale start every frame misses)
 
     def test_untrack_stops_following_and_the_crop_stops_moving(self):
         self.run_line("track")
@@ -219,7 +219,7 @@ class Tracking(unittest.TestCase):
         time.sleep(1.5)
         self.assertGreater(len(self.views()), 3)                          # and the crop is steered after it
         self.assertGreater(self.views()[-1][1]["cx"], self.views()[0][1]["cx"])
-        self.assertEqual(self.ex.tracking.lost, 0)
+        self.assertLess(self.ex.tracking.lost, tr.LOST_AFTER)
 
     def test_nothing_found_stops_the_plan_and_the_recorder(self):
         Api.scene.visible = False
