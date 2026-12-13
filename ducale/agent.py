@@ -7,8 +7,8 @@ It asks the model for a command list (or takes JSON typed by hand), validates it
 checks camera-only mode and the safety gate, then runs the steps one at a time, yielding an event before and after
 each. It knows nothing about the terminal. The only slash command (/quit) is handled by the front ends; any other is answered here.
 """
-from .errors import CameraError, ExecError, LinkError
-from .events import (Confirm, Declined, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, PlanChanged, Problem,
+from .errors import CameraError, ExecError, LinkError, PilotTookOver
+from .events import (Confirm, Declined, Interrupted, ManualTakeover, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, PlanChanged, Problem,
                      Prompt, StepFailed, StepFinished, StepStarted, Unsafe)
 from .language import parse
 from .registry import TOOLS
@@ -92,6 +92,8 @@ class Agent:
         answers = {describe(c) for c in calls if c["fn"] == "ask_vlm" or TOOLS[c["fn"]].category == "telemetry"}
         steps = [text for text, _ in run]
         yield Plan(steps)
+        if any(c["fn"] in ("arm", "takeoff") for c in calls) and self.link.state().rc_ok is False:
+            yield Notice("no RC signal: the autopilot does not receive your transmitter, you could not take manual control")
         if self.manual and any(TOOLS[c["fn"]].needs_confirmation for c in calls):
             yield Confirm(steps)
             if not (self.confirm and self.confirm()):
@@ -106,6 +108,9 @@ class Agent:
                 result = thunk()
             except (ExecError, LinkError, CameraError) as e:
                 yield StepFailed(i, len(run), str(e))
+                return
+            except PilotTookOver as e:
+                yield ManualTakeover(e.mode)
                 return
             except KeyboardInterrupt:
                 self.link.hold()

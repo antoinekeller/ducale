@@ -161,7 +161,7 @@ class SessionLog(unittest.TestCase):
     def test_every_event_serialises_to_json_with_its_kind_and_a_timestamp(self):
         samples = [ev.Prompt("x"), ev.ModelOutput("zoom 2"), ev.Malformed("bad"), ev.NotExecuted([("clarify", "missing_zoom")]),
                    ev.NoVehicle(["land"]), ev.NoCamera(["zoom"]), ev.Unsafe(["step 1: no"]), ev.Plan(["a", "b"]), ev.StepStarted(1, 2, "a"),
-                   ev.StepFinished(1, 2, "ok"), ev.StepFailed(1, 2, "boom"), ev.Interrupted(), ev.Problem("p"), ev.Notice("n"),
+                   ev.StepFinished(1, 2, "ok"), ev.StepFailed(1, 2, "boom"), ev.Interrupted(), ev.ManualTakeover('POSCTL'), ev.Problem("p"), ev.Notice("n"),
                    ev.Confirm(["a"]), ev.Declined()]
         kinds_seen = set()
         for e in samples:
@@ -212,6 +212,70 @@ class SessionLog(unittest.TestCase):
         done = [e for line in ('{"calls":[{"fn":"query","args":{"what":"battery"}}]}', '{"calls":[{"fn":"zoom","args":{"level":2}}]}')
                 for e in a.handle(line) if isinstance(e, ev.StepFinished)]
         self.assertEqual([d.answer for d in done], [True, False])
+
+
+class PilotTakeover(unittest.TestCase):
+    """The pilot flips the RC mode switch while a step waits: nothing more is sent, the rest of the plan is dropped."""
+
+    def test_a_mode_change_to_a_pilot_mode_ends_the_plan_without_a_hold(self):
+        link = DryRunLink(echo=False)
+        link.s.armed = link.s.airborne = True
+        link.s.rel_alt, link.s.alt_amsl, link.s.mode = 5.0, 493.0, "AUTO.LOITER"
+        polls = []
+
+        def wait_until(pred, timeout, period=0.2):          # the vehicle never gets there; at the 3rd poll the pilot takes over
+            for _ in range(5):
+                polls.append(1)
+                if len(polls) == 3:
+                    link.s.mode = "POSCTL"
+                if pred(link.s):
+                    return True
+            return False
+        link.wait_until = wait_until
+        link.reposition = lambda *a, **k: link.sent.append("reposition")   # the vehicle does not move
+        sent = len(link.sent)
+        got = list(Agent(Model({"go": "mv 5 0 0;zoom 2"}), link, Executor(link, DryRunCamera()), Limits()).handle("go"))
+        self.assertEqual([type(e).__name__ for e in got][-2:], ["StepStarted", "ManualTakeover"])
+        self.assertEqual(got[-1].mode, "POSCTL")
+        self.assertEqual(len(link.sent), sent + 1)           # the reposition only: no hold, no second step
+
+    def test_starting_in_a_pilot_mode_is_not_a_takeover(self):
+        link = DryRunLink(echo=False)
+        modes = iter(["POSCTL", "POSCTL", "AUTO.LOITER", "AUTO.LOITER"])
+
+        def wait_until(pred, timeout, period=0.2):
+            for m in modes:
+                link.s.mode = m
+                if pred(link.s):
+                    return True
+            return False
+        link.wait_until = wait_until
+        self.assertFalse(Executor(link).wait(lambda s: s.mode == "AUTO.LOITER", 5, "x"))   # returns None: no exception raised
+        self.assertFalse(Executor.pilot_mode("AUTO.LOITER"))
+        self.assertFalse(Executor.pilot_mode("POSCTL.ORBIT"))
+        self.assertTrue(Executor.pilot_mode("POSCTL"))
+        self.assertTrue(Executor.pilot_mode("ALTCTL"))
+
+    def test_takeoff_reads_the_home_altitude_after_arming(self):
+        link = DryRunLink(echo=False)
+        arm = link.arm
+
+        def arm_and_move_home(on):                           # PX4 resets the home altitude at arm: it moves by 2 m
+            arm(on)
+            link.s.alt_amsl += 2.0
+        link.arm = arm_and_move_home
+        Executor(link).run({"fn": "takeoff", "args": {"alt_m": 5.0}})
+        self.assertAlmostEqual(link.s.rel_alt, 5.0)          # not 3.0 or 7.0
+
+    def test_no_rc_signal_is_announced_before_a_takeoff(self):
+        link = DryRunLink(echo=False)
+        link.s.rc_ok = False
+        got = list(Agent(Model({"fly": "takeoff"}), link, Executor(link, DryRunCamera()), Limits()).handle("fly"))
+        notes = [e.text for e in got if isinstance(e, ev.Notice)]
+        self.assertTrue(any("no RC signal" in n for n in notes), notes)
+        link.s.rc_ok = True
+        got = list(Agent(Model({"fly": "takeoff"}), DryRunLink(echo=False), Executor(link, DryRunCamera()), Limits()).handle("fly"))
+        self.assertFalse([e for e in got if isinstance(e, ev.Notice)])
 
 
 if __name__ == "__main__":

@@ -31,7 +31,7 @@ class Animation(unittest.TestCase):
     def test_from_rest_is_smoothstep(self):
         v = self.new()
         self.go(v, 0.0, 1920, 1080, 3.0, 2.0)
-        z0, z1 = math.log(1.0), math.log(3.0)     # the default view is x1
+        z0, z1 = math.log(2.0), math.log(3.0)     # the default view is x2 (VIEW_ZOOM_DEFAULT)
         for t in (0.25, 0.5, 1.0, 1.5, 1.9):
             _, _, z = v.at(t)
             self.assertAlmostEqual(math.log(z), z0 + (z1 - z0) * smoothstep(t / 2.0), places=9)

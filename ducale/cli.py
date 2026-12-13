@@ -27,7 +27,7 @@ from .agent import Agent
 from .backends import default_model_path, make_model, model_label, whoami
 from .camera import Camera, DryRunCamera
 from .connect import DEFAULT_CAMERAS, DEFAULT_MAVLINK, describe_connections, find_camera, find_drone
-from .events import (Confirm, Declined, EventLog, Interrupted, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, PlanChanged,
+from .events import (Confirm, Declined, EventLog, Interrupted, ManualTakeover, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, PlanChanged,
                      Problem, Prompt, StepFailed, StepFinished, StepStarted, Unsafe, default_log_path, prune_logs)
 from .executor import Executor
 from .link import DryRunLink, NoLink
@@ -66,6 +66,8 @@ def render(ev):
         print("  cancelled: nothing was run")
     elif isinstance(ev, Interrupted):
         print("interrupted, holding position")
+    elif isinstance(ev, ManualTakeover):
+        print(f"Manual RC took over ({ev.mode}); remaining steps skipped, nothing more is sent")
     elif isinstance(ev, Problem):
         print(f"  ERROR: {ev.message}")
     elif isinstance(ev, Notice):

@@ -53,6 +53,8 @@ def _takeoff_run(ex, alt_m):
         alt_m = s.takeoff_alt  # PX4 MIS_TAKEOFF_ALT
     if not s.armed:
         _arm_run(ex)
+        ex.link.wait_until(lambda s: False, 0.6)   # PX4 sets the home altitude at arm: read it after, not before (it moved by up to 2.4 m)
+        s = ex.link.state()
     ex.link.takeoff(s.home_amsl + alt_m)
     ex.wait(lambda s: s.rel_alt >= alt_m - 0.5 and abs(s.vz) < 0.5, 20 + alt_m, "takeoff did not reach altitude")
     return f"at {ex.link.state().rel_alt:.1f} m"

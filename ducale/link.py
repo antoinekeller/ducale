@@ -61,6 +61,7 @@ class State:
     home_lat: float = NAN
     home_lon: float = NAN
     takeoff_alt: float = 2.5   # PX4 MIS_TAKEOFF_ALT, metres above home
+    rc_ok: object = None       # the autopilot receives the RC sticks: True / False; None = not reported (RC_CHANNELS all zero = no RC signal)
 
     @property
     def home_amsl(self):
@@ -231,6 +232,9 @@ class MavLink:
                 s.mode += "." + SUB_NAMES.get(sub, str(sub))
             elif main == 3 and sub == 1:                       # PX4_CUSTOM_SUB_MODE_POSCTL_ORBIT: DO_ORBIT puts the vehicle in the position-control family
                 s.mode += ".ORBIT"
+        rc = self.msgs.get("RC_CHANNELS")
+        if rc is not None:
+            s.rc_ok = any(getattr(rc, f"chan{i}_raw", 0) not in (0, 65535) for i in range(1, 5))
         ext = self.msgs.get("EXTENDED_SYS_STATE")
         s.airborne = (ext.landed_state in (2, 3, 4)) if ext is not None else (s.armed and s.rel_alt > 1.0)
         s.landed_state = ext.landed_state if ext is not None else 0

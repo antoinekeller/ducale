@@ -7,7 +7,7 @@ the current cruise speed, and the helpers wait() and go().
 import math
 import threading
 
-from .errors import ExecError, StopRequested
+from .errors import ExecError, PilotTookOver, StopRequested
 from .geometry import NAN, ne_between
 from .registry import TOOLS
 
@@ -57,10 +57,20 @@ class Executor:
             raise ExecError(f"{tool.name} is not an action")
         return tool.run(self, **call["args"])
 
+    @staticmethod
+    def pilot_mode(mode):
+        """A flight mode the pilot flies in: sticks control the vehicle (not AUTO, not OFFBOARD, not the orbit that DO_ORBIT starts)."""
+        return mode.split(".")[0] in ("MANUAL", "ALTCTL", "POSCTL", "STABILIZED", "ACRO") and not mode.endswith(".ORBIT")
+
     def wait(self, pred, timeout, what):
+        seen = []                                  # the previous poll's mode: only a CHANGE into a pilot mode is a takeover
+
         def check(state):
             if self._stop.is_set():
                 raise StopRequested
+            if seen and seen[0] != state.mode and self.pilot_mode(state.mode) and not self.pilot_mode(seen[0]):
+                raise PilotTookOver(state.mode)
+            seen[:] = [state.mode]
             if self.on_progress:
                 self.on_progress(state)
             return pred(state)

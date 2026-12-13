@@ -144,6 +144,14 @@ class Interrupted(Event):
 
 
 @dataclass
+class ManualTakeover(Event):
+    """The pilot took control with the RC while a step was running: nothing more is sent, the rest of the plan is dropped."""
+    kind: ClassVar[str] = "manual_takeover"
+    mode: str
+    t: float = field(default_factory=time.time)
+
+
+@dataclass
 class Problem(Event):
     """The model endpoint or the link failed outside a step."""
     kind: ClassVar[str] = "problem"

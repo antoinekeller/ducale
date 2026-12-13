@@ -166,6 +166,11 @@ class TurnView(Static):
             if self.current is not None and self.current["status"] == "running":
                 self.current["status"] = "failed"
             self.blocks.append(("note", "bold yellow", "■ interrupted: holding position"))
+        elif isinstance(e, ev.ManualTakeover):
+            self.phase = "Manual RC took over"
+            if self.current is not None and self.current["status"] == "running":
+                self.current["status"] = "failed"
+            self.blocks.append(("note", "bold yellow", "■ Manual RC took over: the remaining steps were skipped"))
         elif isinstance(e, ev.Malformed):
             self.blocks.append(("note", "bold red", f"✗ the model's answer was rejected: {e.error}"))
         elif isinstance(e, ev.NotExecuted):
