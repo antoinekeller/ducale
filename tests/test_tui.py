@@ -293,11 +293,47 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             box = app.query_one(Input)
             self.assertTrue(app.busy)
             self.assertFalse(box.disabled)
-            self.assertIn("next command", box.placeholder)
+            self.assertEqual(box.placeholder, "")
             await pilot.press("escape")
             await settle(app, pilot)
             self.assertFalse(app.query_one(Input).disabled)
             self.assertEqual(app.query_one(Input).placeholder, "tell the drone what to do")
+
+    async def test_the_prompt_suggests_the_next_command_and_tab_takes_it(self):
+        app, link = make_app()
+        async with app.run_test(size=(110, 40)) as pilot:
+            app._merge_status({"state": link.state()})
+            box = app.query_one(Input)
+            self.assertEqual(app.suggestion, "take off 5m")
+            self.assertEqual("take off 5m", box.placeholder)
+            await pilot.press("enter")                         # an empty box never runs the suggestion
+            await pilot.pause(0.1)
+            self.assertFalse(app.busy)
+            self.assertEqual(len(app.query("TurnView")), 0)
+            await pilot.press("tab")
+            self.assertEqual(box.value, "take off 5m")
+            self.assertEqual(box.cursor_position, len("take off 5m"))
+
+    async def test_a_click_outside_the_prompt_keeps_the_keyboard_on_the_prompt(self):
+        app, link = make_app()
+        async with app.run_test(size=(110, 40)) as pilot:
+            await pilot.click("#log")
+            await pilot.pause(0.2)
+            self.assertIs(app.focused, app.query_one(Input))
+            await pilot.press("h", "i")
+            self.assertEqual(app.query_one(Input).value, "hi")
+
+    async def test_the_suggestion_is_hidden_while_a_command_runs(self):
+        app, link = make_app(link=SlowLink())
+        async with app.run_test(size=(110, 40)) as pilot:
+            app._merge_status({"state": link.state()})
+            app.query_one(Input).value = "take off"
+            await pilot.press("enter")
+            await pilot.pause(0.3)
+            self.assertTrue(app.busy)
+            self.assertEqual(app.query_one(Input).placeholder, "")
+            await pilot.press("tab")                            # nothing to take while busy
+            self.assertEqual(app.query_one(Input).value, "")
 
     async def test_a_line_typed_while_a_command_runs_waits_and_then_runs(self):
         app, link = make_app()

@@ -24,8 +24,10 @@ from textual.widgets import Input, Static
 from . import connect
 from . import events as ev
 from . import netlink, status
+from .language import decode
 from .link import NoLink
 from .registry import TOOLS
+from .suggest import suggest
 
 HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom on the car\", \"what is my battery?\"\n"
         "Esc or Ctrl-C: hold now (drops what is queued)      up/down: history      /examples: more to try\n"
@@ -398,6 +400,7 @@ class DucaleApp(App):
     """
     BINDINGS = [Binding("escape", "hold", "hold", priority=True), Binding("ctrl+c", "hold", "hold", priority=True, show=False),
                 Binding("ctrl+d", "leave", "leave", priority=True), Binding("shift+tab", "cycle_mode", "mode", priority=True),
+                Binding("tab", "accept_suggestion", "suggestion", priority=True, show=False),
                 Binding("y", "answer(True)", "yes", show=False), Binding("enter", "answer(True)", "yes", show=False),
                 Binding("n", "answer(False)", "no", show=False)]
 
@@ -410,6 +413,7 @@ class DucaleApp(App):
         self.who = who or ("", "")
         self.load_model, self.loading = load_model, load_model is not None
         self.history_path, self.dry_run, self.retry = history_path, dry_run, retry or {}
+        self.suggestion, self._last_calls, self._last_prompt = None, [], ""
         self.busy, self.info, self.io_lock, self._last_progress, self._polls = False, {}, threading.Lock(), 0.0, 0
         self._reconnecting, self._pending, self._said = False, {}, set()
         self._asking, self._answer, self._ok = False, threading.Event(), False
@@ -585,13 +589,14 @@ class DucaleApp(App):
         if line == "/examples":
             self._append(Static(EXAMPLES, classes="note"))
             return
+        self._last_prompt, self._last_calls = line, []
         view = TurnView(line)
         view.start()
         self._view = view
         self._append(view)
         self.busy = True
         self._update("#mode", self._mode_text())
-        self.query_one("#prompt", Input).placeholder = "type the next command: it runs when this one is done (Esc holds)"
+        self.query_one("#prompt", Input).placeholder = ""
         self.run_worker(functools.partial(self._work, line, view), thread=True)
 
     def _append(self, widget):
@@ -614,6 +619,11 @@ class DucaleApp(App):
         self.call_from_thread(self._done)
 
     def _on_event(self, view, e, trace):
+        if isinstance(e, ev.ModelOutput):
+            try:
+                self._last_calls = decode(e.raw)["calls"]
+            except Exception:                       # typed JSON or something the decoder refuses: no hint from it
+                self._last_calls = []
         view.add_trace(trace)
         view.apply(e)
         if self.log_file:
@@ -626,9 +636,9 @@ class DucaleApp(App):
         self.busy = False
         self._update("#mode", self._mode_text())
         box = self.query_one("#prompt", Input)
-        box.placeholder = "tell the drone what to do"
         box.disabled = False
         box.focus()
+        self._refresh_suggestion()
         if self._pending:
             self._apply({})
         self._poll()
@@ -880,8 +890,38 @@ class DucaleApp(App):
         else:
             line.update(self._status_line("warn", "Moondream2 VLM", str(vlm)))
 
+    def _refresh_suggestion(self):
+        """The grey hint of the empty prompt: the likely next sentence (Tab takes it; Enter on an empty box never runs it)."""
+        box = self.query_one("#prompt", Input)
+        if self.busy:
+            box.placeholder = ""
+            return
+        self.suggestion = suggest(self.info.get("state"), self._last_calls, self._last_prompt)
+        box.placeholder = self.suggestion if self.suggestion else "tell the drone what to do"
+
+    def on_descendant_blur(self, event):
+        """A click outside the prompt must never take the keyboard away: typing always goes to the prompt."""
+        if isinstance(event.widget, Input):
+            self.call_after_refresh(self._focus_prompt)
+
+    def _focus_prompt(self):
+        try:
+            box = self.query_one("#prompt", Input)
+        except NoMatches:
+            return
+        if not box.disabled and self.focused is not box:
+            box.focus()
+
+    def action_accept_suggestion(self):
+        box = self.query_one("#prompt", Input)
+        if self.suggestion and not self.busy and not box.value:
+            box.value = self.suggestion
+            box.cursor_position = len(box.value)
+
     def _merge_status(self, info):
         self.info.update(info)
+        if "state" in info and not self.busy:
+            self._refresh_suggestion()
         if "vlm" in info:
             self._show_vlm(info["vlm"])
         self._update("#status", self._status_text())
