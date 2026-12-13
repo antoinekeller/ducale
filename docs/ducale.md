@@ -128,7 +128,7 @@ the two test setups (PX4 SITL without camera, the Jetson's camera and VLM withou
  ◇ understood · 523 ms  takeoff;mv 10 0 0
  ◇ plan  ✓ safety ok
      ✓ 1  take off (default altitude)   at 2.5 m
-     ▸ 2  move forward 10 m, right 0 m, up 0 m
+     ▸ 2  move forward 10 m
  ❯ tell the drone what to do
  battery 78% 15.8 V │ Hold · Flying │ GPS 3D, 14 sats │ alt 2.5 m │ zoom x3
 ```

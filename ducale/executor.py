@@ -12,11 +12,24 @@ from .geometry import NAN, ne_between
 from .registry import TOOLS
 
 
+def shrinking(measure):
+    """A progress function for a step that closes a gap (distance, angle, height): the share of the first measured gap that is gone."""
+    first = []
+
+    def fraction(state):
+        v = measure(state)
+        if not first:
+            first.append(max(v, 1e-9))
+        return 1.0 - v / first[0]
+    return fraction
+
+
 class Executor:
     def __init__(self, link, camera=None):
         self.link = link
         self.camera = camera
         self.speed = -1.0  # -1: autopilot default cruise speed
+        self.progress = None             # how far the running step is, 0..1 (None: unknown); set by ex.wait(progress=...), reset when a step starts
         self.on_progress = None          # called with the vehicle state on every poll while a step waits (runs in the step's thread)
         self.tracking = None             # the running ducale.tracking.Follower, when the camera is following an object
         self.recorder = None             # the frame recorder of a tracking plan that is being built
@@ -62,7 +75,8 @@ class Executor:
         """A flight mode the pilot flies in: sticks control the vehicle (not AUTO, not OFFBOARD, not the orbit that DO_ORBIT starts)."""
         return mode.split(".")[0] in ("MANUAL", "ALTCTL", "POSCTL", "STABILIZED", "ACRO") and not mode.endswith(".ORBIT")
 
-    def wait(self, pred, timeout, what):
+    def wait(self, pred, timeout, what, progress=None):
+        """Poll until pred(state); `progress(state)` -> 0..1 says how far along the step is (shown by the TUI as a percentage)."""
         seen = []                                  # the previous poll's mode: only a CHANGE into a pilot mode is a takeover
 
         def check(state):
@@ -71,9 +85,14 @@ class Executor:
             if seen and seen[0] != state.mode and self.pilot_mode(state.mode) and not self.pilot_mode(seen[0]):
                 raise PilotTookOver(state.mode)
             seen[:] = [state.mode]
+            done = pred(state)
+            if progress:
+                f = progress(state)
+                if math.isfinite(f):                       # NaN: no home position, no GPS... unknown, not 100 %
+                    self.progress = max(0.0, min(1.0, f))
             if self.on_progress:
                 self.on_progress(state)
-            return pred(state)
+            return done
 
         if not self.link.wait_until(check, timeout):
             raise ExecError(f"{what} (timed out after {timeout:.0f}s)")
@@ -90,7 +109,8 @@ class Executor:
             return (math.hypot(n, e) < 0.8 and abs(s.alt_amsl - amsl) < 0.5
                     and s.groundspeed < 0.4 and abs(s.vz) < 0.4)  # there AND settled
 
-        self.wait(arrived, 15 + 2 * dist / (self.speed if self.speed > 0 else 3.0), "did not reach the target")
+        self.wait(arrived, 15 + 2 * dist / (self.speed if self.speed > 0 else 3.0), "did not reach the target",
+                  progress=shrinking(lambda s: math.sqrt(sum(x * x for x in (*ne_between(lat, lon, s.lat, s.lon), s.alt_amsl - amsl)))))
         return "arrived"
 
     def require_camera(self):

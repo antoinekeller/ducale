@@ -17,11 +17,17 @@ from .safety import check_plan, describe
 COMMANDS = "commands: /quit"
 
 
+# the stages that fly (the TUI says "Orbiting around the car… [37%]" for them, not the generic stage line of their tool)
+STAGE_FN = (("orbit around '", "orbit"), ("get closer to '", "approach"))
+
+
 class Agent:
     def __init__(self, model, link, executor, limits):
         self.model, self.link, self.ex, self.lim = model, link, executor, limits
         self.manual = False       # manual mode: ask before flight actions (takeoff, land, move, turn...); auto: never ask
         self.confirm = None       # () -> bool, called (and may block) when a plan needs the user's OK; None = decline
+        self._last_fn = ""
+        self._fn_of = {}          # plan line -> the tool it belongs to (StepStarted.fn)
         self._inserted = []       # steps that a running step asked to add right after itself, see _steps
 
     def attach(self, link, camera):
@@ -41,10 +47,13 @@ class Agent:
         for c in calls:
             tool = TOOLS[c["fn"]]
             if tool.stages is None:
+                self._fn_of[describe(c)] = c["fn"]
                 out.append((describe(c), lambda c=c: self.ex.run(c)))
             else:
-                state = {}
-                out += [(text, self._bind(fn, state)) for text, fn in tool.stages(c["args"])]
+                state, stages = {}, tool.stages(c["args"])
+                for text, _ in stages:
+                    self._fn_of[text] = next((fn for prefix, fn in STAGE_FN if text.startswith(prefix)), c["fn"])
+                out += [(text, self._bind(fn, state)) for text, fn in stages]
         return out
 
     def _bind(self, fn, state):
@@ -103,7 +112,9 @@ class Agent:
         while i < len(run):
             text, thunk = run[i]
             i += 1
-            yield StepStarted(i, len(run), text)
+            self.ex.progress = None
+            self._last_fn = self._fn_of.get(text, self._last_fn)         # a step a stage inserted has no entry: it belongs to the same tool
+            yield StepStarted(i, len(run), text, fn=self._last_fn)
             try:
                 result = thunk()
             except (ExecError, LinkError, CameraError) as e:

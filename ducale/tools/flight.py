@@ -7,6 +7,7 @@ import time
 
 from ..compact import fmt, need, noargs, num, numbers, optional_number
 from ..errors import ExecError
+from ..executor import shrinking
 from ..geometry import NAN, angle_diff, body_to_ne, ne_between, offset_latlon
 from ..registry import Arg, Compact, Tool, register
 
@@ -50,7 +51,8 @@ def _takeoff_run(ex, alt_m):
         ex.link.wait_until(lambda s: False, 0.6)   # PX4 sets the home altitude at arm: read it after, not before (it moved by up to 2.4 m)
         s = ex.link.state()
     ex.link.takeoff(s.home_amsl + alt_m)
-    ex.wait(lambda s: s.rel_alt >= alt_m - 0.5 and abs(s.vz) < 0.5, 20 + alt_m, "takeoff did not reach altitude")
+    ex.wait(lambda s: s.rel_alt >= alt_m - 0.5 and abs(s.vz) < 0.5, 20 + alt_m, "takeoff did not reach altitude",
+            progress=lambda s: s.rel_alt / alt_m if alt_m > 0 else 0.0)
     return f"at {ex.link.state().rel_alt:.1f} m"
 
 
@@ -63,7 +65,7 @@ def _land_check(sim, a, lim):
 
 def _land_run(ex):
     ex.link.land()
-    ex.wait(lambda s: not s.armed, 120, "landing did not complete")
+    ex.wait(lambda s: not s.armed, 120, "landing did not complete", progress=shrinking(lambda s: s.rel_alt))
     return "landed"
 
 
@@ -74,7 +76,8 @@ def _rtl_check(sim, a, lim):
 
 def _rtl_run(ex):
     ex.link.rtl()
-    ex.wait(lambda s: not s.armed, 300, "return-to-launch did not complete")
+    ex.wait(lambda s: not s.armed, 300, "return-to-launch did not complete",
+            progress=shrinking(lambda s: math.hypot(*ne_between(s.home_lat, s.home_lon, s.lat, s.lon)) + s.rel_alt))
     return "landed at home"
 
 
@@ -96,12 +99,26 @@ def hold_yaw(heading_deg):
     return math.radians(heading_deg if heading_deg <= 180 else heading_deg - 360)
 
 
+def compass(deg):
+    """The compass point of a heading: N, NE, E..."""
+    from .telemetry import COMPASS
+    return COMPASS[int((deg + 22.5) % 360 // 45)]
+
+
+def moved_text(forward_m, right_m, up_m):
+    """What a move did, in words: "backwards 50 m", "left 10 m", "forward 10 m and up 5 m"."""
+    parts = [f"{word} {abs(v):g} m" for v, word in ((forward_m, "forward" if forward_m > 0 else "backwards"), (right_m, "right" if right_m > 0 else "left"),
+                                                    (up_m, "up" if up_m > 0 else "down")) if abs(v) > 1e-9]
+    return " and ".join(parts) if len(parts) < 3 else ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
 def _move_run(ex, forward_m, right_m, up_m):
     """A translation only: the heading is held (see hold_yaw), whichever way the drone goes."""
     s = ex.link.state()
     n, e = body_to_ne(forward_m, right_m, s.heading)
     lat, lon = offset_latlon(s.lat, s.lon, n, e)
-    return ex.go(lat, lon, s.alt_amsl + up_m, yaw_rad=hold_yaw(s.heading))
+    ex.go(lat, lon, s.alt_amsl + up_m, yaw_rad=hold_yaw(s.heading))
+    return f"moved {moved_text(forward_m, right_m, up_m)}"
 
 
 def _goto_check(sim, a, lim):
@@ -113,7 +130,8 @@ def _goto_check(sim, a, lim):
 
 def _goto_run(ex, lat, lon, alt_m):
     s = ex.link.state()
-    return ex.go(lat, lon, s.alt_amsl if alt_m is None else s.home_amsl + alt_m)
+    ex.go(lat, lon, s.alt_amsl if alt_m is None else s.home_amsl + alt_m)
+    return f"flew to {lat:.6f}, {lon:.6f}" + ("" if alt_m is None else f" at {alt_m:g} m")
 
 
 def _goto_compact():
@@ -208,7 +226,7 @@ def _orbit_fly(ex, lat, lon, laps):
     counter = LapCounter(lat, lon, laps)
     lap_s = 2 * math.pi * radius / speed
     try:
-        ex.wait(counter.feed, laps * lap_s * 1.5 + 20, f"did not complete {'the lap' if laps == 1 else str(laps) + ' laps'}")
+        ex.wait(counter.feed, laps * lap_s * 1.5 + 20, f"did not complete {'the lap' if laps == 1 else str(laps) + ' laps'}", progress=lambda s: counter.fraction)
     except ExecError:
         ex.link.hold()                                                  # it is not circling as it should: do not leave it orbiting
         raise
@@ -250,7 +268,8 @@ def _alt_check(sim, a, lim):
 
 def _alt_run(ex, alt_m):
     s = ex.link.state()
-    return ex.go(s.lat, s.lon, s.home_amsl + alt_m, yaw_rad=hold_yaw(s.heading))
+    ex.go(s.lat, s.lon, s.home_amsl + alt_m, yaw_rad=hold_yaw(s.heading))
+    return f"altitude changed to {alt_m:g} m"
 
 
 def _rotate_check(sim, a, lim):
@@ -264,8 +283,8 @@ def _rotate_run(ex, yaw_deg, mode):
     target = (s.heading + yaw_deg) % 360 if mode == "relative" else yaw_deg % 360
     yaw_rad = math.radians(target if target <= 180 else target - 360)  # PX4 wants [-pi, pi]
     ex.link.reposition(s.lat, s.lon, s.alt_amsl, yaw_rad, ex.speed)
-    ex.wait(lambda s: angle_diff(s.heading, target) < 5, 20, "did not reach the heading")
-    return f"heading {target:.0f} deg"
+    ex.wait(lambda s: angle_diff(s.heading, target) < 5, 20, "did not reach the heading", progress=shrinking(lambda s: angle_diff(s.heading, target)))
+    return f"heading {target:.0f} deg ({compass(target)})"
 
 
 def _rotate_compact():
@@ -306,7 +325,7 @@ register(Tool("hover", "flight", "hold position", (), noargs("hover"), lambda a:
 register(Tool("move_relative", "flight", "move relative to the vehicle, metres",
               (Arg("forward_m", float, M), Arg("right_m", float, M), Arg("up_m", float, M)),
               numbers("mv", ("forward_m", "right_m", "up_m"), "mv F R U"),
-              lambda a: f"move forward {a['forward_m']:g} m, right {a['right_m']:g} m, up {a['up_m']:g} m",
+              lambda a: f"move {moved_text(a['forward_m'], a['right_m'], a['up_m']) or 'nowhere'}",
               run=_move_run, check=_move_check, needs_airborne=True,
               notes="forward, right and up in the body frame, e.g. `mv 10 0 0`",
               examples=(("go forward by 10m", "mv 10 0 0"), ("recule de 3 m", "mv -3 0 0"))))
@@ -332,8 +351,8 @@ register(Tool("set_altitude", "flight", "go to altitude A, metres above home", (
 register(Tool("rotate", "flight", "turn, relative or to an absolute heading",
               (Arg("yaw_deg", float, "deg"), Arg("mode", ["relative", "absolute"])),
               _rotate_compact(),
-              lambda a: (f"rotate {a['yaw_deg']:+g} degrees" if a["mode"] == "relative"
-                         else f"face heading {a['yaw_deg']:g} degrees"),
+              lambda a: (f"turn {abs(a['yaw_deg']):g}° {'right' if a['yaw_deg'] >= 0 else 'left'}" if a["mode"] == "relative"
+                         else f"face {a['yaw_deg']:g}° ({compass(a['yaw_deg'])})"),
               run=_rotate_run, check=_rotate_check, needs_airborne=True,
               notes="`rot`: positive is clockwise; `face`: 0 = north, 90 = east",
               examples=(("turn right 90 degrees", "rot 90"), ("face east", "face 90"))))

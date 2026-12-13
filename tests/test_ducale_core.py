@@ -241,5 +241,15 @@ class DroneChat(unittest.TestCase):
         link.hold()                                                            # Ctrl-C handler must not raise
 
 
+class MovedText(unittest.TestCase):
+    def test_a_move_is_told_in_words(self):
+        from ducale.tools.flight import moved_text
+        self.assertEqual(moved_text(-50, 0, 0), "backwards 50 m")
+        self.assertEqual(moved_text(0, -10, 0), "left 10 m")
+        self.assertEqual(moved_text(10, 0, 5), "forward 10 m and up 5 m")
+        self.assertEqual(moved_text(10, 3, -2), "forward 10 m, right 3 m and down 2 m")
+        self.assertEqual(moved_text(0, 0, 0.5), "up 0.5 m")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -88,6 +88,67 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("✓", text)
         self.assertRegex(text, r"\n\n✻ Done in \d+s · \d?\d:\d\d [AP]M$")
 
+    async def test_the_running_turn_is_the_result_sentences_then_the_running_step_then_next(self):
+        from ducale import events as ev
+        from ducale.tui import TurnView
+        app, _ = make_app()
+        async with app.run_test(size=(100, 30)) as pilot:
+            v = TurnView("take off, orbit the car, describe the scene")
+            app._append(v)
+            v.start()
+            v.apply(ev.ModelOutput(raw="takeoff;circle the car;vlm describe the scene"))
+            v.apply(ev.Plan(steps=["take off to 5 m", "orbit around 'the car'", "vlm query: describe the scene"]))
+            live = v.build().plain
+            self.assertRegex(live, r"^❯ take off, orbit the car, describe the scene\s*\n  ⎿ understood")      # right under the prompt, no blank line between
+            self.assertIn(": takeoff;circle the car;vlm describe the scene", live)
+            self.assertNotIn("safety check", live)
+            self.assertIn("\n  ⎿  Next steps:\n       ○ Take off to 5 m\n       ○ Orbit around 'the car'\n       ○ Vlm query: describe the scene", live)   # nothing runs yet
+            v.apply(ev.StepStarted(index=1, total=3, text="take off to 5 m", fn="takeoff"))
+            v.frame = 0
+            live = v.build().plain
+            self.assertRegex(live, r"\n● Taking off to 5 m… · \d+s")                         # the ● at the start of the line, and how long the step has run
+            self.assertIn("\n  ⎿  Next steps:\n       ○ Orbit around 'the car'\n       ○ Vlm query: describe the scene", live)     # the running step is not in the list any more
+            self.assertNotIn("%", live)                                              # no progress known yet
+            v.frame = 5
+            self.assertIn("\n  Taking off to 5 m…", v.build().plain)                         # the other half of the blink: no disk
+            v.set_progress(0.37)
+            v.frame = 0
+            self.assertIn("\n● Taking off to 5 m… [37%] · ", v.build().plain)
+            self.assertIn("Ducaling…", v.working_text().plain)                       # the line above the prompt stays the same
+            v.apply(ev.StepFinished(index=1, total=3, result="at 5.0 m"))
+            v.apply(ev.StepStarted(index=2, total=3, text="orbit around 'the car'", fn="orbit"))
+            live = v.build().plain
+            self.assertRegex(live, r"\n● I took off and climbed to 5\.0 m\n\n● Orbiting around the car… · ")   # the same ●, now solid, with the result; the running step under it
+            self.assertNotIn("Taking off", live)
+            self.assertNotIn("%", live)                                              # the progress of the step before is gone
+            v.set_progress(0.62)
+            self.assertIn("● Orbiting around the car… [62%]", v.build().plain)
+            v.apply(ev.StepFinished(index=2, total=3, result="orbited"))
+            v.apply(ev.StepStarted(index=3, total=3, text="vlm query: describe the scene", fn="ask_vlm"))
+            live = v.build().plain
+            self.assertIn("Asking the VLM: describe the scene…", live)
+            self.assertNotIn("Next steps:", live)                                          # nothing left to come
+            v.apply(ev.StepFinished(index=3, total=3, result="A room.", answer=True))
+            v.finish()
+            done = v.build().plain
+            self.assertNotIn("understood", done)                                     # gone when everything is done
+            self.assertNotIn("Next steps:", done)
+
+    async def test_a_tool_with_stages_lists_its_stage_lines(self):
+        from ducale import events as ev
+        from ducale.tui import TurnView
+        app, _ = make_app()
+        async with app.run_test(size=(100, 30)) as pilot:
+            v = TurnView("zoom on the man")
+            app._append(v)
+            v.start()
+            v.apply(ev.Plan(steps=["find the man", "zoom on it"]))
+            v.apply(ev.StepStarted(index=1, total=2, text="find the man", fn="zoom_on"))
+            v.frame = 0
+            self.assertIn("\n● Finding the man…", v.build().plain)
+            v.apply(ev.StepFinished(index=1, total=2, result="found"))
+            self.assertNotIn("find the man", v.build().plain)                         # a stage that says nothing leaves nothing behind
+
     async def test_each_result_appears_as_soon_as_its_step_is_done_while_the_turn_runs(self):
         from ducale import events as ev
         from ducale.tui import TurnView
@@ -101,13 +162,13 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             v.apply(ev.StepFinished(index=1, total=2, result="zoom x2"))
             v.apply(ev.StepStarted(index=2, total=2, text="vlm query: describe the scene"))
             live = v.build().plain
-            self.assertIn("\n\n● Camera zoom is now x2\n", live)                 # shown now, the second step is still running
-            self.assertIn("· step 2/2: vlm query: describe the scene", live)      # grey line for what runs
+            self.assertIn("\n\n● I zoomed the camera to x2\n", live)                 # shown now, the second step is still running
+            self.assertIn("● Asking the VLM: describe the scene…", live)               # the line for what runs
             self.assertNotIn("Done", live)
             v.apply(ev.StepFinished(index=2, total=2, result="A room.\ntiming", answer=True))
             v.finish()
             done = v.build().plain
-        self.assertTrue(done.startswith("❯ zoom x2 then describe the scene\n\n● Camera zoom is now x2\n\n● A room.\n\n✻ Done in"))
+        self.assertTrue(done.startswith("❯ zoom x2 then describe the scene\n\n● I zoomed the camera to x2\n\n● A room.\n\n✻ Done in"))
 
     async def test_the_prompt_sits_on_a_grey_band_as_wide_as_the_window_while_running_and_done(self):
         from ducale import events as ev
@@ -122,7 +183,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
                 if state == "done":
                     v.finish()
                 t = v.build()
-                first = t.plain.split("\n\n")[0].split("\n")
+                first = t.plain.rstrip("\n").split("\n\n")[0].split("\n")
                 self.assertGreaterEqual(len(first), 2)                                    # wrapped inside the band
                 self.assertTrue(all(len(l) == v.size.width for l in first), (state, [len(l) for l in first], v.size.width))
                 self.assertTrue(all("#373737" in str(sp.style) for sp in t.spans[:2 * len(first)]))
@@ -144,13 +205,23 @@ class Tui(unittest.IsolatedAsyncioTestCase):
 
     def test_finished_steps_read_as_plain_sentences_like_a_chat(self):
         from ducale.tui import say
-        for step, want in (({"text": "zoom camera to x3", "result": "zoom x3"}, "Camera zoom is now x3"),
-                           ({"text": "look up", "result": "looking up (zoom x3, the same)"}, "Camera now looks up"),
-                           ({"text": "zoom on", "result": "zoomed on 'videoprojector' (zoom x6.000)"}, "Zoomed on the videoprojector (x6)"),
-                           ({"text": "detect", "result": "found 1 'videoprojector'"}, "Found 1 videoprojector"),
+        for step, want in (({"text": "zoom camera to x3", "result": "zoom x3"}, "I zoomed the camera to x3"),
+                           ({"text": "look up", "result": "looking up (zoom x3, the same)"}, "I moved the camera view up"),
+                           ({"text": "zoom on", "result": "zoomed on 'videoprojector' (zoom x6.000)"}, "I zoomed on the videoprojector (x6)"),
+                           ({"text": "detect", "result": "found 1 'videoprojector'"}, "I found 1 videoprojector in the view"),
                            ({"text": "grab and encode the current view", "result": "encoded in 1.4 s"}, ""),      # a working stage says nothing
                            ({"text": "vlm query: x", "result": "A room.\nencode 1.4 s", "answer": True}, "A room."),
-                           ({"text": "take off to 10 m", "result": "at 10.0 m"}, "Took off, now at 10.0 m"),
+                           ({"text": "take off to 10 m", "result": "at 10.0 m"}, "I took off and climbed to 10.0 m"),
+                           ({"text": "rotate", "result": "heading 90 deg (E)"}, "I turned: I now face 90° (E)"),
+                           ({"text": "read the battery", "result": "battery 87%, 15.9 V", "answer": True}, "The battery is at 87% (15.9 V)"),
+                           ({"text": "read the altitude", "result": "12.3 m above home (502.3 m AMSL)", "answer": True}, "I am flying 12.3 m above home"),
+                           ({"text": "read the heading", "result": "90 deg (E)", "answer": True}, "I am facing 90° (E)"),
+                           ({"text": "land", "result": "landed"}, "I landed"),
+                           ({"text": "orbit", "result": "orbited 47.397800, 8.545700: 1 lap in 38 s (radius 20 m); holding position"}, "I flew 1 lap around 47.397800, 8.545700 in 38 s and I am holding position"),
+                           ({"text": "move backwards 50 m", "result": "moved backwards 50 m"}, "I moved backwards 50 m"),
+                           ({"text": "move left 10 m", "result": "moved left 10 m"}, "I moved left 10 m"),
+                           ({"text": "go to", "result": "flew to 47.397800, 8.545700 at 20 m"}, "I flew to 47.397800, 8.545700 at 20 m"),
+                           ({"text": "alt", "result": "altitude changed to 12 m"}, "I changed the altitude to 12 m"),
                            ({"text": "rotate 90", "result": "heading 90"}, "Heading 90")):
             self.assertEqual(say(step), want, step)
 
@@ -184,7 +255,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         async with app.run_test(size=(110, 40)) as pilot:
             await submit(app, pilot, "chain")
             text = app.transcript()
-        self.assertIn("Took off, now at 2.5 m", text)
+        self.assertIn("I took off and climbed to 2.5 m", text)
         self.assertIn("Grab and encode the current view", text)
         self.assertIn("Zoom the camera on 'the tree'", text)
         self.assertNotIn("↳", text)                                            # the link's messages are working, not a result
@@ -337,7 +408,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         app.executor.stop()                                  # as if Esc had been pressed during a camera call
         async with app.run_test(size=(110, 40)) as pilot:
             await submit(app, pilot, "up")
-            self.assertIn("Took off", app.transcript())
+            self.assertIn("I took off", app.transcript())
 
     async def test_up_and_down_walk_through_the_history_and_it_is_saved(self):
         with tempfile.TemporaryDirectory() as d:
@@ -503,6 +574,39 @@ class Tui(unittest.IsolatedAsyncioTestCase):
                 await pilot.pause(1.0)
                 self.assertIsInstance(agent.link, NoLink)
                 self.assertIn("went quiet", self._notes(app))
+
+    def test_a_plan_line_becomes_what_is_going_on(self):
+        from ducale.tui import ongoing
+        for line, want in (("turn 90° right", "Turning 90° right"), ("move backwards 50 m", "Moving backwards 50 m"), ("take off to 5 m", "Taking off to 5 m"),
+                           ("zoom camera to x2", "Zooming camera to x2"), ("face 180° (S)", "Facing 180° (S)"), ("go to altitude 12 m", "Going to altitude 12 m"),
+                           ("set speed to 5 m/s", "Setting speed to 5 m/s"), ("read the battery", "Reading the battery"), ("hold position", "Holding position"),
+                           ("return to launch", "Returning to launch"), ("stop tracking", "Stopping tracking"), ("look up with the camera (same zoom)", "Looking up with the camera (same zoom)"),
+                           ("grab and encode the current view", "Grabbing and encoding the current view"), ("detect 'the man' in it", "Detecting 'the man' in it"),
+                           ("vlm query: what is that", "Asking the VLM: what is that"), ("search for 'a car', turning right if needed", "Searching for 'a car', turning right if needed"),
+                           ("land here", "Landing here"), ("compute where 'the man' is on the ground", "Computing where 'the man' is on the ground")):
+            self.assertEqual(ongoing(line), want, line)
+
+    async def test_the_working_and_mode_lines_use_the_colours_of_claude_code(self):
+        from ducale import tui
+        from ducale.tui import TurnView
+        app, _ = make_app()
+        async with app.run_test(size=(100, 30)) as pilot:
+            v = TurnView("x")
+            app._append(v)
+            v.start()
+            v.frame = 0
+            t = v.working_text()
+            styles = {str(sp.style) for sp in t.spans}
+            self.assertIn("#d77757", styles)                                      # the orange of Claude's "Gusting…"
+            self.assertIn("#999999", styles)                                      # the grey of its "(12s)"
+            seen = set()
+            for frame in range(0, 60):                                            # the lighter shimmer sweeps across the word and leaves it
+                v.frame = frame
+                seen.add(any(str(sp.style) == "#eb9f7f" for sp in v.working_text().spans))
+            self.assertEqual(seen, {True, False})
+            mode = app._mode_text()
+            self.assertEqual([str(sp.style) for sp in mode.spans], ["#ffc107", "#999999"])        # "⏵⏵ auto mode on" in gold, the hints in grey
+            self.assertTrue(mode.plain.startswith("⏵⏵ auto mode on (shift+tab to cycle)"))
 
     async def test_a_running_command_shows_the_pulsing_ducaling_line(self):
         app, _ = make_app(SlowLink())
@@ -689,18 +793,19 @@ class TuiExamples(unittest.IsolatedAsyncioTestCase):
         v.apply(ev.Plan(steps=["take off to 15 m"]))
         v.apply(ev.StepStarted(index=1, total=1, text="take off to 15 m"))
         v.add_trace(["COMMAND_LONG MAV_CMD_NAV_TAKEOFF"])
-        v.set_detail("alt 8.2 m · TAKEOFF")
         live = v.build().plain
-        for want in ("safety check passed, plan of 1 step", "· step 1/1: take off to 15 m",
-                     "· sent COMMAND_LONG MAV_CMD_NAV_TAKEOFF  alt 8.2 m · TAKEOFF"):
+        self.assertNotIn("safety check passed", live)           # the plan being valid says nothing the pilot needs
+        for want in ("Taking off to 15 m…",
+                     "· sent COMMAND_LONG MAV_CMD_NAV_TAKEOFF"):
             self.assertIn(want, live)
-        self.assertLessEqual(live.count("\n  · "), TurnView.ACTIVITY_LINES)
+        self.assertNotIn("alt ", live)                          # no altitude or flight mode next to the step: the status bar has them
+        self.assertLessEqual(live.count("\n  · "), TurnView.ACTIVITY_LINES + 1)
         v.apply(ev.StepFinished(index=1, total=1, result="at 10.0 m"))
         v.finish()
         done = v.build().plain
-        self.assertNotIn("· step 1/1", done)                    # nothing transient is left
+        self.assertNotIn("Taking off to 15 m…", done)             # nothing transient is left
         self.assertNotIn("· sent", done)
-        self.assertIn("Took off, now at 10.0 m", done)          # the persistent result stays, as a sentence
+        self.assertIn("I took off and climbed to 10.0 m", done)          # the persistent result stays, as a sentence
 
     async def test_the_screen_starts_without_a_hint_and_the_prompt_sits_between_two_rules(self):
         app, _ = make_app()
@@ -708,6 +813,7 @@ class TuiExamples(unittest.IsolatedAsyncioTestCase):
             await pilot.pause(0.1)
             self.assertEqual(len(app.query("#log > *")), 0)
             self.assertEqual(str(app.query_one("#chevron", Static).render()).strip(), "❯")
+            self.assertEqual(app.query_one("#chevron", Static).styles.color.hex.lower(), "#ffffff")      # the chevron of the prompt is white
             box = app.query_one("#promptbox")
             self.assertEqual(box.styles.border_top[0], "solid")
             self.assertEqual(box.styles.border_bottom[0], "solid")

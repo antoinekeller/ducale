@@ -25,6 +25,7 @@ from . import connect
 from . import events as ev
 from . import netlink, status
 from .link import NoLink
+from .registry import TOOLS
 
 HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom on the car\", \"what is my battery?\"\n"
         "Esc or Ctrl-C: hold now (drops what is queued)      up/down: history      /examples: more to try\n"
@@ -44,9 +45,44 @@ LOGO = ("▀▛▘      ▝▜▀",              # a drone seen from the front i
         "  ▝█▀▀▀▀█▘  ")
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 STAR = "·✢✳✶✻✽✻✶✳✢"          # the glyph of the 'working' line, it grows and shrinks like a pulse (like Claude Code)
+BLINK_TICKS = 5                 # ticks (0.1 s) per phase of the blinking ● of a running step
 STAR_TICKS = 2                  # ticks (0.1 s) per frame
 WORKING = "Ducaling"
+# The colours of Claude Code's own spinner line and mode line, read from a screenshot of it (dark theme, 24-bit): the orange of "Gusting…" and its lighter
+# shimmer that sweeps across the word, the gold of "auto mode on", the grey of the hints around it.
+CLAUDE_ORANGE, CLAUDE_SHIMMER, AUTO_GOLD, HINT_GREY = "#d77757", "#eb9f7f", "#ffc107", "#999999"
+SHIMMER_WIDTH = 3                       # letters lit at a time
+SHIMMER_TICKS = 2                       # ticks (0.1 s) per letter of the sweep
+# The grey line of the running step, with a blinking ● at the start of the line, names what is going on ("Taking off…", with [37%] when the step can tell
+# how far it is). When the step is done the line is replaced by its result sentence with a solid ● ("Took off, now at 5.0 m"). Only for a tool that is a single
+# step; a tool with stages (zoom on an object...) keeps its stage lines.
+DOING = {"orbit": "Orbiting around {t}", "approach": "Getting closer to {t}"}      # the target without its quotes; every other step says its plan line as it goes: "Taking off to 5 m…"
 BULLET = os.environ.get("DUCALE_BULLET") or "●"      # the dot before each answer: Claude Code uses ● on Linux (⏺ on a Mac); DUCALE_BULLET=⏺ to try another
+
+
+GERUNDS = {"take": "Taking", "move": "Moving", "turn": "Turning", "face": "Facing", "zoom": "Zooming", "go": "Going", "set": "Setting", "look": "Looking",
+           "read": "Reading", "stop": "Stopping", "track": "Tracking", "hold": "Holding", "return": "Returning", "land": "Landing", "disarm": "Disarming",
+           "arm": "Arming", "orbit": "Orbiting", "get": "Getting", "locate": "Locating", "search": "Searching", "grab": "Grabbing", "detect": "Detecting",
+           "compute": "Computing", "find": "Finding", "start": "Starting", "encode": "Encoding", "fly": "Flying", "climb": "Climbing", "rotate": "Rotating",
+           "change": "Changing", "send": "Sending", "wait": "Waiting", "approach": "Approaching", "follow": "Following"}
+
+
+def ongoing(text):
+    """A plan line as what is going on now: "turn 90° right" -> "Turning 90° right", "move backwards 50 m" -> "Moving backwards 50 m"."""
+    first, _, rest = text.partition(" ")
+    if first == "vlm":                                           # "vlm query: what is that"
+        return "Asking the VLM:" + rest.partition(":")[2] if ":" in rest else "Asking the VLM"
+    word = GERUNDS.get(first.lower())
+    if word is None:                                             # a verb not in the table: the usual rules, else the line as it is
+        w = first.lower()
+        if not w.isalpha() or len(w) < 3:
+            return text[:1].upper() + text[1:]
+        word = (w[:-1] if w.endswith("e") and not w.endswith("ee") else w) + "ing"
+        word = word[:1].upper() + word[1:]
+    second, _, tail = rest.removeprefix("and ").partition(" ") if rest.startswith("and ") else ("", "", "")
+    if second.lower() in GERUNDS:                                # "grab and encode the view" -> "Grabbing and encoding the view"
+        return f"{word} and {GERUNDS[second.lower()].lower()} {tail}".rstrip()
+    return f"{word} {rest}".rstrip()
 
 
 def duration(secs):
@@ -60,14 +96,35 @@ def duration(secs):
 ICON = {"pending": ("○", "dim"), "running": ("▸", "bold yellow"), "done": ("✓", "green"), "failed": ("✗", "bold red")}
 
 
-SAY_RULES = (                                    # (regex on the step's result, sentence) for the results that read badly as they are
-    (r"^zoom x([\d.]+)$", lambda m: f"Camera zoom is now x{m.group(1)}"),
-    (r"^looking (up|down|center)\b", lambda m: f"Camera now looks {m.group(1)}"),
-    (r"^zoomed on '(.*)' \(zoom x([\d.]+)\)", lambda m: f"Zoomed on the {m.group(1)} (x{float(m.group(2)):g})"),
-    (r"^found (\d+) '(.*)'", lambda m: f"Found {m.group(1)} {m.group(2)}"),
-    (r"^closer to '(.*)': (.*)$", lambda m: f"Got closer to {m.group(1)}: {m.group(2)}"),
-    (r"^disarmed$", lambda m: "Disarmed"),
-    (r"^speed ([\d.]+) m/s$", lambda m: f"Speed set to {m.group(1)} m/s"),
+SAY_RULES = (                                    # (regex on the step's result, sentence) for the results that read badly as they are: first person, one fact
+    (r"^armed$", lambda m: "I armed the motors"),
+    (r"^disarmed$", lambda m: "I disarmed the motors"),
+    (r"^landed$", lambda m: "I landed"),
+    (r"^landed at home$", lambda m: "I flew back to the launch point and landed"),
+    (r"^holding position$", lambda m: "I am holding position"),
+    (r"^moved (.*)$", lambda m: f"I moved {m.group(1)}"),                                  # "I moved backwards 50 m", "I moved forward 10 m and up 5 m"
+    (r"^flew to (.*)$", lambda m: f"I flew to {m.group(1)}"),
+    (r"^altitude changed to (.*)$", lambda m: f"I changed the altitude to {m.group(1)}"),
+    (r"^heading (\d+) deg \((\w+)\)$", lambda m: f"I turned: I now face {m.group(1)}° ({m.group(2)})"),
+    (r"^speed ([\d.]+) m/s$", lambda m: f"I set the speed to {m.group(1)} m/s"),
+    (r"^zoom x([\d.]+)$", lambda m: f"I zoomed the camera to x{m.group(1)}"),
+    (r"^looking (up|down|center)\b", lambda m: f"I moved the camera view {m.group(1)}"),
+    (r"^zoomed on '(.*)' \(zoom x([\d.]+)\)", lambda m: f"I zoomed on the {m.group(1)} (x{float(m.group(2)):g})"),
+    (r"^found (\d+) '(.*)'", lambda m: f"I found {m.group(1)} {m.group(2)} in the view"),
+    (r"^closer to '(.*)': (.*)$", lambda m: f"I got closer to {m.group(1)}: {m.group(2)}"),
+    (r"^orbited ([\d.\-]+), ([\d.\-]+): (\d+) laps? in (\d+) s", lambda m: f"I flew {m.group(3)} lap around {m.group(1)}, {m.group(2)} in {m.group(4)} s and I am holding position"),
+    (r"^following '(.*)' with ", lambda m: f"I am following {m.group(1)} with the camera"),
+    (r"^stopped tracking '(.*)'", lambda m: f"I stopped tracking {m.group(1)}"),
+    (r"^was not tracking anything", lambda m: "I was not tracking anything"),
+)
+ANSWER_RULES = (                                 # the telemetry answers (not the VLM's, which are free text)
+    (r"^battery (.*?)(?:, ([\d.]+) V)?$", lambda m: f"The battery is at {m.group(1)}" + (f" ({m.group(2)} V)" if m.group(2) else "")),
+    (r"^([\d.\-]+) m above home", lambda m: f"I am flying {m.group(1)} m above home"),
+    (r"^GPS ([\d.\-]+), ([\d.\-]+), (\d+) satellites", lambda m: f"I am at {m.group(1)}, {m.group(2)} ({m.group(3)} satellites)"),
+    (r"^([\d.]+) m/s ground speed$", lambda m: f"I am going {m.group(1)} m/s"),
+    (r"^(\d+) deg \((\w+)\)$", lambda m: f"I am facing {m.group(1)}° ({m.group(2)})"),
+    (r"^(armed|disarmed)$", lambda m: f"The motors are {m.group(1)}"),
+    (r"^(\d+) m from home$", lambda m: f"I am {m.group(1)} m from home"),
 )
 
 
@@ -75,6 +132,10 @@ def say(step):
     """The sentence a finished step leaves in the transcript ('' = nothing: a working stage such as encoding the view)."""
     head = step["result"].split("\n")[0].strip() if step["result"] else ""
     if step.get("answer") and head:
+        for pattern, make in ANSWER_RULES:
+            m = re.match(pattern, head)
+            if m:
+                return make(m)
         return head                                              # the answer to a question, as it is
     if head.startswith("encoded in"):
         return ""
@@ -85,7 +146,7 @@ def say(step):
         if m:
             return make(m)
     if step["text"].startswith("take off") and head.startswith("at "):
-        return f"Took off, now {head}"
+        return f"I took off and climbed to {head[3:]}"
     text = head or step["text"]
     return text[:1].upper() + text[1:]
 
@@ -98,7 +159,10 @@ class TurnView(Static):
         self.line, self.t0, self.blocks, self.current, self.plan = line, None, [], None, []
         self.live, self.phase, self.began, self.frame, self.asking = False, "Understanding", time.monotonic(), 0, False
         self.elapsed, self.ended = None, ""        # set when the turn ends: "Done in 3s · 9:41 PM"
-        self.activity, self.detail = [], ""        # transient grey lines while the turn runs (the last few steps, and a live value); gone when it ends
+        self.step_began = 0.0
+        self.understood = ""                       # "understood in 52 ms: takeoff 5;zoom 2": the model's answer, a grey line while the turn runs
+        self.progress = None                       # how far the running step is (0..1) when it can say
+        self.activity = []                         # transient grey lines under the running step (the MAVLink a simulated link sent); gone when it ends
         self.update(self.build())
 
     # -- the running indicator: a spinner, what is going on, how long, and how to stop it (like Claude Code)
@@ -106,18 +170,16 @@ class TurnView(Static):
 
     def start(self):
         self.live, self.began = True, time.monotonic()
-        self.note("asking the model")
         self.update(self.build())
 
     def note(self, text):
-        """One more transient line (what ducale is doing right now); only the last few are kept, and none survives the turn."""
+        """One more transient line under the running step; only the last few are kept, and none survives the turn."""
         self.activity = (self.activity + [text])[-self.ACTIVITY_LINES:]
-        self.detail = ""
 
-    def set_detail(self, text):
-        """A live value that updates in place on the last transient line (altitude while climbing...)."""
-        if self.live and text != self.detail:
-            self.detail = text
+    def set_progress(self, fraction):
+        """How far the running step is (0..1), shown as [37%] at the end of its grey line."""
+        if self.live and self.current is not None and self.current["status"] == "running" and fraction != self.progress:
+            self.progress = fraction
             self.update(self.build())
 
     def finish(self):
@@ -141,11 +203,10 @@ class TurnView(Static):
         elif isinstance(e, ev.ModelOutput):
             self.phase = "Checking the plan"
             self.blocks.append(("understood", e.raw, None if self.t0 is None else (e.t - self.t0) * 1000))
-            self.note("understood" + ("" if self.t0 is None else f" in {(e.t - self.t0) * 1000:.0f} ms") + f": {e.raw}"[:100])
+            self.understood = "understood" + ("" if self.t0 is None else f" in {(e.t - self.t0) * 1000:.0f} ms") + f": {e.raw}"[:100]
         elif isinstance(e, ev.Plan):
             self.plan = [{"text": t, "status": "pending", "result": "", "trace": []} for t in e.steps]
             self.blocks.append(("plan", self.plan))
-            self.note(f"safety check passed, plan of {len(e.steps)} step{'s' if len(e.steps) != 1 else ''}")
         elif isinstance(e, ev.PlanChanged):                    # steps added after the one that just finished: the plan block is the same list
             self.plan[e.index:e.index] = [{"text": t, "status": "pending", "result": "", "trace": []} for t in e.steps]
         elif isinstance(e, ev.Declined):
@@ -154,10 +215,15 @@ class TurnView(Static):
             self.current = self.plan[e.index - 1]
             self.current["status"] = "running"
             self.phase = e.text
-            self.note(f"step {e.index}/{e.total}: {e.text}")
+            self.progress, self.activity = None, []
+            self.step_began = time.monotonic()
+            single = e.fn in DOING and (e.fn not in TOOLS or TOOLS[e.fn].stages is None)      # a tool with stages keeps its stage lines
+            found = re.search(r"'(.*)'", e.text) or re.search(r"around (.*)$", e.text)           # the object ('the car') or the coordinates of `orbit LAT LON`
+            target = found.group(1) if found else "the object"
+            self.current["doing"] = (DOING[e.fn].format(t=target) if single else ongoing(e.text)) + "…"
         elif isinstance(e, ev.StepFinished):
             self.plan[e.index - 1].update(status="done", result=e.result, answer=e.answer)
-            self.note(f"done: {e.result}"[:100])
+            self.progress, self.activity = None, []
         elif isinstance(e, ev.StepFailed):
             self.plan[e.index - 1].update(status="failed", result=e.error)
             self.blocks.append(("note", "bold red", "stopped: the remaining steps were skipped"))
@@ -266,6 +332,8 @@ class TurnView(Static):
         t = self._prompt_text()
         t.append("\n")                                       # a blank line after what was typed
         parts, stopped = self._parts()
+        if self.live and self.understood:                      # grey, right under what was typed; gone when the turn ends
+            t.append(f"  ⎿ {self.understood}\n", style="dim")
         for part in parts:
             t.append("\n")
             t.append_text(part)
@@ -279,12 +347,23 @@ class TurnView(Static):
             t.append("\n\n? ", style="bold yellow")
             t.append("Run this plan?", style="bold")
             t.append("  Enter or y = yes · n or Esc = no", style="dim")
-        elif self.live:
-            for i, line in enumerate(self.activity):
-                last = i == len(self.activity) - 1
-                t.append(f"\n  · {line}", style="dim")
-                if last and self.detail:
-                    t.append(f"  {self.detail}", style="dim italic")
+        elif self.live:                                        # the running step (a blinking ●), then what comes next
+            pending = []
+            for step in self.plan:
+                if step["status"] == "running":                # the ● at the start of the line blinks, then the result sentence above takes its place, solid
+                    mark = "●" if self.frame // BLINK_TICKS % 2 == 0 else " "
+                    t.append(f"\n{mark} {step.get('doing', step['text'] + '…')}", style="dim")
+                    if self.progress is not None:
+                        t.append(f" [{int(self.progress * 100)}%]", style="dim")
+                    t.append(f" · {duration(time.monotonic() - self.step_began)}", style="dim")
+                    for line in self.activity:
+                        t.append(f"\n  · {line}", style="dim")
+                elif step["status"] == "pending":
+                    pending.append(step["text"])
+            if pending:                                        # what comes after the running step: ⎿  Next steps:, then one line each
+                t.append("\n  ⎿  Next steps:", style="dim")
+                for text in pending:
+                    t.append(f"\n       ○ {text[:1].upper() + text[1:]}", style="dim")
         elif self.ended:
             secs = 0 if self.elapsed is None else self.elapsed
             t.append(f"\n✻ {'Stopped' if stopped else 'Done'} in {duration(secs)} · {self.ended}", style="dim")
@@ -293,9 +372,12 @@ class TurnView(Static):
     def working_text(self):
         """The 'Ducaling… (3s)' line: the app draws it just above the prompt, not inside the transcript."""
         t = Text()
-        t.append(f"{STAR[self.frame // STAR_TICKS % len(STAR)]} ", style="bold yellow")
-        t.append(f"{WORKING}…", style="yellow")
-        t.append(f" ({duration(time.monotonic() - self.began)})", style="dim")
+        t.append(f"{STAR[self.frame // STAR_TICKS % len(STAR)]} ", style=CLAUDE_ORANGE)
+        word = f"{WORKING}…"
+        lit = self.frame // SHIMMER_TICKS % (len(word) + 8) - SHIMMER_WIDTH          # the highlight enters from the left, leaves on the right, then a pause
+        for i, ch in enumerate(word):
+            t.append(ch, style=CLAUDE_SHIMMER if lit <= i < lit + SHIMMER_WIDTH else CLAUDE_ORANGE)
+        t.append(f" ({duration(time.monotonic() - self.began)})", style=HINT_GREY)
         return t
 
 
@@ -308,7 +390,7 @@ class DucaleApp(App):
     TurnView { margin-bottom: 1; }
     #working { height: auto; margin: 0 1; }
     #promptbox { height: 3; margin: 0 1; border-top: solid gray; border-bottom: solid gray; }
-    #chevron { width: 2; height: 1; color: $accent; text-style: bold; }
+    #chevron { width: 2; height: 1; color: white; text-style: bold; }
     #prompt { border: none; padding: 0; height: 1; background: transparent; }
     #prompt:focus { border: none; background: transparent; }
     #status { width: auto; max-width: 60%; height: auto; padding: 0 1; text-align: right; }
@@ -558,8 +640,8 @@ class DucaleApp(App):
         """The mode line; 'esc to interrupt' only while a command runs (otherwise there is nothing to interrupt)."""
         stop = " · esc to interrupt" if self.busy else ""
         if self.agent.manual:
-            return Text.assemble(("⏸ manual mode", "yellow"), (f": asks before takeoff, land, move, turn… (shift+tab to cycle){stop}", "dim"))
-        return Text.assemble(("⏵⏵ auto mode on", "yellow"), (f" (shift+tab to cycle){stop}", "dim"))
+            return Text.assemble(("⏸ manual mode", AUTO_GOLD), (f": asks before takeoff, land, move, turn… (shift+tab to cycle){stop}", HINT_GREY))
+        return Text.assemble(("⏵⏵ auto mode on", AUTO_GOLD), (f" (shift+tab to cycle){stop}", HINT_GREY))
 
     def action_cycle_mode(self):
         self.agent.manual = not self.agent.manual
@@ -743,10 +825,10 @@ class DucaleApp(App):
             pass
 
     def _live_detail(self, st):
-        """The live value next to the transient line of the step that waits for the vehicle."""
+        """The progress of the step that waits for the vehicle ([37%] on its line); no altitude or flight mode here, the status bar has them."""
         view = getattr(self, "_view", None)
         if view is not None and self.busy and st is not None:
-            view.set_detail(f"alt {st.rel_alt:.1f} m · {st.mode}")
+            view.set_progress(getattr(self.executor, "progress", None))
 
     def _poll(self):
         if not self.busy:

@@ -114,6 +114,7 @@ class StepStarted(Event):
     total: int
     text: str
     t: float = field(default_factory=time.time)
+    fn: str = ""                  # the tool this step belongs to (the TUI names what is going on from it: "Taking off", "Asking the VLM")
 
 
 @dataclass

@@ -49,7 +49,7 @@ def _query_run(ex, what):
 
 
 register(Tool("query", "telemetry", "ask the autopilot", (Arg("what", QUERY_WHAT),),
-              word("q", "what", "q WHAT"), lambda a: f"read {a['what']}", run=_query_run,
+              word("q", "what", "q WHAT"), lambda a: "read " + {"gps": "the GPS position", "altitude": "the altitude", "battery": "the battery", "speed": "the ground speed", "heading": "the heading", "flight_mode": "the flight mode", "home_distance": "the distance to home", "armed": "the armed state", "time": "the time"}.get(a["what"], a["what"]), run=_query_run,
               notes="WHAT is one of " + ", ".join(f"`{w}`" for w in QUERY_WHAT) + "; answered from telemetry (`time` is the clock of the machine ducale runs on, with the date and the day, and needs no vehicle)",
               examples=(("what is my altitude?", "q altitude"), ("what's the battery level?", "q battery"),
                         ("what time is it?", "q time"), ("quel jour on est ?", "q time"))))

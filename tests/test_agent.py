@@ -280,3 +280,55 @@ class PilotTakeover(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StepProgress(unittest.TestCase):
+    """What the TUI shows while a step runs: the tool of the step (StepStarted.fn) and how far along it is (Executor.progress)."""
+
+    def test_a_step_names_its_tool(self):
+        link = DryRunLink(echo=False)
+        got = [e for e in Agent(Model({"go": "takeoff 5;zoom 2;vlm what is that"}), link, Executor(link, DryRunCamera()), Limits()).handle("go") if isinstance(e, ev.StepStarted)]
+        self.assertEqual([e.fn for e in got], ["takeoff", "zoom", "ask_vlm"])
+
+    def test_the_flying_stages_of_a_tool_with_stages_have_their_own_name(self):
+        from ducale.agent import STAGE_FN
+        self.assertEqual(dict(STAGE_FN), {"orbit around '": "orbit", "get closer to '": "approach"})
+        link = DryRunLink(echo=False)
+        ag = Agent(Model({"go": "circle the car"}), link, Executor(link, DryRunCamera()), Limits())
+        ag._steps([{"fn": "orbit_object", "args": {"target": "the car"}}])
+        self.assertEqual(ag._fn_of["orbit around 'the car'"], "orbit")
+        self.assertEqual(ag._fn_of["grab and encode the current view"], "orbit_object")
+
+    def test_progress_is_the_share_of_the_gap_that_is_gone(self):
+        from ducale.executor import shrinking
+        f = shrinking(lambda s: s)                          # the "state" is the remaining distance
+        self.assertEqual([f(10.0), f(5.0), f(2.5), f(0.0)], [0.0, 0.5, 0.75, 1.0])
+
+    def test_wait_reports_the_progress_and_ignores_an_unknown_one(self):
+        link = DryRunLink(echo=False)
+        ex = Executor(link)
+        seen = []
+
+        def wait_until(pred, timeout, period=0.2):
+            for alt in (0.0, 2.5, 5.0):
+                link.s.rel_alt = alt
+                done = pred(link.s)
+                seen.append(ex.progress)
+                if done:
+                    return True
+            return False
+        link.wait_until = wait_until
+        ex.wait(lambda s: s.rel_alt >= 5.0, 5, "x", progress=lambda s: s.rel_alt / 5.0)
+        self.assertEqual(seen, [0.0, 0.5, 1.0])
+        ex.progress = None
+        link.wait_until = lambda pred, timeout, period=0.2: pred(link.s)
+        ex.wait(lambda s: True, 5, "x", progress=lambda s: float("nan"))
+        self.assertIsNone(ex.progress)                       # NaN (no home position, no fix): unknown, not 100 %
+
+    def test_the_progress_of_a_step_is_cleared_when_the_next_one_starts(self):
+        link = DryRunLink(echo=False)
+        ex = Executor(link, DryRunCamera())
+        ex.progress = 0.9
+        for e in Agent(Model({"go": "zoom 2;zoom 1"}), link, ex, Limits()).handle("go"):
+            if isinstance(e, ev.StepStarted):
+                self.assertIsNone(ex.progress)
