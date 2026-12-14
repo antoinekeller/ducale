@@ -158,6 +158,109 @@ Localization
   Ideas: the direction and the angle in the sentence ("search to the left", "look behind you for ..."), a vertical search (the camera has no tilt), more views when the field of view is narrower, search while holding a larger area (move, then turn), and "search then" shortcuts ("look for the person and orbit it" is already two tools chained).
 
 Perception
+- **Is there room for the original bf16 moondream2 now that VLM + Qwen + CUDA are one process? (asked 2026-12-14; from the numbers in docs/drone-ai.md and
+  docs/vlm-speed.md, not re-measured).** The case for it: the int8 path dequantises every weight on every forward pass, so a token costs 446 ms against 71 ms in
+  bf16 and a short question on an encoded image 5.9 s against 1.0 s (image encoding 2.2 s against 1.7 s): VLM answers, `detect` and `track` all get faster.
+  The cost: bf16 uses 4.20 GB against 2.95 GB (about **1.25 GB more**; `--no-int8` says about 1.3 GB). Today the server uses 6.5 to 6.6 GB with
+  `MemAvailable` at 780 to 830 MB, so as it stands **it does not fit** (about 0.5 GB short), and the first test that loaded a full second fp16 copy made the
+  board unresponsive and reboot. Where 0.5 GB or more could come from, to measure one by one: stopping the desktop session on the Jetson (the 2.3 GB baseline
+  includes it; the board is headless in flight), Qwen with int8 linears (-0.35 GB, but it costs speed and was left off), the KV cache (about 400 MB, sized for
+  what length?), the video pipeline's buffers and the tracker's 50 MB ring, swap/zram as a safety net (not a plan: it would stall the model), and the middle
+  road in docs/vlm-speed.md: weight-only int8 or fp8 with a **fast kernel** instead of today's dequantise-on-access, which would keep the memory and get most of
+  the speed. Run it only with the memory watchdog (`--watchdog-mb`) on, and check the 12-13 freezes first (memory pressure was one hypothesis).
+- **Undistort the video with the intrinsics? And the video recording: both to investigate with care (asked 2026-12-14; nothing measured).** The
+  intrinsics exist (docs/calibration.md, a fisheye model). Question: should the stream (and the tracker's frames) be undistorted, at what CPU/RAM cost on the
+  Orin Nano, which is already at its limit (x264 ultrafast on the CPU, Qwen + VLM in 7.6 GB, a freeze under memory pressure is one hypothesis for the 12-13 link
+  losses). Notes from what I know, to be checked on the board: the ISP of the Orin Nano is for **CSI** cameras (Argus); a **USB** camera does not go through
+  it, its image processing (exposure, white balance, sharpness) is done inside the camera and is only reachable through the UVC controls (`v4l2-ctl`,
+  as `video-streaming.service` already does for contrast and sharpness), so there is probably nothing of the Jetson's ISP to use. What the Jetson has is the
+  JPEG engine (decode, used now) and the VIC (crop and scale, used now); the VIC does no lens undistortion as far as I know. Candidates for the undistortion:
+  a precomputed remap on the GPU (OpenCV CUDA `remap`, or DeepStream's `nvdewarper`), or doing it only where it matters (undistort the few points the
+  localization uses instead of the picture: nearly free, and the geometry already accounts for it) and the tracker's 960 x 540 grey frames only. To measure
+  first: the CPU/GPU/RAM cost of each, and whether the distortion changes anything we use (localization error, tracking) before paying for it.
+  **Video recording** (dropped from the tracker work on purpose): useful to replay and tune trackers and to debug flights, but it costs CPU (an encode),
+  RAM (buffers) and disk. To investigate: record the camera's MJPEG as it comes (no decode or encode, so almost no CPU, but ~10-20 MB/s of disk) or the
+  1280 x 720 stream's H.264 (free: already encoded, ~4-5 GB an hour), segmented files so that a power cut loses little, a free-space guard that stops the
+  recording, only while armed or on request, and a measurement of the video frame rate and the free memory with it on, before deciding.
+- **The VLM's KV cache: memory and speed (asked 2026-12-14; nothing measured).** It is created at the first encode and takes about 400 MB
+  (docs/drone-ai.md), so it is part of the memory question just above. To look at: how long a context it is sized for against what we really use (an image
+  is about 730 tokens, a question and an answer a few dozen; a smaller allocation frees memory at once); a KV cache in fp8 or int8 (half the memory, a little
+  accuracy to check); and the speed side, where the cache can save work: (1) the image prefill (730 tokens, 0.6 s in bf16, 0.96 s in int8) is paid for every
+  question, so several questions on the same encoded image (`describe`, then `how many`, then `detect`) could reuse the cached image prefix instead of
+  recomputing it (to check what moondream's `encode_image` and `query` already keep); (2) the same idea for Qwen, whose system prompt and chat template are
+  identical for every command, so their KV could be computed once at start-up (docs/drone-ai.md notes it, not done; the prefill is about 110 ms of the 146 ms
+  of a `land`); (3) the 446 ms a token of the int8 path is not a cache problem (it is the dequantisation), so the cache will not fix that one. Measure how
+  much each of these saves on a real session before building any.
+- **"record video" / "stop video recording" typed in ducale (asked 2026-12-14; not started).** An on-demand recording instead of an always-on one, which
+  answers most of the CPU, RAM and disk worry of the recording entry above: nothing runs until the pilot asks. What it would take: two new tools
+  (`record` and `stop_record`, with the verbs in `ducale/language.py`), the sentences in the command model's data (then a retrain and the acceptance and
+  safety gates: "record video", "start recording", "stop the recording", "stop recording" must not collide with `untrack`, `hover` or a hold), a
+  `POST /record` and `/record/stop` on the video service (a recording branch with a valve, closed until asked, like the tracker's), the status bar line
+  ("recording 02:13") and a result sentence ("I started recording" / "I stopped recording, 412 MB"). Questions: what to record (the camera's MJPEG
+  as it comes, or the 1280 x 720 stream's H.264; whole view or the current crop), where (the Jetson's disk, segmented files named by the session time so
+  they line up with the ducale log and the tlog), a free-space guard that stops it by itself (and says so), a maximum length, and what happens when
+  ducale closes or the drone lands (keep recording, or stop?). Both commands are not flight commands, so they are safe to chain ("take off then record
+  video"). Measure the frame rate and the free memory with it running before deciding the format.
+- **Rethink the radio link (asked 2026-12-14; nothing decided, nothing tested).** What is liked: Wi-Fi is convenient, the laptop is the ground unit, no extra
+  box on the ground. What is not: (1) the **range** (a 5 GHz access point, channel 36, on a USB dongle: `wlan1`, a BrosTrend AXE3000 (WiFi 6E, tri-band, USB 3.0, MediaTek MT7921AU, external antenna, about 91 x 58 x 93 mm; the weight
+  found online, 30 g, is unverified: weigh it); 5 GHz carries less far than 2.4 GHz and
+  does not like obstacles; the field tests stopped at 10 to 50 m: docs/network.md), (2) the **big USB dongle** hanging on the drone, which unbalances it (the
+  Jetson's own M.2 Wi-Fi card, `wlP1p1s0`, is the client of the home network; to check why the access point is not on it: AP mode, 5 GHz or antenna limits).
+  What the link has to carry: MAVLink (a few tens of kbit/s, the critical part: the pilot must never lose it), the 10 Mbit/s H.264 view, the ssh session of
+  ducale, QGC. Options to compare, each with what it keeps and what it loses:
+  (a) **keep Wi-Fi, fix the antennas**: a directional or higher-gain antenna on the laptop side (a USB Wi-Fi adapter with a panel or Yagi antenna), a real
+  antenna on the drone instead of the dongle's, 2.4 GHz for range (slower, more crowded) or a lower video bitrate with distance; cheapest, still limited to a few hundred metres at best;
+  (b) **move the access point onto the Jetson's own M.2 card** with an external antenna on a short cable (no dongle at all), if the card and driver can do AP mode at the
+  power and band wanted. A candidate found online (2026-12-14): Yahboom's "8822CE NGW" M.2 card for the Jetson (Realtek RTL8822CE, 2x2 802.11ac, 2.4 and 5 GHz,
+  Bluetooth, two 3 dBi rotating antennas on short pigtails, about 10 USD; the seller says plug and play on JetPack 6, the reviews are Nano B01 ones from 2021).
+  Notes: the Orin Nano dev kit already comes with an M.2 Wi-Fi card that is, I believe, this same chip (an AzureWave module, RTL8822CE; to confirm with
+  `lspci` and `iw dev` on the Jetson), so this is probably **the same radio as the one already on the board with better antennas, not a better radio**; 802.11ac
+  is slower than the dongle's WiFi 6E, but range is mostly transmit power (set by the regulations, about the same for both), antenna gain and where the
+  antennas sit, not the standard; the gain would come from getting the antennas out to the airframe (away from the heatsink and carbon) and from the ground antenna.
+  To check on the Jetson, read-only: `iw list` ("valid interface combinations" shows whether AP mode works on that card and with what), `iw reg get`, the driver
+  in use (`lsmod`, `dmesg`), and an AP test on it on the bench before a flight. The weight gain is real: the card and two antennas weigh a few grams and sit on the
+  carrier, against a dongle of about 30 g hanging off a USB port;
+  (c) **split the link**: MAVLink on a long-range telemetry radio (868 or 915 MHz, SiK or ELRS-style, a few grams, kilometres) so control never depends on
+  Wi-Fi, and Wi-Fi only for video and the ducale session at short range; the cost is a ground radio on a USB port of the laptop (a small module, not a ground unit)
+  and the TUI/QGC pointing at it; the best answer to "I must always have control";
+  (d) **a long-range IP radio** (a Wi-Fi-like or mesh module made for drones: more power, better antennas, kilometres; light ones exist, they are expensive and
+  have a ground side);
+  (e) **cellular (4G/5G)** modem on the drone: no range limit where there is coverage, but latency and drop-outs, an operator subscription, a relay or VPN to
+  reach the drone from the laptop, and rules of use; to think about for beyond-line-of-sight only;
+  (f) **Wi-Fi HaLow (802.11ah, 900 MHz)**: long range and one radio, but a few Mbit/s, so no 10 Mbit/s video (lower bitrate or a smaller picture).
+  Things to measure before choosing: the real range and throughput of today's link (iperf and the RSSI against distance, on the ground and in flight, and the
+  12-13 stalls, which a radio problem could also explain), the dongle's weight and where the balance moves, and how much of the link the video really needs
+  (10 Mbit/s today, lower with a smaller picture or the tracking done on board, as it now is). Check the legal side of any transmitter (power and band) for where it flies.
+- **Buy a CSI camera with a smaller field of view? (asked 2026-12-14; a purchase to think about, nothing tested).** Why it could pay: with a narrower lens
+  the same pixels cover fewer degrees, so a person or a car far away is bigger in the picture (the VLM's `detect`, the tracker and the localization all work
+  better on more pixels), where today the "zoom" is a crop of a wide 4K picture. A CSI sensor also goes through the Jetson's ISP (Argus: debayer, denoise,
+  auto-exposure in hardware), gives raw frames with a lower latency and no MJPEG (no JPEG decode, which frees the JPEG engine and some memory bandwidth),
+  and it answers the earlier "is there an ISP" question: yes, for CSI only. What it costs and what to check first: (1) a narrower view means the object
+  leaves the picture faster and the vibration is magnified, so tracking gets harder, not easier, unless the stabilisation is solved (the whole-view
+  fallback of `zoom_on` / `search` would find less); (2) **everything calibrated for this camera is redone**: the intrinsics (docs/calibration.md),
+  `camera_model.json` (mount tilt, offsets), and the geometry that assumes a field of view; (3) the video pipeline is written for a 3840 x 2160 MJPEG USB source
+  (`v4l2src` + `nvv4l2decoder mjpeg=1`): a CSI source is `nvarguscamerasrc` (NVMM, no decode), a different front end and probably simpler, but the crop and
+  snapshot branches and the 4K assumptions (`SRC_W`, `SRC_H`) have to follow; (4) the Orin Nano carrier board's CSI connector (which one, how many lanes) and
+  the **flat cable length** (CSI cables are short, around 15 to 30 cm, against a USB cable): where the camera sits on the airframe; (5) driver support in the
+  installed JetPack: a sensor with a driver in JetPack or from the vendor for this L4T release (the IMX477 with a swappable M12 or CS lens is the usual
+  choice; to confirm before buying), and rolling shutter under vibration; (6) the cheaper first experiment: if the current USB camera has a **swappable lens**
+  (M12), a narrower lens is a few euros and keeps the whole pipeline; also keep in mind what the digital zoom already gives: the x3 view is a 1:1 crop of the
+  sensor, 1280 pixels across the view, whereas a lens 3 times narrower would put 3840 pixels across that same angle (3 times the detail on the target, if the
+  lens is sharp enough: the present lens's real resolution at the edge is not known). Decide with a measurement: at the
+  distances flown, how many pixels is the target at x1, x3 and with a narrower lens, and where do `detect` and the tracker stop working.
+- **Try CSRT for the tracker (asked 2026-12-14).** The Jetson's OpenCV (JetPack, 4.8.0) has no CSRT or KCF, so `track` has been running on MIL, the weakest of
+  the three; every flight so far, including the one where tracking failed, used it (to confirm: `track` says which tracker it started, and `GET /track` shows it).
+  The code already prefers a contrib build put in `~/drone-ai/pylib` (`opencv_dir()` in `ducale/tracking.py`; the video service imports the same code from
+  `$DUCALE_HOME`, so it sees it too), nothing else to change. How to get it there, in order of preference (nothing of this was run, the Jetson was off):
+  (1) **download on the laptop, copy to the board** (the Jetson may have no internet on the hotspot):
+  `pip download --no-deps --only-binary=:all: --platform manylinux2014_aarch64 --python-version 3.10 --implementation cp --abi cp310 opencv-contrib-python-headless==4.8.1.78 -d /tmp/wheels`,
+  then `scp` the wheel and, on the Jetson, `pip3 install --target ~/drone-ai/pylib --no-deps /path/to/the.whl`; (2) the same `pip3 install` directly if the
+  Jetson has internet over USB. Notes: pin a version close to JetPack's 4.8.0 and **numpy 1.x** (a wheel built for numpy 2 breaks on the system numpy: `--no-deps`
+  keeps the system one, so check `import cv2` works); the board's python is 3.10 on L4T R36 (to confirm with `python3 --version`); use the **headless** wheel (no GUI
+  libraries); it is CPU-only OpenCV, which is all the tracker needs (the system OpenCV stays for everything else, as it is not replaced); the folder is
+  isolated, so removing `pylib` undoes it. Then compare MIL, KCF and CSRT on the same recorded clips (this is where a recording helps), CSRT being
+  slower per frame (check the frame rate on the board: the tracker now sees 20 frames a second).
+  Alternative if the wheel does not work: build OpenCV with the contrib modules on the Jetson (hours, and memory-hungry on this board: avoid).
 - **Tracking: first version done (`track X`, `untrack`; docs/ducale.md); v11 understands it (92.8 % on its test rows); needs deploying and a try on the real
   Jetson.** The data is in the generator (`gen_track`: EN and FR, "track the person", "suis la voiture", "start the tracking on the bike",
   "follow the car", about 60 % things that move; `gen_untrack`; chains such as "take off then track the person"). Not run on the Jetson yet: to
