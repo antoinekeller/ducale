@@ -61,21 +61,6 @@ def _zoom_on_check(sim, a, lim):
         return f"zoom target {t!r} must start with a letter or a digit and not contain ; \" \\ or control characters"
 
 
-def _zoom_on_run(ex, target):
-    cam = ex.require_camera()
-    ex.stop_tracking("another camera command")
-    try:
-        res = cam.zoom_on(target)
-    except CameraError as e:
-        raise ExecError(str(e)) from None
-    if res.get("dry_run"):
-        return f"dry run, not sent{_sent(cam)}"
-    found = res.get("found", 0)
-    view = res.get("view", {})
-    where = f" (zoom x{view['zoom']:g})" if "zoom" in view else ""
-    return f"found {found} '{res.get('target', target)}', zoomed{where}{_sent(cam)}"
-
-
 def _cam(fn, *args):
     try:
         return fn(*args)
@@ -84,8 +69,7 @@ def _cam(fn, *args):
 
 
 def _zoom_stages(a, mode="zoom"):
-    """The stages of zoom_on (encode what the stream shows, detect the target, zoom on it): the camera API's POST /zoom_on does the same in one call (and
-    refines the position with a second pass, which ducale does not); here every part is a request and a step (the geometry is in
+    """The stages of zoom_on (encode what the stream shows, detect the target, zoom on it): every part is a request and a step (the geometry is in
     ducale/zoom.py). mode "track" is the plan of `track`: the same two first steps (on the largest match, not on every match), then
     a third that starts following the object and zooms on it as the tracker's first move (ducale/tracking.py: the tracker looks at the whole
     field of view, so the zoom changes nothing for it, and starting it right after the VLM's answer leaves the least to catch up on); a recorder takes pictures from before the encode request so that the
@@ -254,6 +238,10 @@ def _zoom_stages(a, mode="zoom"):
 
 def _zoom_on_stages(a):
     return _zoom_stages(a)
+
+
+def _zoom_on_run(ex, target):
+    return _run_stages(ex, _zoom_on_stages({"target": target}))
 
 
 def _track_stages(a):

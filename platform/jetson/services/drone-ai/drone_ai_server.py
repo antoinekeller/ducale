@@ -77,7 +77,7 @@ if args.watchdog_mb:
             time.sleep(0.3)
     threading.Thread(target=_watchdog, daemon=True).start()
 
-import msgpack, torch, cv2, numpy as np
+import msgpack, torch, numpy as np
 from PIL import Image
 from vlm_api import VlmApi
 say("imports done")
@@ -159,22 +159,7 @@ def _slot_set(embeds, image):
     global image_embeds, original_image
     image_embeds, original_image = embeds, image
 
-def draw_boxes(pil_image, objects, label, out_path):
-    img = cv2.cvtColor(np.array(pil_image), cv2.COLOR_RGB2BGR); h, w = img.shape[:2]
-    for b in objects:
-        x1, y1, x2, y2 = int(b["x_min"]*w), int(b["y_min"]*h), int(b["x_max"]*w), int(b["y_max"]*h)
-        cv2.rectangle(img, (x1, y1), (x2, y2), (0, 255, 0), 2)
-        cv2.putText(img, label, (x1, max(y1 - 5, 12)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
-    cv2.imwrite(out_path, img)
-def draw_points(pil_image, points, label, out_path):
-    img = cv2.cvtColor(np.array(pil_image), cv2.COLOR_RGB2BGR); h, w = img.shape[:2]
-    for p in points:
-        x, y = int(p["x"]*w), int(p["y"]*h)
-        cv2.circle(img, (x, y), 5, (0, 0, 255), -1)
-        cv2.putText(img, label, (x, max(y - 8, 12)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
-    cv2.imwrite(out_path, img)
-
-api = VlmApi(vlm, _slot_get, _slot_set, sync=_sync, draw_boxes=draw_boxes, draw_points=draw_points)
+api = VlmApi(vlm, _slot_get, _slot_set, sync=_sync)
 
 # ---- warm-up: first encode also creates the 0.4 GB KV cache and loads the lazily-loaded CUDA kernels
 if args.qwen_models:
@@ -237,26 +222,7 @@ if llm is not None:
 
 # ---- VLM unix socket (same protocol as vlm-server.py)
 def handle(request):
-    global image_embeds, original_image
-    cmd = request.get("cmd")
-    if cmd == "encode":
-        original_image = Image.open(request["path"])
-        image_embeds = vlm.encode_image(original_image)
-        api.invalidate()
-        return f"✅ Image ({original_image.size[0]}x{original_image.size[1]}) encoded"
-    if cmd in ("query", "detect", "points") and (image_embeds is None or original_image is None):
-        return "❌ Error: No image encoded"
-    if cmd == "query":
-        return vlm.query(image_embeds, f"{request['question']}. Answer in a single short sentence.")["answer"]
-    if cmd == "detect":
-        objs = vlm.detect(image_embeds, request["question"])["objects"]
-        draw_boxes(original_image, objs, request["question"], "/tmp/detect.png")
-        return {"objects": objs, "image": "/tmp/detect.png"}
-    if cmd == "points":
-        pts = vlm.point(image_embeds, request["question"])["points"]
-        draw_points(original_image, pts, request["question"], "/tmp/points.png")
-        return {"points": pts, "image": "/tmp/points.png"}
-    if cmd in VlmApi.COMMANDS:
+    if request.get("cmd") in VlmApi.COMMANDS:
         return api.handle(request)
     return "❌ Error: Unknown command"
 

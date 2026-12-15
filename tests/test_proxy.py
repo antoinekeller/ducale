@@ -1,4 +1,4 @@
-"""The video service's front door: /zoom_on, /find and /vlm/* are forwarded to the
+"""The video service's front door: /vlm/* is forwarded to the
 vision service; everything else is served locally."""
 import json
 import os
@@ -31,14 +31,14 @@ class Upstream(BaseHTTPRequestHandler):
 
     def do_GET(self):
         Upstream.seen.append(("GET", self.path, None, self.headers.get("Host")))
-        if self.path.startswith("/vlm/overlay/"):
+        if self.path.startswith("/vlm/picture/"):                    # any binary answer: the proxy relays what the service sends
             return self._reply(200, "image/png", b"\x89PNG\x00\x01binary")
         self._reply(200, "application/json", b'{"ok": true}\n')
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         Upstream.seen.append(("POST", self.path, body, self.headers.get("Host")))
-        if self.path == "/zoom_on" and b"unicorn" in body:
+        if self.path == "/vlm/detect" and b"unicorn" in body:
             return self._reply(404, "application/json", b'{"error": "no unicorn found"}\n')
         if self.path == "/vlm/query" and b"loading" in body:
             data = b'{"error": "VLM is loading", "code": "vlm_loading", "retry_after_s": 42}\n'
@@ -84,18 +84,17 @@ class Proxy(unittest.TestCase):
             return e.code, e.headers, e.read()
 
     def test_which_paths_are_forwarded(self):
-        for p in ("/zoom_on", "/find", "/vlm/query", "/vlm/overlay/x.png", "/vlm", "/zoom_on/",
-                  "/vlm/health?x=1"):
+        for p in ("/vlm/query", "/vlm/detect", "/vlm/encode", "/vlm", "/vlm/", "/vlm/health?x=1"):
             self.assertTrue(vr._is_proxied(p), p)
-        for p in ("/view", "/view/reset", "/snapshot", "/zoom", "/vlmx", "/findme", "/"):
+        for p in ("/view", "/view/reset", "/snapshot", "/zoom", "/vlmx", "/findme", "/", "/zoom_on", "/find"):     # the last two were removed 2026-12-15
             self.assertFalse(vr._is_proxied(p), p)
 
     def test_post_body_and_status_are_relayed(self):
-        code, h, data = self.req("POST", "/zoom_on", {"target": "the shoes"})
+        code, h, data = self.req("POST", "/vlm/detect", {"target": "the shoes"})
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(data)["echo"], {"target": "the shoes"})
-        self.assertEqual(Upstream.seen[0][:3], ("POST", "/zoom_on", b'{"target": "the shoes"}'))
-        code, _, data = self.req("POST", "/zoom_on", {"target": "unicorn"})
+        self.assertEqual(Upstream.seen[0][:3], ("POST", "/vlm/detect", b'{"target": "the shoes"}'))
+        code, _, data = self.req("POST", "/vlm/detect", {"target": "unicorn"})
         self.assertEqual(code, 404)                          # upstream errors pass through
         self.assertIn("unicorn", json.loads(data)["error"])
         self.assertEqual(self.req("POST", "/vlm/query", {"question": "busy"})[0], 429)
@@ -104,8 +103,8 @@ class Proxy(unittest.TestCase):
         self.req("POST", "/vlm/detect", {"target": "x"})
         self.assertEqual(Upstream.seen[0][3], f"127.0.0.1:{self.front.server_port}")
 
-    def test_binary_overlay_and_headers_relayed(self):
-        code, h, data = self.req("GET", "/vlm/overlay/detect.png")
+    def test_binary_answer_and_headers_relayed(self):
+        code, h, data = self.req("GET", "/vlm/picture/detect.png")
         self.assertEqual((code, h["Content-Type"], h["Cache-Control"]), (200, "image/png", "no-store"))
         self.assertEqual(data, b"\x89PNG\x00\x01binary")
 

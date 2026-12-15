@@ -1,10 +1,7 @@
 """`zoom on X` as a plan of six steps (ducale/tools/camera.py stages, ducale/zoom.py), against a fake camera API that answers
-/vlm/encode, /vlm/detect and /view like the Jetson's, with an object at a known place. Also keeps ducale/zoom.py in step with the
-vision API's own geometry."""
-import importlib.util
+/vlm/encode, /vlm/detect and /view like the Jetson's, with an object at a known place."""
 import json
 import os
-import random
 import sys
 import threading
 import unittest
@@ -20,11 +17,6 @@ from ducale.events import StepFailed, StepFinished, StepStarted
 from ducale.executor import Executor
 from ducale.link import DryRunLink
 from ducale.safety import Limits
-
-_spec = importlib.util.spec_from_file_location(
-    "vision_api", os.path.join(HERE, "..", "platform", "jetson", "services", "vision-api", "vision-api.py"))
-va = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(va)
 
 TRUTH = (2400.0, 800.0, 2700.0, 950.0)          # the object, source pixels (300 x 150)
 
@@ -195,21 +187,6 @@ class ZoomPlan(unittest.TestCase):
     def test_a_tool_without_stages_is_still_one_step(self):
         from ducale.registry import TOOLS
         self.assertEqual([n for n, t in TOOLS.items() if t.stages], ["zoom_on", "track", "localize", "orbit_object", "closer", "search"])
-
-
-class SameGeometryAsTheVisionApi(unittest.TestCase):
-    def test_view_and_pick_rules_match(self):
-        rnd = random.Random(7)
-        for _ in range(300):
-            boxes = []
-            for _ in range(rnd.randint(1, 4)):
-                x0, y0 = rnd.uniform(0, 3500), rnd.uniform(0, 1900)
-                boxes.append((x0, y0, x0 + rnd.uniform(1, 900), y0 + rnd.uniform(1, 600)))
-            self.assertEqual(zm.enclosing(boxes), va.pick_box(boxes, "all"))
-            self.assertEqual(zm.view_for_box(boxes[0], 1.6), va.view_for_box(boxes[0], 1.6))
-        for name in ("SRC_W", "SRC_H", "ZOOM_MIN", "ZOOM_MAX"):
-            self.assertEqual(getattr(zm, name), getattr(va, name), name)
-        self.assertEqual(zm.PADDING, 1.6)                                 # the vision API's default padding
 
 
 if __name__ == "__main__":

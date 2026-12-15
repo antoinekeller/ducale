@@ -2,7 +2,7 @@
 
 `platform/jetson/services/drone-ai/drone_ai_server.py` replaces the original fp16 `vlm-server.py` as the process behind
 `drone-ai.service` (called `vlm-server.service` until 2026-12-08, when it stopped being VLM-only in the one-process layout: `journalctl -u vlm-server` still reads the older boots). The service runs it with `--no-llm`: it holds **only the VLM**, moondream2 with the text and vision
-linear layers in int8 (the vision API and `/zoom_on` use it). The Qwen2.5-0.5B-Instruct command model (fine-tuned in `models/`,
+linear layers in int8 (the vision API uses it). The Qwen2.5-0.5B-Instruct command model (fine-tuned in `models/`,
 bf16, not quantised) is **not** loaded by this service: **`ducale.service`** (`ducale/qwen_server.py`, docs/ducale.md) loads it once at boot, after
 this server is ready, and serves it on 127.0.0.1:8091 so `ducale` starts at once. Without that service `ducale` loads it itself when it
 starts, in a helper process run by this environment's python (it has torch). The model's ~1 GB of memory is taken all the time while the
@@ -11,7 +11,7 @@ one CUDA context for both models (less memory than two processes).
 
 It is a drop-in for the old server: same unix socket `/tmp/vlm.sock`, same msgpack protocol (the `VlmApi`
 commands from `platform/jetson/services/vlm/vlm_api.py`, imported from `/home/nano/vlm`), same status file
-`/tmp/vlm-status.json`. `vision-api`, `video-rtsp` and the `vlm` console did not change. What it adds:
+`/tmp/vlm-status.json`. `vision-api` and `video-rtsp` did not change. What it adds:
 
 ```
 POST http://127.0.0.1:8091/llm   {"text": "zoom sur la porte"}  ->  {"out": "zoomon the door", "ms": 465}
@@ -94,7 +94,7 @@ while the transformers 5 that trained the model wrote a list. The run name is `Q
 `--llm-path` and the server's default must agree with it (a test checks). Older runs stay on the Jetson: deploy never deletes.
 
 `scripts/deploy.sh -d ducale ai` shows what would change (the model files too) and `scripts/deploy.sh ducale ai` installs. A changed `ai`
-restarts `drone-ai` (one sudo prompt; the VLM takes about 90 s to load, `/zoom_on` answers 503 `vlm_loading` meanwhile). Deploying
+restarts `drone-ai` (one sudo prompt; the VLM takes about 90 s to load, the VLM calls answer 503 `vlm_loading` meanwhile). Deploying
 `ducale` always includes `model`; a changed model alone restarts nothing and needs no sudo, since `ducale` loads it when it starts.
 Stop the old fp16 server first if it is still running (its unit was called `vlm-server`): both together need more memory than the board has.
 
@@ -128,16 +128,16 @@ On the Jetson, from the laptop, with the service installed:
 
 - Qwen endpoint: 290 to 860 ms per command (median 474 ms over the 10 cases in `platform/jetson/tools/check_drone_ai.py`).
   On a laptop RTX 500 Ada the same model takes about 80 ms; the Jetson runs it eager, no CUDA graphs.
-- `/zoom_on "the door"`: found 1, 10.1 s in total (each of the two passes: encode 2.3 s, detect 1.9 s).
-- While a `/zoom_on` runs, an LLM request waits for the lock between the VLM calls: median 850 ms, worst 4.3 s.
+- `/zoom_on "the door"` (measured then; the endpoint was removed on 2026-12-15): found 1, 10.1 s in total (each of the two passes: encode 2.3 s, detect 1.9 s).
+- While a VLM job runs, an LLM request waits for the lock between the VLM calls: median 850 ms, worst 4.3 s (measured with `/zoom_on`).
 - Warm-up: about 90 s from start to ready, of which 49 s is streaming the int8 weights.
 
 ## Known limits
 
 - `torch.compile` is off. I did not time the original compiled fp16 server on the same calls, so how much slower
-  `/zoom_on` is than before is not known.
-- The old socket commands (`encode`, `query`, `detect`, `points`) are re-implemented for compatibility, together with
-  OpenCV overlay drawing. `docs/vision-api.md` says nothing uses them; they could be removed.
+  `/zoom_on` was than before is not known.
+- The old socket commands (`encode`, `query`, `detect`, `points`, with OpenCV overlay drawing) were removed on 2026-12-15: only the `VlmApi`
+  commands (`encode_image`, `query_image`, `detect_image`) are left, which is all `vision-api` sends.
 - One GPU lock, no queue priorities: a typed command can wait several seconds behind a zoom.
 - Only the Qwen answer is returned; validating and executing it is `ducale`'s job, not the server's.
 - A first memory test that loaded the full fp16 model next to the desktop made the board unresponsive and it

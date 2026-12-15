@@ -155,7 +155,7 @@ class DroneChat(unittest.TestCase):
         assert "zoom x2" in ex.run(c("zoom", level=2)) and cam.last_curl.endswith("/view -d '{\"zoom\":2}'")
         assert ex.run(c("zoom", level=2.5)).startswith("zoom x2.5") and '"zoom":2.5' in cam.last_curl
         out = ex.run(c("zoom_on", target="the shoes"))
-        assert "dry run" in out and cam.last_curl == "curl -X POST http://127.0.0.1:8080/zoom_on -d '{\"target\":\"the shoes\",\"pick\":\"all\"}'"
+        assert "dry run" in out and "/view -d" in cam.last_curl      # the plan's last step, the zoom (encode and detect came before)
         try:
             Executor(link).run(c("zoom", level=1))
         except ExecError:

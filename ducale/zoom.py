@@ -1,8 +1,7 @@
 """The geometry of "zoom on the shoes", done by ducale so that every stage is a step of the plan.
 
-The camera API's own `POST /zoom_on` does it in one call (find, refine on a closer view, zoom). `ducale` calls its parts instead and does NOT
-refine: `/vlm/encode`, `/vlm/detect` on the encoded image, then `POST /view` on the first detection. This module picks the view (the same rule
-as platform/jetson/services/vision-api/vision-api.py: a test keeps the two in step).
+`ducale` calls the camera API's parts, one request and one step each: `/vlm/encode`, `/vlm/detect` on the encoded image, then `POST /view` on the first
+detection (there is no one-call `/zoom_on` any more: nothing used it, removed 2026-12-15). This module picks the view.
 
 Boxes are (x0, y0, x1, y1) in pixels of the 3840x2160 source frame; a view is (cx, cy, zoom).
 """

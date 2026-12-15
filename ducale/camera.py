@@ -1,11 +1,11 @@
 """Client for the drone camera's HTTP API (video-rtsp.py, port 8080 on the Jetson).
 
   POST /view     {"zoom": 2}                         virtual zoom, 1 = whole sensor
-  POST /zoom_on  {"target": "the shoes", "pick": "all"}   VLM finds the target, then zooms on it
+  POST /vlm/encode, /vlm/detect, /vlm/query   the VLM (zooming on an object is done by ducale: encode, detect, then /view)
   GET  /view                                          current view, including transition_remaining_s
 
 On the Jetson itself the URL is http://127.0.0.1:8080; from a laptop on the USB link it is
-http://192.168.55.1:8080. zoom_on targets must be English (the vision model is English only).
+http://192.168.55.1:8080. The targets of zoom_on, track, ... must be English (the vision model is English only).
 """
 import json
 import time
@@ -145,13 +145,6 @@ class Camera:
     def track_status(self, since=0):
         return self._request(f"/track?since={int(since)}")
 
-    def zoom_on(self, target, pick="all"):
-        body = {"target": target, "pick": pick}
-        self.last_curl = self.curl("/zoom_on", body)
-        res = self._request("/zoom_on", body, timeout=90)  # two VLM passes, several seconds
-        self._settle()
-        return res
-
 
 class DryRunCamera(Camera):
     """Prints nothing itself; the executor shows last_curl. Pretends everything worked."""
@@ -195,7 +188,3 @@ class DryRunCamera(Camera):
 
     def settle(self):
         pass
-
-    def zoom_on(self, target, pick="all"):
-        self.last_curl = self.curl("/zoom_on", {"target": target, "pick": pick})
-        return {"target": target, "found": 1, "moved": True, "dry_run": True}

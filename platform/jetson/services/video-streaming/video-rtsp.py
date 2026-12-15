@@ -34,11 +34,8 @@ Virtual zoom / pan / tilt
     GET  /view
     POST /view   {"zoom": 3}                          zoom around current centre
                  {"cx": 1920, "cy": 1080, "zoom": 3}  absolute, source pixels
-                 {"view_x": 900, "view_y": 200, "zoom": 5}
-                      pixel of the CURRENT 1280x720 image to centre on
                  optional "duration": seconds (0 = instant, default 2)
-    POST /view/reset                                  back to centre, default zoom (x2)
-    POST /zoom_on, /find, /vlm/query|detect|points|encode, GET /vlm/health|last|overlay/..
+    POST /vlm/query|detect|encode, GET /vlm/health
                  forwarded to the vision service (127.0.0.1:8090, services/vision-api),
                  so everything is reachable on this one port. 502 if it is down.
     GET  /snapshot?cx=&cy=&zoom=     JPEG (1280x720) cut from the live 4K frame,
@@ -50,7 +47,7 @@ Env overrides:
   VIEW_API_PORT=8080    HTTP API port (0 = disable)
   VIEW_DURATION=2.0     default transition time in seconds
   VIEW_ZOOM_MAX=6       maximum zoom
-  VIEW_ZOOM_DEFAULT=2   zoom at boot and after /view/reset
+  VIEW_ZOOM_DEFAULT=2   zoom at boot
 """
 import ipaddress
 import json
@@ -139,7 +136,7 @@ VIEW_API_PORT = int(os.environ.get("VIEW_API_PORT", "8080"))
 DEFAULT_DURATION = float(os.environ.get("VIEW_DURATION", "2.0"))
 ZOOM_MIN = 1.0
 ZOOM_MAX = float(os.environ.get("VIEW_ZOOM_MAX", "6"))
-# The view at boot and after /view/reset: centre, x2 by default (x1 = the whole sensor, x3 = the native 1:1 crop).
+# The view at boot: centre, x2 by default (x1 = the whole sensor, x3 = the native 1:1 crop).
 DEFAULT_ZOOM = float(os.environ.get("VIEW_ZOOM_DEFAULT", "2"))
 DEFAULT_VIEW = (SRC_W / 2.0, SRC_H / 2.0, min(max(DEFAULT_ZOOM, ZOOM_MIN), ZOOM_MAX))
 ANIM_HZ = 20.0
@@ -469,7 +466,7 @@ PROXY_TIMEOUT = 120.0                 # a VLM job can take a while
 def _is_proxied(path):
     """Paths served by the vision service, forwarded as they are."""
     p = path.split("?")[0].rstrip("/")
-    return p in ("/zoom_on", "/find") or p == "/vlm" or p.startswith("/vlm/")
+    return p == "/vlm" or p.startswith("/vlm/")
 
 
 ALLOWED_NETS = [ipaddress.ip_network(n) for n in (
@@ -505,28 +502,13 @@ def _num(body, key):
 def handle_post_view(body):
     if not isinstance(body, dict):
         raise ValueError("body must be a JSON object")
-    known = {"cx", "cy", "zoom", "view_x", "view_y", "duration"}
+    known = {"cx", "cy", "zoom", "duration"}
     extra = set(body) - known
     if extra:
         raise ValueError(f"unknown field(s): {', '.join(sorted(extra))}")
     tx, ty, tz = VIEW.target_view()
     cx, cy, zoom = _num(body, "cx"), _num(body, "cy"), _num(body, "zoom")
-    vx, vy = _num(body, "view_x"), _num(body, "view_y")
     dur = _num(body, "duration")
-    if (vx is None) != (vy is None):
-        raise ValueError("view_x and view_y must be given together")
-    if vx is not None:
-        if cx is not None or cy is not None:
-            raise ValueError("use either cx/cy or view_x/view_y, not both")
-        if not (0 <= vx <= OUT_W and 0 <= vy <= OUT_H):
-            raise ValueError(f"view_x/view_y must be within 0..{OUT_W} x 0..{OUT_H}")
-        with _rect_lock:
-            rect = _current_rect
-        if rect is None:
-            raise ValueError("view not ready yet")
-        left, top, w, h = rect
-        cx = left + vx * w / OUT_W
-        cy = top + vy * h / OUT_H
     if zoom is not None and not (ZOOM_MIN <= zoom <= ZOOM_MAX):
         raise ValueError(f"zoom must be within {ZOOM_MIN}..{ZOOM_MAX}")
     if dur is not None and not (0 <= dur <= 30):
@@ -656,11 +638,6 @@ class ApiHandler(BaseHTTPRequestHandler):
                 handle_post_view(self._body())
             elif path.startswith("/track/"):
                 return self._send(*handle_track("POST", path, self._body()))
-            elif path == "/view/reset":
-                body = self._body()
-                dur = _num(body, "duration") if isinstance(body, dict) else None
-                VIEW.set_target(*DEFAULT_VIEW,
-                                DEFAULT_DURATION if dur is None else dur)
             else:
                 return self._send(404, {"error": "not found"})
         except (ValueError, json.JSONDecodeError) as e:

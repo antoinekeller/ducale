@@ -35,7 +35,7 @@ class Repo(unittest.TestCase):
             for dirpath, _, files in os.walk(os.path.join(ROOT, folder)):
                 for f in files:
                     rel = os.path.relpath(os.path.join(dirpath, f), ROOT)
-                    if f.endswith((".service", ".py", ".sh")) or f == "vlm" or f.endswith(".conf"):
+                    if f.endswith((".service", ".py", ".sh")) or f.endswith(".conf"):
                         self.assertIn(rel, deployed, f"{rel} is in the repo but never deployed")
 
     def test_destinations_are_unique(self):

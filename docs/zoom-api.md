@@ -28,26 +28,22 @@ transition time.
 |-------|--|
 | `zoom` | target zoom |
 | `cx`, `cy` | target centre in source pixels |
-| `view_x`, `view_y` | centre on a pixel of the **current 1280x720 image** (instead of `cx`/`cy`) |
 | `duration` | transition seconds, 0..30 (default 2; 0 = instant) |
 
-Missing fields keep the current target value. `POST /view/reset` returns to the
-centre at x1 (accepts `duration`). Errors return 400 with `{"error": "..."}`.
+Missing fields keep the current target value. Errors return 400 with `{"error": "..."}`.
 
 ## Examples
 
 ```
 curl -X POST http://192.168.55.1:8080/view -d '{"zoom":1}'
 curl -X POST http://192.168.55.1:8080/view -d '{"zoom":3}'
-curl -X POST http://192.168.55.1:8080/view -d '{"view_x":1000,"view_y":150,"zoom":5,"duration":1}'
 curl -X POST http://192.168.55.1:8080/view -d '{"cx":1920,"cy":1080,"zoom":2,"duration":0}'
-curl -X POST http://192.168.55.1:8080/view/reset
 curl http://192.168.55.1:8080/view
 ```
 
 ## One port
 
-`/zoom_on`, `/find` and `/vlm/*` on this same port are forwarded to the vision service
+`/vlm/*` on this same port is forwarded to the vision service
 (`docs/vision-api.md`).
 
 ## Snapshot

@@ -54,45 +54,6 @@ class Geometry(unittest.TestCase):
         self.assertTrue(x0 <= x1 and y0 <= y1)
         self.assertEqual((x0, y0), (900.0, 0.0))
 
-    def test_view_for_box(self):
-        cx, cy, z = va.view_for_box((850, 400, 1150, 600), 1.6)   # 300x200 box
-        self.assertEqual((cx, cy), (1000.0, 500.0))
-        self.assertEqual(z, 6.0)                                   # clamped, would be 6.75
-        cx, cy, z = va.view_for_box((0, 0, 3000, 1000), 1.6)       # huge box
-        self.assertEqual(z, 1.0)
-        # width-limited: 960 px wide, 100 px tall, padding 2 -> 3840/1920 = 2
-        _, _, z = va.view_for_box((0, 0, 960, 100), 2.0)
-        self.assertAlmostEqual(z, 2.0)
-        # height-limited: 100 wide, 540 tall, padding 2 -> 2160/1080 = 2
-        _, _, z = va.view_for_box((0, 0, 100, 540), 2.0)
-        self.assertAlmostEqual(z, 2.0)
-
-    def test_view_for_degenerate_box(self):
-        _, _, z = va.view_for_box((500, 500, 500, 500), 1.6)
-        self.assertEqual(z, 6.0)
-
-    def test_pick_box(self):
-        boxes = [(0, 0, 10, 10), (0, 0, 100, 100), (50, 50, 60, 60)]
-        self.assertEqual(va.pick_box(boxes, "largest"), (0, 0, 100, 100))
-        self.assertEqual(va.pick_box(boxes, "first"), (0, 0, 10, 10))
-        self.assertEqual(va.pick_box(boxes, 2), (50, 50, 60, 60))
-        self.assertEqual(va.pick_box(boxes, "all"), (0, 0, 100, 100))
-        with self.assertRaises(va.ApiError):
-            va.pick_box(boxes, 3)
-        with self.assertRaises(va.ApiError):
-            va.pick_box(boxes, "smallest")
-        with self.assertRaises(va.ApiError):
-            va.pick_box(boxes, True)
-
-    def test_refine_choice(self):
-        first = (100, 100, 200, 200)
-        near = (110, 105, 205, 198)
-        far = (900, 900, 1000, 1000)
-        self.assertEqual(va.refine_choice(first, [far, near], "largest"), near)
-        self.assertIsNone(va.refine_choice(first, [far], "largest"))
-        self.assertEqual(va.refine_choice(first, [near, (150, 150, 300, 300)], "all"),
-                         (110, 105, 300, 300))
-
 
 class FakeVideo(BaseHTTPRequestHandler):
     log = []          # (method, path)
@@ -143,7 +104,7 @@ class FakeVideo(BaseHTTPRequestHandler):
 
 
 class Flow(unittest.TestCase):
-    """zoom_on against a fake video API and a fake VLM that 'sees' an object at a
+    """The VLM calls against a fake video API and a fake VLM that 'sees' an object at a
     known place in the source frame."""
 
     @classmethod
@@ -192,76 +153,12 @@ class Flow(unittest.TestCase):
             return {"image_id": self.encoded, "size": [1280, 720], "timings": {"encode": 1.8}}
         if cmd == "query_image":
             return {"answer": "a table", "size": [1280, 720], "timings": {"encode": 1.8, "query": 0.4}}
-        if cmd == "points_image":
-            return {"points": [{"x": 0.5, "y": 0.5}], "size": [1280, 720],
-                    "timings": {"encode": 1.8, "points": 0.3}}
         first = len(self.calls) == 1
         objs = self.seen(FakeVideo.last_rect, self.first_pass_error if first else (0, 0))
         return {"objects": objs, "size": [1280, 720], "timings": {"encode": 1.8, "detect": 1.2}}
 
     def posts(self):
         return [b for m, b in FakeVideo.log if m == "POST"]
-
-    def test_refine_lands_on_object(self):
-        r = va.op_zoom_on({"target": "The Box", "duration": 2, "refine": True})
-        self.assertEqual(r["found"], 1)
-        self.assertEqual(self.calls[0]["question"], "box")
-        self.assertEqual(r["refine"]["status"], "refined")
-        posts = self.posts()
-        self.assertEqual(len(posts), 2)                 # fly to wide window, then final
-        coarse, final = posts
-        tcx, tcy = (self.truth[0] + self.truth[2]) / 2, (self.truth[1] + self.truth[3]) / 2
-        # final view is centred on the TRUE object, not the sloppy first pass
-        self.assertAlmostEqual(final["cx"], tcx, delta=2)
-        self.assertAlmostEqual(final["cy"], tcy, delta=2)
-        # and the object (padded) fits the window it was given
-        left, top, w, h = window(final["cx"], final["cy"], final["zoom"])
-        self.assertLessEqual(left, self.truth[0])
-        self.assertGreaterEqual(left + w, self.truth[2])
-        self.assertLess(coarse["zoom"], final["zoom"])  # coarse window is wider
-        # the first move outlasts the second VLM pass (1.8 + 1.2 + overhead) so it is
-        # still moving when the final target arrives
-        self.assertGreater(coarse["duration"], 1.8 + 1.2 + va.REFINE_OVERHEAD)
-        self.assertTrue(r["moved"])
-        self.assertEqual(final["duration"], 2.0)
-
-    def test_the_default_is_no_second_pass_and_the_first_box_is_used(self):
-        r = va.op_zoom_on({"target": "box"})
-        self.assertEqual(len(self.calls), 1)
-        self.assertEqual(len(self.posts()), 1)
-        tcx = (self.truth[0] + self.truth[2]) / 2
-        self.assertAlmostEqual(self.posts()[0]["cx"], tcx + self.first_pass_error[0], delta=2)
-        self.assertEqual(r["refine"]["status"], "skipped")
-
-    def test_not_found_does_not_move(self):
-        self.truth = (-5000, -5000, -4000, -4000)
-        with self.assertRaises(va.ApiError) as cm:
-            va.op_zoom_on({"target": "ghost"})
-        self.assertEqual(cm.exception.status, 404)
-        self.assertEqual(self.posts(), [])
-        self.assertFalse(cm.exception.extra["result"]["moved"])
-
-    def test_refine_finds_nothing_keeps_first_pass(self):
-        orig = self.fake_vlm
-        def vlm(req):
-            r = orig(req)
-            if len(self.calls) == 2:
-                r["objects"] = []
-            return r
-        va.vlm_request = vlm
-        r = va.op_zoom_on({"target": "box", "refine": True})
-        self.assertEqual(r["refine"]["status"], "no_detection")
-        tcx = (self.truth[0] + self.truth[2]) / 2
-        self.assertAlmostEqual(self.posts()[-1]["cx"], tcx + self.first_pass_error[0], delta=2)
-
-    def test_instant_zoom_stays_instant(self):
-        va.op_zoom_on({"target": "box", "duration": 0, "refine": True})
-        self.assertEqual([p["duration"] for p in self.posts()], [0.0, 0.0])
-
-    def test_coarse_move_duration(self):
-        self.assertEqual(va.coarse_move_duration({"encode": 1.8, "detect": 0.6}, 2.0), 3.7)
-        self.assertEqual(va.coarse_move_duration({"encode": 0.1, "detect": 0.1}, 2.0), 2.0)
-        self.assertEqual(va.coarse_move_duration({}, 2.0), 4.3)
 
     def test_idle_camera_pipeline_gives_a_clear_error(self):
         FakeVideo.snapshot_error = (504, {
@@ -299,16 +196,6 @@ class Flow(unittest.TestCase):
             va.VIDEO_API = saved
         self.assertEqual((cm.exception.status, cm.exception.extra["code"]), (502, "video_unreachable"))
 
-    def test_validation(self):
-        for bad in ({}, {"target": ""}, {"target": 5}, {"target": "x" * 101},
-                    {"target": "x", "padding": 0.5}, {"target": "x", "duration": -1},
-                    {"target": "x", "refine": "yes"}, {"target": "x", "pick": "smallest"},
-                    {"target": "x", "duration": True}, "nope"):
-            with self.assertRaises(va.ApiError, msg=repr(bad)) as cm:
-                va.op_zoom_on(bad)
-            self.assertEqual(cm.exception.status, 400, repr(bad))
-        self.assertEqual(self.calls, [])                # nothing reached the VLM
-
     def gets(self):
         return [p for m, p in FakeVideo.log if m == "GET"]
 
@@ -336,12 +223,6 @@ class Flow(unittest.TestCase):
         for bad in ("nowhere", {"zoom": 99}, {"cx": "a"}, 7):
             with self.assertRaises(va.ApiError, msg=repr(bad)):
                 va.op_query({"question": "q", "source": bad})
-
-    def test_points_in_source_pixels(self):
-        r = va.op_points({"target": "the shoes", "source": {"cx": 1920, "cy": 1080, "zoom": 3}})
-        self.assertEqual(r["points"], [{"x": 1920, "y": 1080}])   # centre of that window
-        self.assertEqual(self.calls[0]["question"], "shoes")
-        self.assertEqual(r["overlay"], "/vlm/overlay/points.png")
 
     def test_encode_then_ask_with_id_skips_snapshot(self):
         e = va.op_encode({"source": {"cx": 2550, "cy": 875, "zoom": 3}})
@@ -444,27 +325,12 @@ class Http(unittest.TestCase):
     def test_routes(self):
         self.assertEqual(self.req("POST", "/nope", {})[0], 404)
         self.assertEqual(self.req("GET", "/nope")[0], 404)
-        self.assertEqual(self.req("POST", "/find", {})[0], 400)      # alias exists, needs a target
-        for p in ("/vlm/detect", "/vlm/points", "/vlm/query", "/vlm/encode", "/zoom_on"):
-            self.assertIn(p, va.ROUTES)
-        code, _, data = self.req("GET", "/vlm/last")
-        self.assertEqual(code, 200)
-
-    def test_overlay_served_and_path_traversal_refused(self):
-        code, h, data = self.req("GET", "/vlm/overlay/detect.png")
-        self.assertEqual((code, h["Content-Type"], data), (200, "image/png", b"\x89PNG fake"))
-        self.assertEqual(self.req("GET", "/vlm/overlay/missing.png")[0], 404)
-        for bad in ("../etc/passwd", "..%2f..%2fetc%2fpasswd", "a/b.png", ".hidden.png", "x.txt"):
-            self.assertEqual(self.req("GET", "/vlm/overlay/" + bad)[0], 404, bad)
-
-    def test_overlay_urls_use_the_clients_host(self):
-        class H:                                    # minimal stand-in for the handler
-            headers = {"Host": "192.168.55.1:8080"}
-        res = {"overlay": "/vlm/overlay/detect.png",
-               "overlays": {"full": "/vlm/overlay/full_detect.png"}}
-        va.Handler._absolute_urls(H, res)
-        self.assertEqual(res["overlay"], "http://192.168.55.1:8080/vlm/overlay/detect.png")
-        self.assertEqual(res["overlays"]["full"], "http://192.168.55.1:8080/vlm/overlay/full_detect.png")
+        self.assertEqual(sorted(va.ROUTES), ["/vlm/detect", "/vlm/encode", "/vlm/query"])
+        for gone in ("/find", "/zoom_on", "/vlm/points"):            # removed 2026-12-15: nothing used them
+            self.assertEqual(self.req("POST", gone, {"target": "x"})[0], 404, gone)
+        for gone in ("/vlm/last", "/last", "/health", "/vlm/overlay/detect.png"):
+            self.assertEqual(self.req("GET", gone)[0], 404, gone)
+        self.assertEqual(self.req("GET", "/vlm/health")[0], 200)
 
 
 def write_status(path, state, elapsed=0, pid=None, detail=None, mono=True, wall_offset=0):
@@ -565,7 +431,7 @@ class VlmLoading(unittest.TestCase):
     def test_every_vlm_call_fails_fast_before_any_snapshot(self):
         write_status(self.status, "loading", elapsed=10)
         calls = (va.op_query, {"question": "q"}), (va.op_detect, {"target": "x"}), \
-                (va.op_points, {"target": "x"}), (va.op_encode, {}), (va.op_zoom_on, {"target": "x"}), \
+                (va.op_encode, {}), \
                 (va.op_query, {"question": "q", "source": "view"})
         for fn, body in calls:
             e = self.err(fn, body)
@@ -574,8 +440,7 @@ class VlmLoading(unittest.TestCase):
 
     def test_bad_input_is_still_a_400_while_loading(self):
         write_status(self.status, "loading")
-        for fn, body in ((va.op_query, {}), (va.op_detect, {"target": ""}),
-                         (va.op_zoom_on, {"target": "x", "pick": "nope"})):
+        for fn, body in ((va.op_query, {}), (va.op_detect, {"target": ""})):
             self.assertEqual(self.err(fn, body).status, 400)
 
     def test_health_reports_vlm_state(self):
@@ -650,35 +515,6 @@ class VlmLoading(unittest.TestCase):
         self.with_socket_server(lambda c: (c.sendall(json.dumps({"answer": "hi"}).encode() + b"\n"), c.close()))
         self.assertEqual(va.vlm_request({"cmd": "query_image"}), {"answer": "hi"})
 
-
-class RefineFallback(Flow):
-    """The VLM goes away between the two passes of /zoom_on."""
-
-    def test_refine_failure_finishes_the_zoom_on_the_first_box(self):
-        orig = self.fake_vlm
-        def vlm(req):
-            if len(self.calls) >= 1:
-                self.calls.append(req)
-                raise va.ApiError(503, "the VLM server restarted", code="vlm_restarted")
-            return orig(req)
-        va.vlm_request = vlm
-        r = va.op_zoom_on({"target": "box", "refine": True})
-        self.assertEqual(r["refine"]["status"], "failed")
-        self.assertEqual(r["refine"]["code"], "vlm_restarted")
-        self.assertNotIn("refine", r["overlays"])
-        self.assertTrue(r["moved"])
-        posts = self.posts()
-        self.assertEqual(len(posts), 2)                          # wide window, then final
-        tcx = (self.truth[0] + self.truth[2]) / 2
-        self.assertAlmostEqual(posts[-1]["cx"], tcx + self.first_pass_error[0], delta=2)
-
-    def test_first_pass_failure_does_not_move_the_view(self):
-        def vlm(req):
-            raise va.ApiError(503, "gone", code="vlm_restarted")
-        va.vlm_request = vlm
-        with self.assertRaises(va.ApiError):
-            va.op_zoom_on({"target": "box"})
-        self.assertEqual(self.posts(), [])
 
 
 class HttpLoading(unittest.TestCase):

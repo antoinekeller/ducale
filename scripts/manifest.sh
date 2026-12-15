@@ -28,9 +28,16 @@ MANIFEST=(
   "wifi|platform/jetson/services/wifi-monitor/wifi-monitor.py|/usr/local/bin/wifi-monitor.py|755|root"
   "wifi|platform/jetson/services/wifi-monitor/wifi-monitor.service|/etc/systemd/system/wifi-monitor.service|644|root"
 
-  # the web server: a read-only page about the Jetson on port 80 (CPU, GPU, memory, services, hotspot); reads the numbers with wifi-monitor.py's sampler
+  # the web server on port 80: a Status tab (CPU, GPU, memory, services, hotspot) and an API tab (Swagger UI on the camera API); reads the numbers with wifi-monitor.py's sampler
   "webserver|platform/jetson/services/webserver/webserver.py|/usr/local/bin/webserver.py|755|root"
   "webserver|platform/jetson/services/webserver/webserver.service|/etc/systemd/system/webserver.service|644|root"
+  # the API tab: the spec of the camera API and the Swagger UI files (swagger-ui-dist 5.36.0, Apache-2.0, vendored: the Jetson is often offline)
+  "webserver|platform/jetson/services/webserver/openapi.yaml|/usr/local/share/webserver/openapi.yaml|644|root"
+  "webserver|platform/jetson/services/webserver/swagger-ui/swagger-ui-bundle.js|/usr/local/share/webserver/swagger-ui/swagger-ui-bundle.js|644|root"
+  "webserver|platform/jetson/services/webserver/swagger-ui/swagger-ui.css|/usr/local/share/webserver/swagger-ui/swagger-ui.css|644|root"
+  "webserver|platform/jetson/services/webserver/swagger-ui/swagger-ui-bundle.js.LICENSE.txt|/usr/local/share/webserver/swagger-ui/swagger-ui-bundle.js.LICENSE.txt|644|root"
+  "webserver|platform/jetson/services/webserver/swagger-ui/LICENSE|/usr/local/share/webserver/swagger-ui/LICENSE|644|root"
+  "webserver|platform/jetson/services/webserver/swagger-ui/NOTICE|/usr/local/share/webserver/swagger-ui/NOTICE|644|root"
 
   # keep the journal across reboots (it is in RAM by default: the logs of a flight day were lost)
   "journal|platform/jetson/services/journald/persistent.conf|/etc/systemd/journald.conf.d/persistent.conf|644|root"
@@ -95,8 +102,6 @@ MANIFEST=(
   # the same for the Qwen command model: generate() against a hand-written loop against a CUDA graph (a tool, run by hand with drone-ai stopped)
   "bench|platform/jetson/services/drone-ai/bench_qwen.py|/home/nano/drone-ai/bench_qwen.py|664|nano"
 
-  # the `vlm` console: a plain HTTP client, so changing it never reloads the model
-  "console|platform/jetson/services/vlm/vlm|/home/nano/vlm/vlm|775|nano"
 
   "vision|platform/jetson/services/vision-api/vision-api.py|/usr/local/bin/vision-api.py|755|root"
   "vision|platform/jetson/services/vision-api/vision-api.service|/etc/systemd/system/vision-api.service|644|root"
@@ -129,7 +134,6 @@ declare -A RESTART=(
   [ai]="drone-ai"
   [model]=""                # no restart here: ducale.service picks up a new run when it is restarted (deploy.sh qwen, or systemctl restart ducale)
   [qwen]="ducale"           # the model service: restarting it reloads the model (about 30 s)
-  [console]=""
   [bench]=""                # a tool run by hand
   [ducale]=""
   [image]="image-server"

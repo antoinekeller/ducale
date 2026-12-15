@@ -1,5 +1,5 @@
 [Unit]
-Description=Read-only web page about the Jetson (CPU, GPU, memory, services, hotspot) on port 80
+Description=Web page on port 80: Jetson status (CPU, GPU, memory, services, hotspot) and the camera API docs (Swagger UI)
 After=network.target
 
 [Service]

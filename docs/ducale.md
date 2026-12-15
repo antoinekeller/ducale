@@ -263,7 +263,7 @@ and looks in the whole field of view, without zooming out first (the camera move
 
 Not found in either: the plan stops at step 4 and the view is not moved. The `PlanChanged` event carries the added steps (`--log` records it).
 It does **not** refine the position with a second
-detection on a closer view (the API's one-call `POST /zoom_on` does so only with `"refine": true`): the first detection is used. `pick` is always `all` (the box
+detection on a closer view (the API's one-call `POST /zoom_on`, removed on 2026-12-15, did so only with `"refine": true`): the first detection is used. `pick` is always `all` (the box
 that encloses every match). Nothing found stops the plan at step 2 and the view is not moved. A tool declares such a split with
 `Tool.stages` (`ducale/registry.py`): `zoom_on` is the only one.
 

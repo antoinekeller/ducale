@@ -206,9 +206,8 @@ def _slot_set(embeds, image):
     image_embeds, original_image = embeds, image
 
 
-# API commands (encode_image/query_image/detect_image/points_image): see vlm_api.py
-api = VlmApi(model, _slot_get, _slot_set, sync=_sync,
-             draw_boxes=draw_boxes, draw_points=draw_points)
+# API commands (encode_image/query_image/detect_image): see vlm_api.py
+api = VlmApi(model, _slot_get, _slot_set, sync=_sync)
 
 server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 server.bind(SOCKET_PATH)

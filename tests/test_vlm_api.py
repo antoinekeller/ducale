@@ -43,13 +43,10 @@ class Api(unittest.TestCase):
         Image.new("RGB", (64, 36), (10, 20, 30)).save(self.path)
         self.model = FakeModel()
         self.slot = [None, None]
-        self.drawn = []
         self.api = vlm_api.VlmApi(
             self.model,
             slot_get=lambda: tuple(self.slot),
-            slot_set=lambda e, i: self.slot.__setitem__(slice(None), [e, i]),
-            draw_boxes=lambda *a: self.drawn.append(("boxes",) + a[1:]),
-            draw_points=lambda *a: self.drawn.append(("points",) + a[1:]))
+            slot_set=lambda e, i: self.slot.__setitem__(slice(None), [e, i]))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -79,12 +76,10 @@ class Api(unittest.TestCase):
             self.assertEqual(r["answer"], "answer#1")
             self.assertEqual(r["image_id"], 1)
             self.assertEqual(r["timings"]["encode"], 0.0)
-        d = self.call("detect_image", image_id=1, question="x", out="/tmp/o.png")
-        p = self.call("points_image", image_id=1, question="x", out="/tmp/p.png")
+        d = self.call("detect_image", image_id=1, question="x")
         self.assertEqual(self.model.encodes, 1)            # never encoded again
         self.assertEqual(d["objects"][0]["x_max"], .3)
-        self.assertEqual(p["points"][0]["y"], .25)
-        self.assertEqual([x[0] for x in self.drawn], ["boxes", "points"])
+        self.assertNotIn("image", d)                       # no annotated picture is drawn any more
 
     def test_new_encode_expires_old_id(self):
         self.call("encode_image", path=self.path)
@@ -119,8 +114,10 @@ class Api(unittest.TestCase):
         self.assertIn("error", self.call("no_such_command"))
 
     def test_commands_list(self):
+        self.assertEqual(vlm_api.VlmApi.COMMANDS, ("encode_image", "query_image", "detect_image"))
         for c in vlm_api.VlmApi.COMMANDS:
             self.assertTrue(callable(getattr(self.api, c)))
+        self.assertIn("error", self.call("points_image", path=self.path, question="x"))      # removed 2026-12-15: nothing used it
 
 
 if __name__ == "__main__":

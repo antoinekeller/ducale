@@ -16,10 +16,9 @@ services/
   mavlink-router/    main.conf (Pixhawk on /dev/ttyTHS1 -> TCP :5760 + UDP broadcast); logger.conf + mavlink-logger.service (logs, below)
   drone-ai/          the model server that runs as drone-ai.service: moondream2 (int8) only; the Qwen
                      drone-command model (served by ducale.service, not by this one) and the int8 loader
-  vlm/               original fp16 server (vlm-server.py, no longer started), vlm_api.py (used by
-                     drone-ai), and the `vlm` console (a plain HTTP client of the API, also runnable
-                     from a laptop)
-  vision-api/        VLM over HTTP (query/detect/points/encode) and "zoom on the shoes"; 127.0.0.1:8090
+  vlm/               original fp16 server (vlm-server.py, no longer started) and vlm_api.py (used by
+                     drone-ai)
+  vision-api/        VLM over HTTP (query/detect/encode); 127.0.0.1:8090
   image-server/      python http.server on :8000 serving /tmp (VLM images)
 network/             hotspot (hostapd/dnsmasq units), NAT + fast-fail route script
 tools/               memory probe and smoke test of the model server (run on the Jetson, not deployed)
@@ -29,10 +28,9 @@ tools/               memory probe and smoke test of the model server (run on the
 
 ```
 scripts/deploy.sh -d            # (from the repo root) what differs between repo and Jetson (no changes)
-scripts/deploy.sh               # install changed files for video mavlink clock wifi webserver journal watchdog vlm ai ducale console vision image
+scripts/deploy.sh               # install changed files for video mavlink clock wifi webserver journal watchdog vlm ai ducale vision image
 scripts/deploy.sh ai            # the model server (restarts drone-ai, ~90 s to reload)
 scripts/deploy.sh ducale        # the ducale package and its launcher (no restart)
-scripts/deploy.sh console       # only the `vlm` console (never reloads the model)
 scripts/deploy.sh video         # only the video service
 scripts/deploy.sh network       # network files; does NOT restart the hotspot
 ```
@@ -60,9 +58,7 @@ scripts/deploy.sh network       # network files; does NOT restart the hotspot
 
 ## Vision API in short
 
-One port for everything, **8080**: `POST /zoom_on {"target": "the shoes"}` finds the object
-with the VLM on a full-field-of-view snapshot, refines on a high-detail crop and zooms the
-video on it; `POST /vlm/query|detect|points|encode` expose the model itself (with an
+One port for everything, **8080**: `POST /vlm/query|detect|encode` expose the VLM (with an
 `image_id` cache to ask several things about one image). The video service forwards these to
 the vision service on 127.0.0.1:8090. Details in `docs/vision-api.md`. Deploying `vlm` or `ai`
 restarts the model server (~90 s to reload).
@@ -125,9 +121,14 @@ Check: `journalctl -u clock-sync -b`. A coin cell in the carrier's RTC socket, i
 
 ## Web server
 
-`webserver.service` (`scripts/deploy.sh webserver`, runs as `nano`, low priority) serves a read-only page about the Jetson on `http://<jetson>/` (port 80) (`/api/status`
+`webserver.service` (`scripts/deploy.sh webserver`, runs as `nano`, low priority) serves a web page on `http://<jetson>/` (port 80) with two tabs. **Status** is read-only (`/api/status`
 is the same data as JSON): CPU per core, GPU load, memory (CPU and GPU share one memory, so there is no separate VRAM figure),
 temperatures, supply and the `nvpmodel` mode, the project's services and their state (any other failed service too), the hotspot's clients.
+**API** (`/docs`) is Swagger UI on `openapi.yaml`, the spec of the camera API on :8080 (`/view`, `/snapshot`, `/track/*`, `/vlm/*`; written by hand,
+and `tests/test_webserver.py` fails when a route of the video or vision service is missing from it, or documented and gone). The Swagger files (swagger-ui-dist 5.36.0,
+Apache-2.0, in `platform/jetson/services/webserver/swagger-ui/`) are served from the Jetson, not a CDN, so the page works offline. "Try it out" goes to
+`/camera/...` on the same address, which the web server forwards to `127.0.0.1:8080`: no CORS setting is needed on the video service. **Those calls are real**
+(they move the camera, start the tracker, run the VLM). Every request, the forwarding included, is answered only for localhost, the hotspot and the USB link, like :8080 itself.
 It is a service of its own, not a route of the video service, so that it still answers when the video service is the thing that died. The numbers
 come from `wifi-monitor.py`'s sampler, so that file must be deployed too (`scripts/deploy.sh wifi webserver`). Nothing is sampled while nobody has the page open.
 

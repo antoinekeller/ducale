@@ -1,32 +1,23 @@
 #!/usr/bin/env python3
-"""Vision API: the VLM (Moondream2) and "zoom on <something>", over HTTP/JSON.
+"""Vision API: the VLM (Moondream2) over HTTP/JSON.
 
 Listens on 127.0.0.1 only. The outside world reaches it through the video service's
-port (8080), which forwards /zoom_on, /find and /vlm/* here (see video-rtsp.py).
+port (8080), which forwards /vlm/* here (see video-rtsp.py).
 
-  POST /zoom_on        {"target": "the shoes"}   find it, then zoom the video on it
   POST /vlm/query      {"question": "..."}       short answer about the image
-  POST /vlm/detect     {"target": "shoes"}       boxes (source pixels) + overlay image
-  POST /vlm/points     {"target": "shoes"}       points (source pixels) + overlay image
+  POST /vlm/detect     {"target": "shoes"}       boxes (source pixels)
   POST /vlm/encode     {}                        keep an image encoded, returns image_id
-  GET  /vlm/health  /vlm/last  /vlm/overlay/<file>
-  (/find is an alias of /vlm/detect)
+  GET  /vlm/health
 
-Image source for query/detect/points/encode (default "full"):
+Image source for query/detect/encode (default "full"):
   "source": "full"                   the whole field of view (cut from the live 4K frame)
   "source": "view"                   what the video stream shows right now
   "source": {"cx":..,"cy":..,"zoom":..}   any window of the frame (source pixels)
   "image_id": N                      reuse an image kept by /vlm/encode: no snapshot, no
                                      ~1.8 s encode. There is ONE cached image; encoding
-                                     another (here or in the `vlm` console) expires the
-                                     old id -> HTTP 410.
+                                     another expires the old id -> HTTP 410.
 
-/zoom_on options: padding 1.6, duration 2.0, pick "largest"|"first"|"all"|<index>,
-refine false. How it works: full-FOV snapshot -> VLM detect -> box -> (cx, cy, zoom)
--> POST /view. With "refine": true (off by default: it doubles the model time), the video flies towards a wide window around the box (a
-slow move that outlasts the refine, so the final target flows on from it) while a second
-snapshot of exactly that window, cut from the 4K source and so far more detailed, is
-detected again; its tighter box sets the final view.
+Zooming on an object is not done here: ducale asks for the boxes (encode, detect) and moves the view itself (ducale/zoom.py).
 
 While the VLM loads (~70 s) and warms up (~20 s) after a restart, VLM calls fail fast with
 503 and {"code": "vlm_loading", "retry_after_s": N} plus a Retry-After header, before any
@@ -62,10 +53,6 @@ VLM_EXPECTED_LOAD_S = 100                  # measured: ~72 s model load + ~18 s 
 
 SRC_W, SRC_H = 3840, 2160
 ZOOM_MIN, ZOOM_MAX = 1.0, 6.0
-REFINE_CONTEXT = 3.0                 # refine window = box * this (min), see zoom_on
-REFINE_OVERHEAD = 0.3                # snapshot + I/O around the second VLM pass (s)
-COARSE_MARGIN = 1.0                  # first move outlasts the refine by this (s)
-OVERLAY_PREFIX = "/vlm/overlay/"
 ALLOWED_NETS = [ipaddress.ip_network(n) for n in (
     "127.0.0.0/8", "10.42.0.0/24", "192.168.55.0/24")]
 
@@ -102,9 +89,6 @@ def box_to_source(obj, rect):
     return (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
 
 
-def point_to_source(pt, rect):
-    left, top, w, h = rect
-    return (left + clamp(pt["x"], 0.0, 1.0) * w, top + clamp(pt["y"], 0.0, 1.0) * h)
 
 
 def area(b):
@@ -115,58 +99,16 @@ def intersection(a, b):
     return area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
 
 
-def iou(a, b):
-    inter = intersection(a, b)
-    union = area(a) + area(b) - inter
-    return inter / union if union > 0 else 0.0
 
 
-def enclosing(boxes):
-    return (min(b[0] for b in boxes), min(b[1] for b in boxes),
-            max(b[2] for b in boxes), max(b[3] for b in boxes))
 
 
-def pick_box(boxes, pick):
-    """boxes: non-empty list of source-pixel boxes."""
-    if pick == "largest":
-        return max(boxes, key=area)
-    if pick == "first":
-        return boxes[0]
-    if pick == "all":
-        return enclosing(boxes)
-    if isinstance(pick, int) and not isinstance(pick, bool):
-        if not 0 <= pick < len(boxes):
-            raise ApiError(400, f"pick index {pick} out of range (found {len(boxes)})")
-        return boxes[pick]
-    raise ApiError(400, "pick must be 'largest', 'first', 'all' or an index")
 
 
-def view_for_box(box, padding):
-    """(cx, cy, zoom): centre on the box and fit it, with `padding` margin, in the
-    16:9 window. Zoom is limited to the video API's range."""
-    bw, bh = max(box[2] - box[0], 1.0), max(box[3] - box[1], 1.0)
-    zoom = min(SRC_W / (bw * padding), SRC_H / (bh * padding))
-    return ((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0,
-            clamp(zoom, ZOOM_MIN, ZOOM_MAX))
 
 
-def coarse_move_duration(pass1_timings, duration):
-    """Duration of the first (fly-towards) move: longer than the second VLM pass,
-    estimated from the first one's measured encode + detect time."""
-    expected_refine = (pass1_timings.get("encode", 2.0)
-                       + pass1_timings.get("detect", 1.0) + REFINE_OVERHEAD)
-    return round(max(duration, expected_refine + COARSE_MARGIN), 2)
 
 
-def refine_choice(first, boxes, pick):
-    """Pick, among the second-pass boxes, the one that is the first-pass object.
-    Returns None if none of them overlaps it."""
-    near = [b for b in boxes if intersection(b, first) > 0]
-    if not near:
-        return None
-    if pick == "all":
-        return enclosing(near)
-    return max(near, key=lambda b: iou(b, first))
 
 
 def rect_json(rect):
@@ -217,17 +159,6 @@ def video_error(what, http_error):
                     f"video {what} failed: {message}", **extra)
 
 
-def video_set_view(cx, cy, zoom, duration):
-    body = json.dumps({"cx": round(cx, 1), "cy": round(cy, 1),
-                       "zoom": round(zoom, 4), "duration": duration}).encode()
-    req = urllib.request.Request(f"{VIDEO_API}/view", data=body, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        raise video_error("/view", e)
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        raise ApiError(502, f"video API unreachable: {e}")
 
 
 def vlm_status():
@@ -409,7 +340,6 @@ def parse_common(body):
 # ---------------------------------------------------------------------------
 
 _busy = threading.Lock()        # one VLM job at a time (the GPU/RAM is tight)
-_last = {}
 
 
 def op_encode(body):
@@ -447,111 +377,17 @@ def op_detect(body):
     require_vlm()
     t0 = time.monotonic()
     fields, rect, _ = acquire(body, "detect")
-    res = vlm_call("detect_image", question=target, out=f"{WORKDIR}/detect.png", **fields)
+    res = vlm_call("detect_image", question=target, **fields)
     boxes = [box_to_source(o, rect) for o in res["objects"]]
     return {"target": target, "found": len(boxes), "boxes": [box_json(b) for b in boxes],
             "image_id": fields.get("image_id"), "region": rect_json(rect),
-            "timings_s": {**res.get("timings", {}), "total": round(time.monotonic() - t0, 2)},
-            "overlay": OVERLAY_PREFIX + "detect.png"}
+            "timings_s": {**res.get("timings", {}), "total": round(time.monotonic() - t0, 2)}}
 
 
-def op_points(body):
-    target = parse_common(body)
-    require_vlm()
-    t0 = time.monotonic()
-    fields, rect, _ = acquire(body, "points")
-    res = vlm_call("points_image", question=target, out=f"{WORKDIR}/points.png", **fields)
-    pts = [point_to_source(p, rect) for p in res["points"]]
-    return {"target": target, "found": len(pts),
-            "points": [{"x": round(x), "y": round(y)} for x, y in pts],
-            "image_id": fields.get("image_id"), "region": rect_json(rect),
-            "timings_s": {**res.get("timings", {}), "total": round(time.monotonic() - t0, 2)},
-            "overlay": OVERLAY_PREFIX + "points.png"}
 
 
-def detect_region(name, target, cx, cy, zoom):
-    """Snapshot of (cx, cy, zoom) -> VLM -> boxes in source pixels (for /zoom_on)."""
-    jpeg, rect = video_snapshot(cx, cy, zoom)
-    path = f"{WORKDIR}/{name}.jpg"
-    with open(path, "wb") as f:
-        f.write(jpeg)
-    res = vlm_call("detect_image", path=path, question=target,
-                   out=f"{WORKDIR}/{name}_detect.png")
-    return [box_to_source(o, rect) for o in res["objects"]], rect, res.get("timings", {})
 
 
-def op_zoom_on(body):
-    target = parse_common(body)
-    padding = number(body, "padding", 1.6, 1.0, 10.0)
-    duration = number(body, "duration", 2.0, 0.0, 30.0)
-    pick = body.get("pick", "largest")
-    if not (pick in ("largest", "first", "all")
-            or (isinstance(pick, int) and not isinstance(pick, bool) and pick >= 0)):
-        raise ApiError(400, "pick must be 'largest', 'first', 'all' or an index >= 0")
-    refine = body.get("refine", False)
-    if not isinstance(refine, bool):
-        raise ApiError(400, "'refine' must be true or false")
-    require_vlm()
-    t0 = time.monotonic()
-    timings = {}
-
-    # 1. whole field of view
-    boxes, rect, vt = detect_region("full", target, SRC_W / 2.0, SRC_H / 2.0, 1.0)
-    timings["pass1"] = vt
-    result = {"target": target, "found": len(boxes),
-              "boxes": [box_json(b) for b in boxes],
-              "overlays": {"full": OVERLAY_PREFIX + "full_detect.png"}}
-    if not boxes:
-        result.update(error=f"no '{target}' found", moved=False,
-                      timings_s={"total": round(time.monotonic() - t0, 2), **timings})
-        raise ApiError(404, result["error"], result=result)
-
-    chosen = pick_box(boxes, pick)
-    result["chosen"] = box_json(chosen)
-    final = view_for_box(chosen, padding)
-    result["refine"] = {"enabled": refine, "status": "skipped"}
-
-    # 2. refine: fly to a wide window around the box while re-detecting in it
-    if refine:
-        ccx, ccy, cz = view_for_box(chosen, max(padding * 1.8, REFINE_CONTEXT))
-        # The second pass takes about as long as the first. Make this move last
-        # longer than that, so it is still in motion when the final target
-        # arrives and the video flows on (the video API keeps the current
-        # velocity when it is retargeted) instead of stopping and restarting.
-        coarse_duration = 0.0 if duration == 0 else coarse_move_duration(vt, duration)
-        video_set_view(ccx, ccy, cz, coarse_duration)
-        refine_error = None
-        try:
-            boxes2, rect2, vt2 = detect_region("refine", target, ccx, ccy, cz)
-        except ApiError as e:
-            # The VLM went away (or failed) after the first pass. The video is already
-            # on its way to the wide window: finish the zoom on the first-pass box
-            # instead of failing and leaving the view half-way.
-            boxes2, rect2, vt2, refine_error = [], None, {}, e
-        timings["pass2"] = vt2
-        result["overlays"]["refine"] = OVERLAY_PREFIX + "refine_detect.png"
-        better = refine_choice(chosen, boxes2, pick) if boxes2 else None
-        if refine_error is not None:
-            result["overlays"].pop("refine")
-            result["refine"].update(status="failed", error=refine_error.message,
-                                    code=refine_error.extra.get("code"),
-                                    note="kept the first-pass box")
-        elif better is not None:
-            final = view_for_box(better, padding)
-            result["refine"].update(status="refined", box=box_json(better),
-                                    region=rect_json(rect2))
-        else:
-            result["refine"].update(
-                status="no_detection" if not boxes2 else "no_overlap",
-                note="kept the first-pass box")
-
-    # 3. final view
-    state = video_set_view(*final, duration)
-    result.update(moved=True, view={"cx": round(final[0], 1), "cy": round(final[1], 1),
-                                    "zoom": round(final[2], 3)},
-                  video=state.get("target"),
-                  timings_s={"total": round(time.monotonic() - t0, 2), **timings})
-    return result
 
 
 def health():
@@ -569,11 +405,8 @@ def health():
 
 
 ROUTES = {
-    "/zoom_on": op_zoom_on,
-    "/find": op_detect,                 # alias, the original name
     "/vlm/detect": op_detect,
     "/vlm/query": op_query,
-    "/vlm/points": op_points,
     "/vlm/encode": op_encode,
 }
 
@@ -605,43 +438,12 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return any(ip in n for n in ALLOWED_NETS)
 
-    def _absolute_urls(self, result):
-        """Overlay paths -> full URLs on the host the client used (the video
-        service forwards the Host header, so this is its public address:port)."""
-        host = self.headers.get("Host") or ""
-        if not host:
-            return
-        def fix(v):
-            return f"http://{host}{v}" if isinstance(v, str) and v.startswith(OVERLAY_PREFIX) else v
-        if isinstance(result.get("overlays"), dict):
-            result["overlays"] = {k: fix(v) for k, v in result["overlays"].items()}
-        if "overlay" in result:
-            result["overlay"] = fix(result["overlay"])
-
-    def _overlay(self, name):
-        path = os.path.join(WORKDIR, name)
-        if not re.fullmatch(r"[A-Za-z0-9_]+\.(png|jpg)", name) or not os.path.isfile(path):
-            return self._send(404, {"error": "no such overlay"})
-        with open(path, "rb") as f:
-            data = f.read()
-        self.send_response(200)
-        self.send_header("Content-Type", "image/png" if name.endswith(".png") else "image/jpeg")
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(data)
-
     def do_GET(self):
         if not self._allowed():
             return self._send(403, {"error": "forbidden"})
-        path = self.path.split("?")[0]
-        if path.startswith(OVERLAY_PREFIX):
-            return self._overlay(path[len(OVERLAY_PREFIX):])
-        path = path.rstrip("/")
-        if path in ("/vlm/health", "/health"):
+        path = self.path.split("?")[0].rstrip("/")
+        if path == "/vlm/health":
             return self._send(200, health())
-        if path in ("/vlm/last", "/last"):
-            return self._send(200, _last or {"note": "no request yet"})
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -676,10 +478,6 @@ class Handler(BaseHTTPRequestHandler):
             status, result = 500, {"error": f"{type(e).__name__}: {e}"}
         finally:
             _busy.release()
-        self._absolute_urls(result)
-        _last.clear()
-        _last.update({"request": path, "body": body, "status": status,
-                      "result": result, "at": time.strftime("%H:%M:%S")})
         label = (body.get("target") or body.get("question") or "") if isinstance(body, dict) else ""
         print(f"{path} {label!r} -> {status} "
               f"{result.get('timings_s', {}).get('total', '')}s", flush=True)

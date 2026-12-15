@@ -3,9 +3,16 @@ import importlib.util
 import json
 import os
 import threading
+import re
 import unittest
+import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+try:
+    import yaml
+except ImportError:                                        # the spec tests then skip
+    yaml = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location(
@@ -87,7 +94,7 @@ class Page(unittest.TestCase):
         req = urllib.request.Request(self.base + "/api/status", data=b"{}", method="POST")
         with self.assertRaises(urllib.error.HTTPError) as cm:
             urllib.request.urlopen(req, timeout=5)
-        self.assertEqual(cm.exception.code, 501)                     # the handler has no POST: read-only
+        self.assertEqual(cm.exception.code, 405)                     # the Status tab is read-only: only /camera/... takes a POST
 
     def test_one_sample_is_shared_between_browsers(self):
         n = []
@@ -95,6 +102,175 @@ class Page(unittest.TestCase):
         st.get()
         st.get()
         self.assertEqual(n.count("systemctl"), 1)
+
+
+class FakeCamera(BaseHTTPRequestHandler):
+    """Stands for the video service on :8080."""
+    seen = []
+
+    def log_message(self, *a):
+        pass
+
+    def _reply(self, code, ctype, data, extra=()):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        for k, v in extra:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        FakeCamera.seen.append(("GET", self.path, self.headers.get("Host"), b""))
+        if self.path.startswith("/snapshot"):
+            return self._reply(200, "image/jpeg", b"\xff\xd8jpeg", [("X-Rect", "0,0,3840,2160")])
+        if self.path == "/vlm/health":
+            return self._reply(503, "application/json", b'{"error": "loading", "retry_after_s": 7}', [("Retry-After", "7")])
+        self._reply(200, "application/json", b'{"zoom": 1.0}')
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        FakeCamera.seen.append(("POST", self.path, self.headers.get("Host"), body))
+        self._reply(200, "application/json", b'{"ok": true}')
+
+
+class Docs(unittest.TestCase):
+    """The API tab: Swagger UI served from here, the spec, and "Try it out" forwarded to the camera API."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cam = ThreadingHTTPServer(("127.0.0.1", 0), FakeCamera)
+        threading.Thread(target=cls.cam.serve_forever, daemon=True).start()
+        cls.web = ThreadingHTTPServer(("127.0.0.1", 0), ns.make_handler(ns.Status(None, runner=Fake()), camera=f"http://127.0.0.1:{cls.cam.server_port}"))
+        threading.Thread(target=cls.web.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.web.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        for srv in (cls.web, cls.cam):
+            srv.shutdown()
+            srv.server_close()
+
+    def setUp(self):
+        FakeCamera.seen.clear()
+
+    def call(self, path, data=None, headers=None):
+        req = urllib.request.Request(self.base + path, data=data, headers=headers or {})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers, e.read()
+
+    def test_the_docs_page_loads_swagger_from_this_server_not_from_a_cdn(self):
+        code, h, body = self.call("/docs")
+        self.assertEqual(code, 200)
+        text = body.decode()
+        self.assertIn("swagger-ui/swagger-ui-bundle.js", text)
+        self.assertIn("openapi.yaml", text)
+        self.assertNotIn("http://", text.replace("http://www.w3.org", ""))
+        self.assertNotIn("https://", text)                          # nothing is fetched from the internet: the Jetson is often offline
+        for name in ("swagger-ui-bundle.js", "swagger-ui.css", "LICENSE", "NOTICE"):
+            code, _, data = self.call("/swagger-ui/" + name)
+            self.assertEqual(code, 200, name)
+            self.assertGreater(len(data), 10)
+        self.assertIn(b'href="docs"', self.call("/")[2])             # the Status tab links to the API tab
+
+    def test_only_the_listed_swagger_files_are_served(self):
+        for path in ("/swagger-ui/../webserver.py", "/swagger-ui/..%2fwebserver.py", "/swagger-ui/nope.js", "/swagger-ui/"):
+            self.assertEqual(self.call(path)[0], 404, path)
+
+    @unittest.skipIf(yaml is None, "PyYAML not installed")
+    def test_the_spec_is_yaml_openapi_with_a_server_that_goes_through_this_address(self):
+        code, h, body = self.call("/openapi.yaml")
+        spec = yaml.safe_load(body)
+        self.assertEqual((code, h["Content-Type"].split(";")[0]), (200, "application/yaml"))
+        self.assertTrue(spec["openapi"].startswith("3."))
+        self.assertEqual(spec["servers"][0]["url"], "/camera")
+
+    def test_try_it_out_is_forwarded_to_the_camera_api(self):
+        code, _, body = self.call("/camera/view", b'{"zoom": 3}', {"Content-Type": "application/json", "Host": "192.168.55.1"})
+        self.assertEqual((code, json.loads(body)), (200, {"ok": True}))
+        method, path, host, sent = FakeCamera.seen[-1]
+        self.assertEqual((method, path, sent), ("POST", "/view", b'{"zoom": 3}'))
+        self.assertEqual(host, "192.168.55.1:8080")                  # so that overlay URLs in the answers point at an address that works
+        code, h, body = self.call("/camera/snapshot?zoom=2")
+        self.assertEqual((code, h["Content-Type"], h["X-Rect"], body[:2]), (200, "image/jpeg", "0,0,3840,2160", b"\xff\xd8"))
+        self.assertEqual(FakeCamera.seen[-1][1], "/snapshot?zoom=2")
+
+    def test_the_service_s_errors_are_relayed_as_they_are(self):
+        code, h, body = self.call("/camera/vlm/health")
+        self.assertEqual((code, h["Retry-After"], json.loads(body)["retry_after_s"]), (503, "7", 7))
+
+    def test_only_camera_api_paths_are_forwarded(self):
+        for path in ("/camera/", "/camera/etc/passwd", "/camera/../view", "/camera/viewer", "/camera/track/other",
+                     "/camera/zoom_on", "/camera/find", "/camera/view/reset", "/camera/vlm/points", "/camera/vlm/last"):         # (removed routes)
+            self.assertEqual(self.call(path)[0], 404, path)
+        self.assertEqual(FakeCamera.seen, [])                        # nothing reached the camera API
+        self.assertEqual(self.call("/view", b"{}")[0], 405)           # a POST anywhere else than /camera/ is refused
+
+    def test_a_camera_api_that_does_not_answer_is_a_502(self):
+        web = ThreadingHTTPServer(("127.0.0.1", 0), ns.make_handler(ns.Status(None, runner=Fake()), camera="http://127.0.0.1:1"))
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{web.server_port}/camera/view", timeout=5)
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 502)
+        else:
+            self.fail("expected a 502")
+
+    def test_only_localhost_the_hotspot_and_usb_are_answered(self):
+        self.assertTrue(all(ns.allowed(ip) for ip in ("127.0.0.1", "10.42.0.7", "192.168.55.100")))
+        self.assertFalse(any(ns.allowed(ip) for ip in ("192.168.1.20", "8.8.8.8", "10.42.1.5", "not an ip")))
+        web = ThreadingHTTPServer(("127.0.0.1", 0), ns.make_handler(ns.Status(None, runner=Fake()), nets=[ns.ipaddress.ip_network("10.0.0.0/8")]))
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        for path in ("/", "/api/status", "/docs", "/camera/view"):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{web.server_port}{path}", timeout=5)
+            except urllib.error.HTTPError as e:
+                self.assertEqual(e.code, 403, path)
+            else:
+                self.fail(f"{path} answered a client outside the allowed networks")
+
+
+class Spec(unittest.TestCase):
+    """The spec cannot rot: a route in the code and not in openapi.yaml (or the other way round) fails here."""
+    ROOT = os.path.join(HERE, "..", "platform", "jetson", "services")
+
+    @classmethod
+    def setUpClass(cls):
+        if yaml is None:
+            raise unittest.SkipTest("PyYAML not installed")
+        with open(os.path.join(cls.ROOT, "webserver", "openapi.yaml")) as f:
+            cls.spec = yaml.safe_load(f)
+
+    def source(self, *parts):
+        with open(os.path.join(self.ROOT, *parts)) as f:
+            return f.read()
+
+    def routes_in_the_code(self):
+        video = self.source("video-streaming", "video-rtsp.py")
+        vision = self.source("vision-api", "vision-api.py")
+        paths = set(re.findall(r'(?:path|sub) == "(/[\w/]+)"', video))
+        paths |= set(re.findall(r'^    "(/[\w/]+)": op_', vision, re.M))                        # the ROUTES table of the vision service
+        paths |= set(re.findall(r'path == "(/vlm/\w+)"', vision))                              # /vlm/health
+        return paths
+
+    def test_the_documented_paths_are_exactly_the_ones_in_the_code(self):
+        code, doc = self.routes_in_the_code(), set(self.spec["paths"])
+        self.assertEqual(code - doc, set(), "in the code, not in openapi.yaml")
+        self.assertEqual(doc - code, set(), "in openapi.yaml, not in the code")
+
+    def test_every_reference_resolves_and_every_operation_has_a_unique_id(self):
+        text = json.dumps(self.spec)
+        for name in set(re.findall(r'#/components/schemas/(\w+)', text)):
+            self.assertIn(name, self.spec["components"]["schemas"], name)
+        ids = [op["operationId"] for item in self.spec["paths"].values() for op in item.values()]
+        self.assertEqual(len(ids), len(set(ids)))
 
 
 class Monitor(unittest.TestCase):

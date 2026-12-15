@@ -5,8 +5,7 @@ Kept apart from vlm-server.py so it can be tested with a fake model, without a G
 Commands (request dicts, see handle()):
   encode_image  {path}                          encode a file and keep it as THE cached image
   query_image   {path | image_id, question, brief=True}
-  detect_image  {path | image_id, question, out=None}
-  points_image  {path | image_id, question, out=None}
+  detect_image  {path | image_id, question}
 
 With `path` the image is encoded for this call only and nothing is cached. With
 `image_id` the cached embeddings are used and the ~1.8 s encode is skipped. There is
@@ -27,15 +26,12 @@ class ImageExpired(Exception):
 
 
 class VlmApi:
-    def __init__(self, model, slot_get, slot_set, sync=None, draw_boxes=None,
-                 draw_points=None):
+    def __init__(self, model, slot_get, slot_set, sync=None):
         """slot_get() -> (embeds, pil_image); slot_set(embeds, pil_image): the cached
         image, owned by the server so the console commands see the same one."""
         self.model = model
         self.slot_get, self.slot_set = slot_get, slot_set
         self.sync = sync or (lambda: None)
-        self.draw_boxes = draw_boxes
-        self.draw_points = draw_points
         self.image_id = 0                  # 0 = nothing cached
 
     def invalidate(self):
@@ -94,28 +90,11 @@ class VlmApi:
         objects = self.model.detect(embeds, question)["objects"]
         self.sync()
         t_op = time.time() - t0
-        out = request.get("out")
-        if out and self.draw_boxes:
-            self.draw_boxes(image, objects, question, out)
-        return {"objects": objects, "size": list(image.size), "image": out,
+        return {"objects": objects, "size": list(image.size),
                 "image_id": self.image_id if cached else None,
                 "timings": {"encode": round(t_enc, 2), "detect": round(t_op, 2)}}
 
-    def points_image(self, request):
-        embeds, image, cached, t_enc = self._resolve(request)
-        question = str(request["question"])
-        t0 = time.time()
-        points = self.model.point(embeds, question)["points"]
-        self.sync()
-        t_op = time.time() - t0
-        out = request.get("out")
-        if out and self.draw_points:
-            self.draw_points(image, points, question, out)
-        return {"points": points, "size": list(image.size), "image": out,
-                "image_id": self.image_id if cached else None,
-                "timings": {"encode": round(t_enc, 2), "points": round(t_op, 2)}}
-
-    COMMANDS = ("encode_image", "query_image", "detect_image", "points_image")
+    COMMANDS = ("encode_image", "query_image", "detect_image")
 
     def handle(self, request):
         cmd = request.get("cmd")

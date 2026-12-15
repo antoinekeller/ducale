@@ -1,0 +1,803 @@
+# OpenAPI description of the drone's camera API (video service + VLM), port 8080 on the Jetson.
+# Served by the web server (webserver.py) as /openapi.yaml and shown in its API tab (Swagger UI, /docs).
+# Written by hand. tests/test_webserver.py fails when a route of video-rtsp.py or vision-api.py is missing here, or documented and gone.
+# All coordinates are source pixels (3840x2160).
+openapi: 3.0.3
+info:
+  title: Drone camera API (video service + VLM)
+  version: '2026-12-15'
+  description: |-
+    The camera side of the drone, all on **port 8080** of the Jetson: the virtual zoom (`/view`, `/snapshot`), the on-board tracker (`/track`) and the VLM calls (`/vlm/*`, which the video service forwards to the vision service on 127.0.0.1:8090).
+
+    Accepted only from localhost, the hotspot (10.42.0.0/24) and the USB link (192.168.55.0/24); other clients get 403. No authentication.
+
+    **"Try it out" works from this page**: the web server forwards `/camera/*` to port 8080 on the Jetson, so the calls come from this page's own address. They really move the camera or run the VLM.
+
+    All coordinates are **source pixels** (3840x2160). Prose versions: docs/zoom-api.md, docs/vision-api.md, docs/ducale.md (tracking).
+servers:
+- url: /camera
+  description: the web server forwards this to the Jetson's port 8080
+tags:
+- name: view
+  description: 'The virtual zoom: a 16:9 window of the 3840x2160 frame, scaled to the stream''s fixed 1280x720.'
+- name: tracking
+  description: 'The on-board tracker: follows a box on the pipeline''s own frames and moves the crop itself.'
+- name: vlm
+  description: moondream2 questions about a camera image (one job at a time).
+paths:
+  /view:
+    get:
+      tags:
+      - view
+      summary: Current and target view
+      operationId: getView
+      responses:
+        '200':
+          description: The state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ViewState'
+    post:
+      tags:
+      - view
+      summary: Fly the view to a window
+      operationId: setView
+      description: All fields optional; missing ones keep the current target. A new request mid-transition starts from the current interpolated
+        state. Zoom range 1..6.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ViewRequest'
+            example:
+              zoom: 3
+              duration: 1
+      responses:
+        '200':
+          description: The new state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ViewState'
+        '400':
+          description: 'Bad input (`{error}`): unknown field, zoom or duration out of range.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /snapshot:
+    get:
+      tags:
+      - view
+      summary: A JPEG of any window of the live 4K frame
+      operationId: snapshot
+      description: '1280x720, cut from the live frame whatever the view the stream shows (default: the whole field of view). About 50
+        ms; does not disturb the stream. Header `X-Rect: left,top,width,height` gives the exact source-pixel region.'
+      parameters:
+      - name: cx
+        in: query
+        schema:
+          type: number
+        description: window centre x (default 1920)
+      - name: cy
+        in: query
+        schema:
+          type: number
+        description: window centre y (default 1080)
+      - name: zoom
+        in: query
+        schema:
+          type: number
+          minimum: 1
+          maximum: 6
+          default: 1
+      responses:
+        '200':
+          description: The picture.
+          headers:
+            X-Rect:
+              schema:
+                type: string
+              description: left,top,width,height in source pixels
+            X-Source:
+              schema:
+                type: string
+              description: 3840x2160
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Bad input.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: No frame source.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '504':
+          description: '`video_no_frame`: the camera pipeline is not running (is `video-keepalive.service` active?).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /track:
+    get:
+      tags:
+      - tracking
+      summary: State of the tracker and its events
+      operationId: trackStatus
+      parameters:
+      - name: since
+        in: query
+        schema:
+          type: integer
+          default: 0
+        description: only the events with a larger id
+      responses:
+        '200':
+          description: 'When a tracking exists: target, tracker (mil/kcf/csrt), fps (frames per second the tracker processed), lost
+            (consecutive misses), center (source pixels).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackStatus'
+        '503':
+          description: The video service has no tracker (no OpenCV).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /track/prepare:
+    post:
+      tags:
+      - tracking
+      summary: Start collecting frames (before the VLM looks)
+      operationId: trackPrepare
+      description: Opens the pipeline's tracker branch and keeps the last 5 s of frames. Unclaimed after 60 s it stops by itself.
+      responses:
+        '200':
+          description: Ok.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                additionalProperties: true
+        '503':
+          description: No OpenCV in the video service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /track/start:
+    post:
+      tags:
+      - tracking
+      summary: Follow a box (and optionally zoom on it)
+      operationId: trackStart
+      description: The tracker starts on the frame of the moment the VLM looked (`age_s` ago) and catches up with now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackStartRequest'
+            example:
+              target: the car
+              box:
+              - 1600
+              - 900
+              - 2240
+              - 1260
+              age_s: 2.1
+              zoom: 3
+              view:
+              - 1920
+              - 1080
+              zoom_s: 2
+      responses:
+        '200':
+          description: Started.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tracker:
+                    type: string
+                    description: mil, kcf or csrt
+                  caught_up:
+                    type: integer
+                    description: frames replayed
+                additionalProperties: true
+        '400':
+          description: Bad box or number.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: No tracking was prepared (or it timed out), or no OpenCV.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /track/stop:
+    post:
+      tags:
+      - tracking
+      summary: Stop the tracking
+      operationId: trackStop
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+              additionalProperties: true
+            example:
+              reason: stopped
+      responses:
+        '200':
+          description: The target that was followed, or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  target:
+                    type: string
+                    nullable: true
+                additionalProperties: true
+  /vlm/encode:
+    post:
+      tags:
+      - vlm
+      summary: Encode an image once, to ask several things about it
+      operationId: vlmEncode
+      description: 'Costs about 1.8 s. There is **one** cached image: encoding another expires the previous id.'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                source:
+                  description: 'The image to look at: `"full"` (default: the whole field of view), `"view"` (what the video shows now)
+                    or a window `{cx, cy, zoom}` in source pixels. Cannot be combined with `image_id`.'
+                  oneOf:
+                  - type: string
+                    enum:
+                    - full
+                    - view
+                  - type: object
+                    properties:
+                      cx:
+                        type: number
+                      cy:
+                        type: number
+                      zoom:
+                        type: number
+                        minimum: 1
+                        maximum: 6
+                    required:
+                    - cx
+                    - cy
+                    - zoom
+                    additionalProperties: true
+              additionalProperties: true
+            example:
+              source: view
+      responses:
+        '200':
+          description: The id to pass to query or detect.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EncodeResult'
+        '400':
+          description: Bad input (checked first, even while the VLM loads).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: '`code: image_expired`: the `image_id` is stale (another image was encoded, or the VLM restarted). Encode again.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Another VLM job is running (one at a time).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: The video API or the VLM failed (`video_unreachable`, `vision_unavailable`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: '`vlm_loading`, `vlm_not_running`, `vlm_failed`, `vlm_restarted`, `vlm_unreachable` or `video_no_frame`; `retry_after_s`
+            and a `Retry-After` header say how long.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '504':
+          description: '`vlm_timeout`: no answer within 90 s.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /vlm/query:
+    post:
+      tags:
+      - vlm
+      summary: Ask a question about an image
+      operationId: vlmQuery
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                question:
+                  type: string
+                  description: at most 300 characters
+                  maxLength: 300
+                brief:
+                  type: boolean
+                  default: true
+                  description: a single short sentence
+                source:
+                  description: 'The image to look at: `"full"` (default: the whole field of view), `"view"` (what the video shows now)
+                    or a window `{cx, cy, zoom}` in source pixels. Cannot be combined with `image_id`.'
+                  oneOf:
+                  - type: string
+                    enum:
+                    - full
+                    - view
+                  - type: object
+                    properties:
+                      cx:
+                        type: number
+                      cy:
+                        type: number
+                      zoom:
+                        type: number
+                        minimum: 1
+                        maximum: 6
+                    required:
+                    - cx
+                    - cy
+                    - zoom
+                    additionalProperties: true
+                image_id:
+                  type: integer
+                  description: 'An image encoded earlier with `/vlm/encode`: nothing is re-encoded (a few tenths of a second instead
+                    of about 2 s). A stale id gives 410.'
+              required:
+              - question
+              additionalProperties: true
+            example:
+              question: what is on the table?
+      responses:
+        '200':
+          description: The answer.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  question:
+                    type: string
+                  answer:
+                    type: string
+                  image_id:
+                    type: integer
+                    nullable: true
+                  region:
+                    $ref: '#/components/schemas/Region'
+                  timings_s:
+                    $ref: '#/components/schemas/Timings'
+                additionalProperties: true
+        '400':
+          description: Bad input (checked first, even while the VLM loads).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: '`code: image_expired`: the `image_id` is stale (another image was encoded, or the VLM restarted). Encode again.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Another VLM job is running (one at a time).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: The video API or the VLM failed (`video_unreachable`, `vision_unavailable`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: '`vlm_loading`, `vlm_not_running`, `vlm_failed`, `vlm_restarted`, `vlm_unreachable` or `video_no_frame`; `retry_after_s`
+            and a `Retry-After` header say how long.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '504':
+          description: '`vlm_timeout`: no answer within 90 s.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /vlm/detect:
+    post:
+      tags:
+      - vlm
+      summary: 'Find objects: boxes in source pixels'
+      operationId: vlmDetect
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TargetRequest'
+            example:
+              target: shoes
+      responses:
+        '200':
+          description: The boxes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetectResult'
+        '400':
+          description: Bad input (checked first, even while the VLM loads).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: '`code: image_expired`: the `image_id` is stale (another image was encoded, or the VLM restarted). Encode again.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Another VLM job is running (one at a time).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: The video API or the VLM failed (`video_unreachable`, `vision_unavailable`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: '`vlm_loading`, `vlm_not_running`, `vlm_failed`, `vlm_restarted`, `vlm_unreachable` or `video_no_frame`; `retry_after_s`
+            and a `Retry-After` header say how long.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '504':
+          description: '`vlm_timeout`: no answer within 90 s.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /vlm/health:
+    get:
+      tags:
+      - vlm
+      summary: Is the VLM ready?
+      operationId: vlmHealth
+      description: 'Always answers; poll it to wait for `ok: true` after a restart (about 70 s to load, about 20 s to warm up).'
+      responses:
+        '200':
+          description: State.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  vlm:
+                    type: object
+                    properties:
+                      state:
+                        type: string
+                        description: loading, warming_up, ready or failed
+                      elapsed_s:
+                        type: number
+                    additionalProperties: true
+                  video_api:
+                    type: boolean
+                  cached_image_id:
+                    type: integer
+                    nullable: true
+                  ok:
+                    type: boolean
+                additionalProperties: true
+components:
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          description: machine-readable, e.g. vlm_loading, image_expired
+        retry_after_s:
+          type: number
+      required:
+      - error
+      additionalProperties: true
+    Box:
+      type: object
+      properties:
+        x0:
+          type: number
+        y0:
+          type: number
+        x1:
+          type: number
+        y1:
+          type: number
+      required:
+      - x0
+      - y0
+      - x1
+      - y1
+      description: source pixels
+      additionalProperties: true
+    Region:
+      type: object
+      properties:
+        left:
+          type: number
+        top:
+          type: number
+        width:
+          type: number
+        height:
+          type: number
+      description: the part of the frame the image shows, source pixels
+      additionalProperties: true
+    Timings:
+      type: object
+      properties:
+        total:
+          type: number
+      description: seconds
+      additionalProperties: true
+    ViewState:
+      type: object
+      properties:
+        cx:
+          type: number
+        cy:
+          type: number
+        zoom:
+          type: number
+        target:
+          type: object
+          properties:
+            cx:
+              type: number
+            cy:
+              type: number
+            zoom:
+              type: number
+          additionalProperties: true
+        transition_remaining_s:
+          type: number
+        rect:
+          $ref: '#/components/schemas/Region'
+        source:
+          type: object
+          properties:
+            width:
+              type: integer
+            height:
+              type: integer
+          additionalProperties: true
+        output:
+          type: object
+          properties:
+            width:
+              type: integer
+            height:
+              type: integer
+          additionalProperties: true
+        zoom_range:
+          type: array
+          items:
+            type: number
+      additionalProperties: true
+    ViewRequest:
+      type: object
+      properties:
+        zoom:
+          type: number
+          description: target zoom, 1..6
+          minimum: 1
+          maximum: 6
+        cx:
+          type: number
+          description: window centre x, source pixels
+        cy:
+          type: number
+          description: window centre y, source pixels
+        duration:
+          type: number
+          description: transition seconds; 0 = instant
+          minimum: 0
+          maximum: 30
+          default: 2
+    TargetRequest:
+      type: object
+      properties:
+        target:
+          type: string
+          description: What to find; articles are stripped ("the shoes" -> "shoes").
+          minLength: 1
+        source:
+          description: 'The image to look at: `"full"` (default: the whole field of view), `"view"` (what the video shows now) or a
+            window `{cx, cy, zoom}` in source pixels. Cannot be combined with `image_id`.'
+          oneOf:
+          - type: string
+            enum:
+            - full
+            - view
+          - type: object
+            properties:
+              cx:
+                type: number
+              cy:
+                type: number
+              zoom:
+                type: number
+                minimum: 1
+                maximum: 6
+            required:
+            - cx
+            - cy
+            - zoom
+            additionalProperties: true
+        image_id:
+          type: integer
+          description: 'An image encoded earlier with `/vlm/encode`: nothing is re-encoded (a few tenths of a second instead of about
+            2 s). A stale id gives 410.'
+      required:
+      - target
+      additionalProperties: true
+    DetectResult:
+      type: object
+      properties:
+        target:
+          type: string
+        found:
+          type: integer
+        boxes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Box'
+        image_id:
+          type: integer
+          nullable: true
+        region:
+          $ref: '#/components/schemas/Region'
+        timings_s:
+          $ref: '#/components/schemas/Timings'
+      additionalProperties: true
+    EncodeResult:
+      type: object
+      properties:
+        image_id:
+          type: integer
+        region:
+          $ref: '#/components/schemas/Region'
+        timings_s:
+          $ref: '#/components/schemas/Timings'
+        note:
+          type: string
+      required:
+      - image_id
+      additionalProperties: true
+    TrackStartRequest:
+      type: object
+      properties:
+        target:
+          type: string
+          description: a name, for the events
+        box:
+          type: array
+          items:
+            type: number
+          minItems: 4
+          maxItems: 4
+          description: x0, y0, x1, y1 in source pixels, on the picture the VLM saw
+        age_s:
+          type: number
+          description: how long ago that picture was taken
+          minimum: 0
+        zoom:
+          type: number
+          description: the zoom to follow with
+          minimum: 1
+          maximum: 6
+        view:
+          type: array
+          items:
+            type: number
+          minItems: 2
+          maxItems: 2
+          description: the crop's centre now
+        zoom_s:
+          type: number
+          description: 'optional: also zoom on the object, as the first move, over this many seconds'
+      required:
+      - box
+      additionalProperties: true
+    TrackStatus:
+      type: object
+      properties:
+        active:
+          type: boolean
+        events:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              kind:
+                type: string
+                description: started, stopped, lost, error
+              target:
+                type: string
+              text:
+                type: string
+            additionalProperties: true
+        target:
+          type: string
+        tracker:
+          type: string
+        fps:
+          type: number
+        lost:
+          type: integer
+        center:
+          type: array
+          items:
+            type: number
+      additionalProperties: true
