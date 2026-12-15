@@ -120,9 +120,23 @@ checked in the code; otherwise it is a guess and says so.
 ## Ideas (not started; written down from a brainstorm, nothing here is checked against the code)
 
 Interface
+- **Take a quick look at the ducale TUI from a Mac (a design check; asked 2026-12-14).** Short, no work planned until it is seen. Things likely to differ
+  there, from what the TUI uses: the colours are 24-bit hex (Claude orange `#d77757`, its shimmer `#eb9f7f`, auto-mode gold `#ffc107`, grey `#999999`), and macOS's
+  Terminal.app has 256 colours only (iTerm2, Ghostty, Kitty and WezTerm have true colour), so the orange may come out as a different tone and the shimmer may
+  not show; the symbols (`●` blinking disk, `○`, `⎿`, `❯`, `✻`, `⏵⏵`, `⏸`) depend on the terminal's font and may be wide or missing; the keys (Shift+Tab to
+  cycle the mode, Esc to hold, Tab for the suggestion, Ctrl-D, Ctrl-C) and what the Option and Command keys do in each terminal; mouse clicks and the
+  focus rule; a narrow or small window; light and dark themes (the prompt chevron is forced white: unreadable on a light background?). To do: run
+  `ssh nano ducale` (or `ducale` with `--dry-run` locally) from the Mac in Terminal.app and in iTerm2, look at the TUI with a few turns (a plan,
+  a failure, the "Next steps" lines), and note what to adapt (a 256-colour fallback, safer symbols, a light-background palette).
 - **Multi-step missions from one sentence** ("fly to the red car, circle it twice, then come back"; "if the battery is under 30 %,
   return"). Qwen already emits a command list, so this is mostly dataset work: sequences and conditions in the generator.
 - **Follow-up context** ("go a bit further", "do that again", "now the other side"): a short history in the prompt and training data for it.
+- **Pronouns inside one sentence (asked 2026-12-15; nothing measured).** "zoom on the man, describe him, and get closer to him" instead of
+  "zoom on the man, describe the man, get closer to the man". Qwen already plans several steps from one sentence; the open point is only whether
+  "him / her / it / them / its" ends up as the same object in each step (and "its license plate" in the car mission of the video). Not known whether
+  the training rows contain such sentences. **First step: measure** v22 on 20-30 such sentences on the laptop (no retrain, no Jetson). If it
+  fails there are two ways: pronoun rows in the generator and a retrain (the proper fix), or a small text rule before Qwen that puts the noun of
+  the first step back in place of the pronoun (no retrain, but it breaks on odd sentences). Drop it if v22 already gets it right.
 - **Confirmation before irreversible actions**, built on the existing clarification step.
 - **Voice input**: a local speech-to-text model (e.g. Whisper small) in front of the same pipeline.
 
@@ -210,7 +224,7 @@ Perception
   ducale, QGC. Options to compare, each with what it keeps and what it loses:
   (a) **keep Wi-Fi, fix the antennas**: a directional or higher-gain antenna on the laptop side (a USB Wi-Fi adapter with a panel or Yagi antenna), a real
   antenna on the drone instead of the dongle's, 2.4 GHz for range (slower, more crowded) or a lower video bitrate with distance; cheapest, still limited to a few hundred metres at best;
-  (b) **move the access point onto the Jetson's own M.2 card** with an external antenna on a short cable (no dongle at all), if the card and driver can do AP mode at the
+  (b) **[TESTED 2026-12-14, FAILS: dropped, see the result below]** move the access point onto the Jetson's own M.2 card with an external antenna on a short cable (no dongle at all), if the card and driver can do AP mode at the
   power and band wanted. A candidate found online (2026-12-14): Yahboom's "8822CE NGW" M.2 card for the Jetson (Realtek RTL8822CE, 2x2 802.11ac, 2.4 and 5 GHz,
   Bluetooth, two 3 dBi rotating antennas on short pigtails, about 10 USD; the seller says plug and play on JetPack 6, the reviews are Nano B01 ones from 2021).
   Notes: the Orin Nano dev kit already comes with an M.2 Wi-Fi card that is, I believe, this same chip (an AzureWave module, RTL8822CE; to confirm with
@@ -228,9 +242,38 @@ Perception
   (e) **cellular (4G/5G)** modem on the drone: no range limit where there is coverage, but latency and drop-outs, an operator subscription, a relay or VPN to
   reach the drone from the laptop, and rules of use; to think about for beyond-line-of-sight only;
   (f) **Wi-Fi HaLow (802.11ah, 900 MHz)**: long range and one radio, but a few Mbit/s, so no 10 Mbit/s video (lower bitrate or a smaller picture).
+  **Result of the M.2 test (2026-12-14, `scripts/wifi-switch.sh m2-36`, the RTL8822CE as the AP on channel 36, 1 m from the laptop): it does not work.** Signal was good
+  (-33 dBm at the laptop, -38 [-38, -41] at the Jetson: both antenna chains are connected, no retries, no failures) but the data path was not: ping loss 17 %,
+  round trips up to 15 s (average 6.6 s), and ssh to the Jetson timed out. The card's transmit queue was stuck: in 173 s it sent 183 packets (23 KB), dropped
+  286 and held 29 more, against 152,000 packets sent by the dongle earlier. So it is a driver problem (the in-kernel `rtw88_8822ce` in AP mode), not range. Not
+  looked into (dmesg and the hostapd log need sudo): a retry with `rtw88_pci disable_aspm=1` and the Realtek power-save modes off was judged a rabbit hole. **Consequences:**
+  the Yahboom "8822CE NGW" M.2 card is the same chip and driver, so it would very likely fail the same way as an AP: **do not buy it for that**; the Waveshare
+  AC8265 (Intel, `iwlwifi`) is a different driver but Intel cards are reported to be poor access points, especially on 5 GHz (not verified): not worth a try
+  either; the dongle (mt7921u) stays the AP. What is left, all cheap: its antenna (is it detachable? RP-SMA?), 2.4 GHz for range (`wifi-switch.sh 24-1`), where it is
+  plugged in on the airframe, and the **outdoor range test beyond 10 m, never done**. Also measured that day: the dongle's `txpower 3 dBm` is a reporting quirk
+  (the link is symmetric: the Jetson hears the laptop, 22 dBm, at -36 dBm and the laptop hears the Jetson at -39 dBm; already noted on 2026-12-10), and its downlink
+  runs at one spatial stream, which is the laptop's receiver limit (the M.2 card showed the same), not a dongle weakness. The new modes of `wifi-switch.sh`
+  (`m2-36`, `m2-24-1`, `24-1`, `24-6`) are kept for tests.
   Things to measure before choosing: the real range and throughput of today's link (iperf and the RSSI against distance, on the ground and in flight, and the
   12-13 stalls, which a radio problem could also explain), the dongle's weight and where the balance moves, and how much of the link the video really needs
   (10 Mbit/s today, lower with a smaller picture or the tracking done on board, as it now is). Check the legal side of any transmitter (power and band) for where it flies.
+- **A virtual gimbal: compensate the drone's pitch and roll in the view (asked 2026-12-14; not started).** The camera is fixed to the airframe (about 20° down),
+  so the picture tilts and nods with the drone; the idea is to use the attitude (`ATTITUDE` roll and pitch, already in `State`) to move and rotate the crop
+  window so that the view stays level, like a gimbal, at the cost of cropping in. What it involves, from the code (nothing tested): **pitch** is a vertical
+  shift of the crop window, which the per-frame crop in `video-rtsp.py` already does for every frame (`crop_probe`, no extra cost); **roll** is a rotation
+  of the picture, and the VIC's crop (`nvvidconv`) cannot rotate by an arbitrary angle (only 90° steps and flips), so it needs a warp on the GPU
+  (OpenCV CUDA `warpAffine`, or `nvdewarper`) or in the encoder's input, a real CPU/GPU/RAM cost on this board to measure first. Things to settle:
+  (1) the crop needs margin: at x1 the view is the whole sensor, so nothing is left to shift, it only works from about x1.3 up (the amount of roll and pitch that
+  can be absorbed depends on the zoom); (2) **time alignment**: the attitude arrives by MAVLink (`ATTITUDE`, 10 to 50 Hz, with its own latency) and must be matched
+  to the frame it belongs to, and a rolling shutter adds a skew inside the frame, so a poor alignment would make the picture shake instead of calming it;
+  (3) **every consumer of the picture must agree with it**: the lesson of the removed RC wheel (the stream view had a vertical offset the detection snapshot did
+  not, so "zoom on the soccer goal" showed the sky: `NoRcWheel` in tests/test_video_pipeline.py): the snapshots for the VLM, the tracker's frames, the `view_x,
+  view_y` pixel API and `zoom_on` must all be in the same frame, stabilised or not, with one clear rule; (4) **localization** assumes the real camera pose
+  (the drone's attitude and the 20° mount): if the pictures are stabilised, either the localization uses the virtual camera's attitude (level, 20° down) or it
+  keeps unstabilised snapshots; (5) the tracker would see a calmer picture, which may help the in-flight tracking problem (vibration is another matter: it is
+  fast and small, above what a 10 to 50 Hz attitude can follow, so this would help with the slow motion of banking and pitching, not with vibration: for that
+  a frame-to-frame motion estimate on the picture itself is the tool, see the tracking entry). Measure before building: how much the picture really
+  rolls and pitches in the flights we have (tlog `ATTITUDE` against the video), to see if it is a few degrees (worth a crop) or often more (the crop would eat the view).
 - **Buy a CSI camera with a smaller field of view? (asked 2026-12-14; a purchase to think about, nothing tested).** Why it could pay: with a narrower lens
   the same pixels cover fewer degrees, so a person or a car far away is bigger in the picture (the VLM's `detect`, the tracker and the localization all work
   better on more pixels), where today the "zoom" is a crop of a wide 4K picture. A CSI sensor also goes through the Jetson's ISP (Argus: debayer, denoise,
@@ -323,8 +366,28 @@ Communication
   - *Before publishing:* check with the company what may be shown (project name, code, models, location, people in frame), and
     the local rules for filming a drone flight; keep faces and plates out of the real-drone footage.
   - *Possible titles:* "Talking to a drone: from one sentence to a mission", "A 0.5B model flying a drone, offline".
+  - *The user's plan in parts (2026-12-15):* **A) MAVLink**: "takeoff", "land", "go forward 5m", "turn right", "what is my battery level".
+    **B) Camera API**: "zoom x3", "look up". **C) VLM API**: "describe the scene", "zoom on the object". **D) Mission 1**: take off, look for a
+    car, get closer to it, zoom on it, read its license plate, then give the model of the car. **E) Mission 2**: orbit around the man, track the
+    man, return to home at the end. Added the same day: a short part 0 on the architecture (0.5B model trained on a 4090, VLM on the Jetson,
+    all on board; the eval numbers; the plan preview as the safeguard) and a part on the limits and safety (Esc, manual takeover, one honest
+    failure left in); the hook is a 15 s clip of mission 2 finished. Risks to test on the ground first: **D** depends on the pixels on the
+    plate (try the x3 zoom at several distances before promising it; the car model is the easier question for moondream2) and on pronouns
+    ("its", see Interface ideas); **E** depends on `track`, which has never flown with the on-board tracker (camera exposure and focus are
+    still suspects), so film it last. Rehearse both missions in SITL first (B-roll and plan errors). The person in the shots should consent,
+    and the flight stays inside the local drone rules.
 
 Tooling
+- **A web page on the Jetson with the nano's own information (asked 2026-12-15; not started).** Read-only first: CPU, GPU and RAM from
+  `tegrastats` (the Orin has unified memory, so there is no separate VRAM figure), the systemd units of the project with their status, the Wi-Fi
+  link (signal and bitrate from `iw station dump`, which also feeds the radio-link work), and the tracker numbers from `GET /track` (fps, lost,
+  tracker name). Later: a camera tab with start / stop recording (depends on the "record video" entry; anyone on the hotspot could press it, so
+  decide on access first) and **the API documentation**: an OpenAPI page ("Try it out" works from the laptop, so it is also a way to poke at
+  `/track` or the zoom without the TUI). Points to settle: where it lives (a `/status` route next to the video service on :8080, stdlib only and a page
+  that polls a JSON endpoint, is the cheap way); Swagger UI is normally loaded from a CDN and the Jetson is often offline on its hotspot, so
+  the files must be vendored (`swagger-ui-dist`, about 1.5 MB, static, no CPU when nobody looks); the spec is written by hand because the services use
+  a plain Python handler, with a test that fails when a route is missing from it (same question as the older `openapi.yaml` entry in Improvements,
+  marked DONE on 2026-12-10 although no `openapi.yaml` is in the repo as of 2026-12-15: to be checked). Measure CPU and RAM with the page open.
 - **A Jetson benchmark script** that prints Qwen load time, first-query time and steady-state times, to answer the slow-load and
   first-encode questions with numbers.
 
