@@ -29,7 +29,7 @@ tools/               memory probe and smoke test of the model server (run on the
 
 ```
 scripts/deploy.sh -d            # (from the repo root) what differs between repo and Jetson (no changes)
-scripts/deploy.sh               # install changed files for video mavlink clock wifi journal watchdog vlm ai ducale console vision image
+scripts/deploy.sh               # install changed files for video mavlink clock wifi webserver journal watchdog vlm ai ducale console vision image
 scripts/deploy.sh ai            # the model server (restarts drone-ai, ~90 s to reload)
 scripts/deploy.sh ducale        # the ducale package and its launcher (no restart)
 scripts/deploy.sh console       # only the `vlm` console (never reloads the model)
@@ -122,6 +122,14 @@ hardware clock. After a step over a minute it restarts `mavlink-logger` once, so
 their names (the first minute of a boot stays under the old name; the tlog and ULog contents are right either way, the autopilot's time is
 inside them). It checks again every 10 minutes. At home, with internet, `systemd-timesyncd` sets the clock and the service does nothing.
 Check: `journalctl -u clock-sync -b`. A coin cell in the carrier's RTC socket, if it has one, keeps the time across a power-off.
+
+## Web server
+
+`webserver.service` (`scripts/deploy.sh webserver`, runs as `nano`, low priority) serves a read-only page about the Jetson on `http://<jetson>/` (port 80) (`/api/status`
+is the same data as JSON): CPU per core, GPU load, memory (CPU and GPU share one memory, so there is no separate VRAM figure),
+temperatures, supply and the `nvpmodel` mode, the project's services and their state (any other failed service too), the hotspot's clients.
+It is a service of its own, not a route of the video service, so that it still answers when the video service is the thing that died. The numbers
+come from `wifi-monitor.py`'s sampler, so that file must be deployed too (`scripts/deploy.sh wifi webserver`). Nothing is sampled while nobody has the page open.
 
 ## Wi-Fi monitor
 

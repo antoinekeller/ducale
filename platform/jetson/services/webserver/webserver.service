@@ -1,0 +1,19 @@
+[Unit]
+Description=Read-only web page about the Jetson (CPU, GPU, memory, services, hotspot) on port 80
+After=network.target
+
+[Service]
+Type=simple
+# no root: /sys, /proc, iw, nvpmodel -q, systemctl list-units and ps may all be run by nano. Port 80 is below 1024, so the one capability
+# that allows binding it is granted to the process (and it has no other).
+User=nano
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ExecStart=/usr/bin/python3 /usr/local/bin/webserver.py
+Restart=always
+RestartSec=5
+# the video encoder and the VLM come first
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

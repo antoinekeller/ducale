@@ -28,6 +28,10 @@ MANIFEST=(
   "wifi|platform/jetson/services/wifi-monitor/wifi-monitor.py|/usr/local/bin/wifi-monitor.py|755|root"
   "wifi|platform/jetson/services/wifi-monitor/wifi-monitor.service|/etc/systemd/system/wifi-monitor.service|644|root"
 
+  # the web server: a read-only page about the Jetson on port 80 (CPU, GPU, memory, services, hotspot); reads the numbers with wifi-monitor.py's sampler
+  "webserver|platform/jetson/services/webserver/webserver.py|/usr/local/bin/webserver.py|755|root"
+  "webserver|platform/jetson/services/webserver/webserver.service|/etc/systemd/system/webserver.service|644|root"
+
   # keep the journal across reboots (it is in RAM by default: the logs of a flight day were lost)
   "journal|platform/jetson/services/journald/persistent.conf|/etc/systemd/journald.conf.d/persistent.conf|644|root"
 
@@ -118,6 +122,7 @@ declare -A RESTART=(
   [mavlink]="mavlink-router mavlink-logger"
   [clock]="clock-sync"
   [wifi]="wifi-monitor"
+  [webserver]="webserver"    # the web page on port 80; no radio involved
   [journal]="systemd-journald"
   [watchdog]="hotspot-watchdog"      # restarting it does not touch the hotspot
   [vlm]="drone-ai"
