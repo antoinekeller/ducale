@@ -345,20 +345,19 @@ Not set from the sentence for now: the direction (always right), the angle (90°
 
 ### Tracking: `track the person`, `suis la voiture`, `untrack`
 
-`track X` is the zoom plan plus a fourth step, and then the camera crop keeps following the object (`ducale/tracking.py`):
+`track X` is two steps of the zoom plan (encode, detect), then a third that starts the tracker **and zooms on the object as its first move** (`ducale/tracking.py`; changed 2026-12-15, on the Jetson the old order took 6.6 s in "start tracking" with MIL, replaying the 4 s of frames recorded during the zoom):
 
 ```
 ✓ 1  grab and encode the current view    encoded in 1.9 s
 ✓ 2  detect 'the car' in it              found 2 'car', following the largest
-✓ 3  zoom the camera on 'the car'        zoomed on 'car' (zoom x3.1)
-✓ 4  start tracking 'the car'            following 'car' with csrt (caught up on 14 pictures); the camera crop now moves with it
+✓ 3  start tracking 'the car' and zoom on it   following 'car' with mil on the camera's own frames (caught up on N pictures); zooming on it, and the camera crop now moves with it
 ```
 
 **Where it runs (2026-12-14).** The tracker runs **inside the video service** (`video-rtsp.py`, class `OnboardTracker` in `ducale/tracking.py`), on the
 pipeline's own frames: a third branch of the pipeline (valve closed, so no cost, until a `track` plan opens it) gives the whole field of view reduced to
 960 x 540 (`TRACK_W`, `TRACK_H`), every frame the camera produces (20 a second), without a JPEG or an HTTP call, and the tracker moves the crop itself.
 `ducale` only starts and stops it and hears what it says: `POST /track/prepare` (before the VLM looks: starts collecting the last 5 s of frames),
-`POST /track/start {target, box, age_s, zoom, view}` (the box is where the VLM saw the object `age_s` seconds ago; the tracker starts on the frame of
+`POST /track/start {target, box, age_s, zoom, view, zoom_s}` (`zoom_s`: also zoom on it, as the first move, over that many seconds; the box is where the VLM saw the object `age_s` seconds ago; the tracker starts on the frame of
 that moment and catches up), `POST /track/stop`, `GET /track?since=N` (state and events: `lost`, `error`). The video service finds ducale's code in
 `$DUCALE_HOME` (default `/home/nano/drone-ai`) and OpenCV the way ducale does (`pylib`); without them `/track` answers 503 and the video is not
 affected. A video service without `/track` (404) makes ducale use the older path described below (a recorder polling `/snapshot`, 12 a second at most).

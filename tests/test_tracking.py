@@ -138,16 +138,15 @@ class Tracking(unittest.TestCase):
     def views(self):
         return [(t, b) for t, p, b in Api.log if p == "/view"]
 
-    def test_the_plan_has_four_steps_the_last_one_starts_following(self):
+    def test_the_plan_has_three_steps_the_last_one_starts_following_and_zooms(self):
         events = self.run_line("track")
         plan = next(e for e in events if type(e).__name__ == "Plan")
-        self.assertEqual(plan.steps, ["grab and encode the current view", "detect 'the square' in it", "zoom the camera on 'the square'",
-                                      "start tracking 'the square'"])
+        self.assertEqual(plan.steps, ["grab and encode the current view", "detect 'the square' in it", "start tracking 'the square' and zoom on it"])
         done = [e for e in events if isinstance(e, StepFinished)]
-        self.assertEqual(len(done), 4)
+        self.assertEqual(len(done), 3)
         self.assertIn("found 1 'square'", done[1].result)
-        self.assertIn("following 'square' with", done[3].result)
-        self.assertIn("caught up on", done[3].result)
+        self.assertIn("following 'square' with", done[2].result)
+        self.assertIn("caught up on", done[2].result)
         self.assertIsNotNone(self.ex.tracking)
         self.assertEqual([e["kind"] for e in self.events], ["started"])
 
@@ -155,7 +154,9 @@ class Tracking(unittest.TestCase):
         self.run_line("track")
         zoomed = self.views()[0][1]
         stale_x = (Api.seen_at[0] + OBJ / 2) * SCALE
-        self.assertAlmostEqual(zoomed["cx"], stale_x, delta=2)             # step 3 zoomed on where it was when the picture was taken
+        self.assertEqual(zoomed["duration"], 2.0)                          # the tracker's first move is the zoom (a slow animation)
+        self.assertGreater(zoomed["zoom"], 1.0)
+        self.assertGreater(zoomed["cx"], stale_x + 200)                    # on where the object is by now (caught up), not on where the VLM saw it
         time.sleep(3.0)                                                   # the object keeps moving at 360 source px per second
         now_x = (Api.scene.x() + OBJ / 2) * SCALE
         posts = self.views()
@@ -214,8 +215,8 @@ class Tracking(unittest.TestCase):
                          [["look in the whole field of view", "detect 'the square' in the whole view"]])
         self.assertEqual([b["source"] for _, p, b in Api.log if p == "/vlm/encode"], ["view", "full"])
         done = [e for e in events if isinstance(e, StepFinished)]
-        self.assertEqual(len(done), 6)
-        self.assertIn("following 'square' with", done[5].result)
+        self.assertEqual(len(done), 5)
+        self.assertIn("following 'square' with", done[4].result)
         time.sleep(1.5)
         self.assertGreater(len(self.views()), 3)                          # and the crop is steered after it
         self.assertGreater(self.views()[-1][1]["cx"], self.views()[0][1]["cx"])
@@ -239,20 +240,29 @@ class Tracking(unittest.TestCase):
         time.sleep(0.5)
         ex.stop_tracking("test over")
 
-    def test_dry_run_shows_the_four_steps_and_runs_nothing(self):
+    def test_dry_run_shows_the_three_steps_and_runs_nothing(self):
         from ducale.camera import DryRunCamera
         link = DryRunLink()
         link.echo = False
         ex = Executor(link, DryRunCamera())
         events = list(Agent(Model(), link, ex, Limits()).handle("track"))
         done = [e for e in events if isinstance(e, StepFinished)]
-        self.assertEqual(len(done), 4)
-        self.assertIn("dry run, not sent", done[3].result)
+        self.assertEqual(len(done), 3)
+        self.assertIn("dry run, not sent", done[2].result)
         self.assertIsNone(ex.tracking)
 
 
 @unittest.skipIf(cv2 is None, "opencv-python not installed")
 class Pieces(unittest.TestCase):
+    def test_the_first_move_zooms_even_when_the_object_is_in_the_middle(self):
+        sent = []
+        cam = type("Cam", (), {"set_view": lambda self, *a: sent.append(a)})()
+        f = tr.Follower(cam, None, None, "mil", "x", 3.0, (1920, 1080), 1.0, lambda e: None, 0, zoom_s=2.0)
+        f.smooth = (1920, 1080)                                           # already in the dead zone
+        f.move()
+        f.move()
+        self.assertEqual(sent, [(1920, 1080, 3.0, 2.0)])                  # one zoom over 2 s, then nothing: the normal dead zone is back
+
     def test_steer_holds_inside_the_dead_zone_and_never_leaves_the_frame(self):
         zoom = 4.0                                                        # the crop is 960 x 540 source pixels
         self.assertIsNone(tr.steer((1930, 1085), (1920, 1080), zoom))     # 10 px off: inside

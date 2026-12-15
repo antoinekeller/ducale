@@ -171,8 +171,9 @@ def steer(target, view, zoom, deadzone=DEADZONE):
 class Follower:
     """The tracker and the thread that feeds it frames and moves the crop. Created by start_following()."""
 
-    def __init__(self, camera, recorder, tracker, tracker_name, target, zoom, view, scale, notify, last_seq, ref=None):
+    def __init__(self, camera, recorder, tracker, tracker_name, target, zoom, view, scale, notify, last_seq, ref=None, zoom_s=None):
         self.camera, self.recorder, self.tracker, self.tracker_name = camera, recorder, tracker, tracker_name
+        self.zoom_s = zoom_s                             # not None: the first move goes to `zoom` whatever the dead zone, over this many seconds (the tracker does the zoom)
         self.ref_first, self.ref_now = ref, ref          # what the object looked like at the start, and a slowly adapting copy
         self.target, self.zoom, self.view, self.scale, self.notify = target, zoom, view, scale, notify
         self.last_seq, self.lost, self.center, self.smooth = last_seq, 0, None, None
@@ -213,10 +214,14 @@ class Follower:
         """Send the crop after the (smoothed) position, unless it is already within the dead zone."""
         if self.smooth is None:
             return
-        goal = steer(self.smooth, self.view, self.zoom)
+        seconds = MOVE_SECONDS
+        if self.zoom_s is not None:                           # the first move: the zoom on the object, even when it is already in the middle
+            goal, seconds, self.zoom_s = steer(self.smooth, self.view, self.zoom, deadzone=0), self.zoom_s, None
+        else:
+            goal = steer(self.smooth, self.view, self.zoom)
         if goal is None:
             return
-        self.camera.set_view(goal[0], goal[1], self.zoom, MOVE_SECONDS)
+        self.camera.set_view(goal[0], goal[1], self.zoom, seconds)
         self.view = goal
 
     def start(self):
@@ -277,9 +282,10 @@ class Follower:
         return {"target": self.target, "tracker": self.tracker_name, "fps": round(self.fps, 1), "lost": self.lost, "center": self.center}
 
 
-def start_following(camera, recorder, target, box_src, t_ref, zoom, view, notify):
+def start_following(camera, recorder, target, box_src, t_ref, zoom, view, notify, zoom_s=None):
     """Initialise the tracker on the box the VLM found (x0, y0, x1, y1 in source pixels) and catch up with the frames recorded since;
-    returns (the running Follower, the tracker's name, the number of frames caught up on). Raises RuntimeError if there is nothing to track on or the object is lost already."""
+    returns (the running Follower, the tracker's name, the number of frames caught up on). With `zoom_s` the tracker also zooms: its first move goes to
+    `zoom` on the object over that many seconds (the camera does not have to be zoomed on it beforehand). Raises RuntimeError if there is nothing to track on or the object is lost already."""
     cv2, _ = cv()
     frames = recorder.since(0)
     if not frames:
@@ -293,7 +299,7 @@ def start_following(camera, recorder, target, box_src, t_ref, zoom, view, notify
     name, tracker = make_tracker()
     box = (int(round(x0)), int(round(y0)), max(8, int(round(x1 - x0))), max(8, int(round(y1 - y0))))
     tracker.init(img, box)
-    follower = Follower(camera, recorder, tracker, name, target, zoom, view, scale, notify, first[0], ref=patch(img, box))
+    follower = Follower(camera, recorder, tracker, name, target, zoom, view, scale, notify, first[0], ref=patch(img, box), zoom_s=zoom_s)
     if not follower.catch_up():
         recorder.stop()
         raise RuntimeError(f"lost '{target}' while catching up with the camera: it moved too far or was hidden")
@@ -405,13 +411,14 @@ class OnboardTracker:
             self.open_valve(True)
         return {"ok": True}
 
-    def start(self, target, box, age_s, zoom, view):
-        """box: x0, y0, x1, y1 in source pixels of the picture the VLM saw `age_s` seconds ago. Returns {"tracker", "caught_up"}."""
+    def start(self, target, box, age_s, zoom, view, zoom_s=None):
+        """box: x0, y0, x1, y1 in source pixels of the picture the VLM saw `age_s` seconds ago. `zoom_s`: also zoom on it, over that many seconds.
+        Returns {"tracker", "caught_up"}."""
         with self._lock:
             ring = self.ring
             if ring is None or ring.stopped:
                 raise RuntimeError("no tracking was prepared (or it timed out): try again")
-            follower, name, caught = start_following(self.view, ring, target, box, self.clock() - age_s, zoom, tuple(view), self._notify)
+            follower, name, caught = start_following(self.view, ring, target, box, self.clock() - age_s, zoom, tuple(view), self._notify, zoom_s)
             self.follower = follower
         return {"tracker": name, "caught_up": caught}
 

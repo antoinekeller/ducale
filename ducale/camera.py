@@ -129,10 +129,13 @@ class Camera:
         self.last_curl = self.curl("/track/prepare", {})
         return self._request("/track/prepare", {})
 
-    def track_start(self, target, box, age_s, zoom, view):
-        """POST /track/start: follow the box (x0, y0, x1, y1 source pixels) of the picture seen `age_s` seconds ago -> {tracker, caught_up}."""
+    def track_start(self, target, box, age_s, zoom, view, zoom_s=None):
+        """POST /track/start: follow the box (x0, y0, x1, y1 source pixels) of the picture seen `age_s` seconds ago -> {tracker, caught_up}.
+        `zoom_s`: the tracker also zooms on it (to `zoom`), over that many seconds."""
         body = {"target": target, "box": [round(v, 1) for v in box], "age_s": round(age_s, 3), "zoom": round(zoom, 4),
                 "view": [round(v, 1) for v in view]}
+        if zoom_s is not None:
+            body["zoom_s"] = zoom_s
         self.last_curl = self.curl("/track/start", body)
         return self._request("/track/start", body, timeout=20)
 

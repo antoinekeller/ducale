@@ -447,7 +447,8 @@ def handle_track(method, path, body):
             if not (isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box)):
                 return 400, {"error": "box must be [x0, y0, x1, y1] in source pixels"}
             return 200, tracker.start(str(body.get("target", "object")), box, float(body.get("age_s", 0.0)),
-                                      float(body.get("zoom", 1.0)), body.get("view") or (SRC_W / 2, SRC_H / 2))
+                                      float(body.get("zoom", 1.0)), body.get("view") or (SRC_W / 2, SRC_H / 2),
+                                      None if body.get("zoom_s") is None else float(body["zoom_s"]))
         if method == "POST" and sub == "/track/stop":
             return 200, {"target": tracker.stop(str(body.get("reason", "stopped")))}
     except RuntimeError as e:

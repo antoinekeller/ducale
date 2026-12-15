@@ -56,8 +56,8 @@ class InProcessCamera(Camera):
     def track_prepare(self):
         return self.tracker.prepare()
 
-    def track_start(self, target, box, age_s, zoom, view):
-        return self.tracker.start(target, box, age_s, zoom, view)
+    def track_start(self, target, box, age_s, zoom, view, zoom_s=None):
+        return self.tracker.start(target, box, age_s, zoom, view, zoom_s)
 
     def track_stop(self, reason="stopped"):
         return {"target": self.tracker.stop(reason)}
@@ -103,11 +103,12 @@ class Onboard(unittest.TestCase):
     def test_track_plan_runs_in_the_video_service_and_the_crop_follows_the_object(self):
         events = list(self.agent.handle("track"))
         done = [e for e in events if type(e).__name__ == "StepFinished"]
-        self.assertEqual(len(done), 4)
-        self.assertIn("on the camera's own frames", done[3].result)
-        self.assertIn("caught up on", done[3].result)
+        self.assertEqual(len(done), 3)
+        self.assertIn("on the camera's own frames", done[2].result)
+        self.assertIn("caught up on", done[2].result)
         self.assertEqual([e["kind"] for e in self.events], ["started"])
         self.assertIsInstance(self.ex.tracking, tr.RemoteFollower)
+        self.assertEqual((self.views[0][2] > 1.0, self.views[0][3]), (True, 2.0))     # the tracker's first move is the zoom on the object, over 2 s
         n = len(self.views)
         time.sleep(2.0)
         self.assertGreater(len(self.views), n + 3)                  # the crop was steered again and again, from the service's own thread

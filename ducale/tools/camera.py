@@ -86,8 +86,9 @@ def _cam(fn, *args):
 def _zoom_stages(a, mode="zoom"):
     """The stages of zoom_on (encode what the stream shows, detect the target, zoom on it): the camera API's POST /zoom_on does the same in one call (and
     refines the position with a second pass, which ducale does not); here every part is a request and a step (the geometry is in
-    ducale/zoom.py). mode "track" is the plan of `track`: the same three steps (on the largest match, not on every match), then
-    a fourth that starts following the object (ducale/tracking.py); a recorder takes pictures from before the encode request so that the
+    ducale/zoom.py). mode "track" is the plan of `track`: the same two first steps (on the largest match, not on every match), then
+    a third that starts following the object and zooms on it as the tracker's first move (ducale/tracking.py: the tracker looks at the whole
+    field of view, so the zoom changes nothing for it, and starting it right after the VLM's answer leaves the least to catch up on); a recorder takes pictures from before the encode request so that the
     tracker can catch up with the object, which moved while the VLM was working. mode "localize" is the plan of `localize`: the same search,
     but instead of zooming a last step computes where each match is on the ground (ducale/geolocate.py): the camera does not move.
     mode "orbit" is `circle the table`: the same, then one more step that orbits around the nearest match's position (the drone flies one lap)."""
@@ -164,11 +165,11 @@ def _zoom_stages(a, mode="zoom"):
     def follow(ex, st):
         cam = ex.require_camera()
         if cam.is_dry_run:
-            return f"dry run, not sent\n      (the camera would follow '{st['noun']}' with an OpenCV tracker)"
+            return f"dry run, not sent\n      (the camera would zoom on '{st['noun']}' and follow it with an OpenCV tracker)"
         from ..tracking import RemoteFollower, RemoteRecorder, start_following
         if isinstance(st["recorder"], RemoteRecorder):            # the tracker runs in the video service, on the pipeline's own frames
             try:
-                res = cam.track_start(st["noun"], st["box"], time.time() - st["t_encode"], st["final"][2], st["final"][:2])
+                res = cam.track_start(st["noun"], st["box"], time.time() - st["t_encode"], st["final"][2], st["final"][:2], zm.DURATION)
             except CameraError as e:
                 ex.stop_tracking("could not start")
                 raise ExecError(str(e)) from None
@@ -176,10 +177,10 @@ def _zoom_stages(a, mode="zoom"):
             ex.tracking, ex.recorder = RemoteFollower(cam, st["noun"], res.get("tracker", "?"), ex.track_event).start(), None
             ex.track_event({"kind": "started", "target": st["noun"], "text": f"tracking '{st['noun']}' with {res.get('tracker', '?')}"})
             return (f"following '{st['noun']}' with {res.get('tracker', '?')} on the camera's own frames (caught up on {res.get('caught_up', 0)} "
-                    "pictures); the camera crop now moves with it")
+                    "pictures); zooming on it, and the camera crop now moves with it")
         try:
             follower, name, caught = start_following(cam, st["recorder"], st["noun"], st["box"], st["t_encode"], st["final"][2],
-                                                     st["final"][:2], ex.track_event)
+                                                     st["final"][:2], ex.track_event, zm.DURATION)
         except RuntimeError as e:
             ex.stop_tracking("could not start")
             raise ExecError(str(e)) from None
@@ -244,10 +245,10 @@ def _zoom_stages(a, mode="zoom"):
             stages.append((f"orbit around '{target}'", circle))
         elif mode == "closer":
             stages.append((f"get closer to '{target}'", approach))
+    elif tracking:                                                # the tracker does the zoom, as its first move: it starts on the VLM's box at once
+        stages.append((f"start tracking '{target}' and zoom on it", follow))
     else:
         stages.append((f"zoom the camera on '{target}'", zoom))
-    if tracking:
-        stages.append((f"start tracking '{target}'", follow))
     return stages
 
 
