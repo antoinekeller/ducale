@@ -120,6 +120,15 @@ checked in the code; otherwise it is a guess and says so.
 ## Ideas (not started; written down from a brainstorm, nothing here is checked against the code)
 
 Interface
+- **Show the token counts of Qwen and moondream2, like Claude Code does (asked 2026-12-15; not started, nothing counts tokens today).** The models are
+  local so there is no bill; the point is a load and speed gauge, since latency follows the counts (Qwen: about 37 ms a generated token on the
+  Jetson, so a 10-step plan of up to ~150 tokens is slow and "go forward 10 m" at ~9 tokens is not). Per turn and per session: **Qwen** input tokens
+  (~30), output tokens, ms per token; **moondream2** the image encode (the biggest part of a question, about 1.9 s; the image-token count per crop is
+  not known here, read it from the model rather than quote a number), prompt tokens, answer tokens. Shown as one grey line under the result
+  (e.g. `qwen 31->9 tok, 0.4 s   vlm 1 crop, 12->40 tok, 2.3 s`) with a session total in the status bar, hideable; and written into the
+  `~/logs/ducale/*.jsonl` events so sessions can be compared and the video timings come from data. Where: the `/llm` and VLM responses return a
+  `usage` block (the counts already exist inside the generation loops, so it is cheap), the client and the TUI read it; an old server without `usage`
+  just shows nothing. Needs `./scripts/deploy.sh ai qwen ducale`. Counts and ms per token only, no invented cost figure.
 - **Take a quick look at the ducale TUI from a Mac (a design check; asked 2026-12-14).** Short, no work planned until it is seen. Things likely to differ
   there, from what the TUI uses: the colours are 24-bit hex (Claude orange `#d77757`, its shimmer `#eb9f7f`, auto-mode gold `#ffc107`, grey `#999999`), and macOS's
   Terminal.app has 256 colours only (iTerm2, Ghostty, Kitty and WezTerm have true colour), so the orange may come out as a different tone and the shimmer may
