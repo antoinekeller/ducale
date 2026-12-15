@@ -1,5 +1,7 @@
 # ducale
 
+**D**rone **U**nderstanding **C**ommands, **A**nalysing **L**ive **E**nvironment (and an anagram of Claude).
+
 A prompt menu for a PX4 drone with a Jetson Orin Nano on board. Type a sentence in English or French:
 
 ```
