@@ -120,15 +120,6 @@ checked in the code; otherwise it is a guess and says so.
 ## Ideas (not started; written down from a brainstorm, nothing here is checked against the code)
 
 Interface
-- **Show the token counts of Qwen and moondream2, like Claude Code does (asked 2026-12-15; not started, nothing counts tokens today).** The models are
-  local so there is no bill; the point is a load and speed gauge, since latency follows the counts (Qwen: about 37 ms a generated token on the
-  Jetson, so a 10-step plan of up to ~150 tokens is slow and "go forward 10 m" at ~9 tokens is not). Per turn and per session: **Qwen** input tokens
-  (~30), output tokens, ms per token; **moondream2** the image encode (the biggest part of a question, about 1.9 s; the image-token count per crop is
-  not known here, read it from the model rather than quote a number), prompt tokens, answer tokens. Shown as one grey line under the result
-  (e.g. `qwen 31->9 tok, 0.4 s   vlm 1 crop, 12->40 tok, 2.3 s`) with a session total in the status bar, hideable; and written into the
-  `~/logs/ducale/*.jsonl` events so sessions can be compared and the video timings come from data. Where: the `/llm` and VLM responses return a
-  `usage` block (the counts already exist inside the generation loops, so it is cheap), the client and the TUI read it; an old server without `usage`
-  just shows nothing. Needs `./scripts/deploy.sh ai qwen ducale`. Counts and ms per token only, no invented cost figure.
 - **Take a quick look at the ducale TUI from a Mac (a design check; asked 2026-12-14).** Short, no work planned until it is seen. Things likely to differ
   there, from what the TUI uses: the colours are 24-bit hex (Claude orange `#d77757`, its shimmer `#eb9f7f`, auto-mode gold `#ffc107`, grey `#999999`), and macOS's
   Terminal.app has 256 colours only (iTerm2, Ghostty, Kitty and WezTerm have true colour), so the orange may come out as a different tone and the shimmer may
@@ -140,12 +131,6 @@ Interface
 - **Multi-step missions from one sentence** ("fly to the red car, circle it twice, then come back"; "if the battery is under 30 %,
   return"). Qwen already emits a command list, so this is mostly dataset work: sequences and conditions in the generator.
 - **Follow-up context** ("go a bit further", "do that again", "now the other side"): a short history in the prompt and training data for it.
-- **Pronouns inside one sentence (asked 2026-12-15; nothing measured).** "zoom on the man, describe him, and get closer to him" instead of
-  "zoom on the man, describe the man, get closer to the man". Qwen already plans several steps from one sentence; the open point is only whether
-  "him / her / it / them / its" ends up as the same object in each step (and "its license plate" in the car mission of the video). Not known whether
-  the training rows contain such sentences. **First step: measure** v22 on 20-30 such sentences on the laptop (no retrain, no Jetson). If it
-  fails there are two ways: pronoun rows in the generator and a retrain (the proper fix), or a small text rule before Qwen that puts the noun of
-  the first step back in place of the pronoun (no retrain, but it breaks on odd sentences). Drop it if v22 already gets it right.
 - **Confirmation before irreversible actions**, built on the existing clarification step.
 - **Voice input**: a local speech-to-text model (e.g. Whisper small) in front of the same pipeline.
 
@@ -191,17 +176,8 @@ Perception
   what length?), the video pipeline's buffers and the tracker's 50 MB ring, swap/zram as a safety net (not a plan: it would stall the model), and the middle
   road in docs/vlm-speed.md: weight-only int8 or fp8 with a **fast kernel** instead of today's dequantise-on-access, which would keep the memory and get most of
   the speed. Run it only with the memory watchdog (`--watchdog-mb`) on, and check the 12-13 freezes first (memory pressure was one hypothesis).
-- **Undistort the video with the intrinsics? And the video recording: both to investigate with care (asked 2026-12-14; nothing measured).** The
-  intrinsics exist (docs/calibration.md, a fisheye model). Question: should the stream (and the tracker's frames) be undistorted, at what CPU/RAM cost on the
-  Orin Nano, which is already at its limit (x264 ultrafast on the CPU, Qwen + VLM in 7.6 GB, a freeze under memory pressure is one hypothesis for the 12-13 link
-  losses). Notes from what I know, to be checked on the board: the ISP of the Orin Nano is for **CSI** cameras (Argus); a **USB** camera does not go through
-  it, its image processing (exposure, white balance, sharpness) is done inside the camera and is only reachable through the UVC controls (`v4l2-ctl`,
-  as `video-streaming.service` already does for contrast and sharpness), so there is probably nothing of the Jetson's ISP to use. What the Jetson has is the
-  JPEG engine (decode, used now) and the VIC (crop and scale, used now); the VIC does no lens undistortion as far as I know. Candidates for the undistortion:
-  a precomputed remap on the GPU (OpenCV CUDA `remap`, or DeepStream's `nvdewarper`), or doing it only where it matters (undistort the few points the
-  localization uses instead of the picture: nearly free, and the geometry already accounts for it) and the tracker's 960 x 540 grey frames only. To measure
-  first: the CPU/GPU/RAM cost of each, and whether the distortion changes anything we use (localization error, tracking) before paying for it.
-  **Video recording** (dropped from the tracker work on purpose): useful to replay and tune trackers and to debug flights, but it costs CPU (an encode),
+- **Video recording (asked 2026-12-14; first version written 2026-12-15).** Undistorting the video was looked at on 2026-12-16 and dropped (measured: the lens only matters at the edges, a remap is too costly for the 4K path, and the geometry already undoes the lens exactly for the few points it uses).
+  Dropped from the tracker work on purpose: useful to replay and tune trackers and to debug flights, but it costs CPU (an encode),
   RAM (buffers) and disk. To investigate: record the camera's MJPEG as it comes (no decode or encode, so almost no CPU, but ~10-20 MB/s of disk) or the
   1280 x 720 stream's H.264 (free: already encoded, ~4-5 GB an hour), segmented files so that a power cut loses little, a free-space guard that stops the
   recording, only while armed or on request, and a measurement of the video frame rate and the free memory with it on, before deciding.
