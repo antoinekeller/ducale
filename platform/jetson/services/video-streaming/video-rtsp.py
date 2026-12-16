@@ -85,6 +85,10 @@ DECODE_QUEUE = '! queue max-size-buffers=2 max-size-bytes=0 max-size-time=0 '
 # picture, which is all the tracker needs). 960x540 keeps 5 seconds of frames (the VLM takes 2-3 s) in about 50 MB.
 TRACK_W, TRACK_H = int(os.environ.get("TRACK_W", "960")), int(os.environ.get("TRACK_H", "540"))
 
+# The recording's picture: the whole field of view in colour (I420), 1280x720 by default. A recording is never started while tracking: both ask the
+# pipeline for a whole-view copy, the encode below is the heavy part. DUCALE_RECORD_W / _H = 960 / 540 if the CPU does not keep up.
+REC_W, REC_H = int(os.environ.get("DUCALE_RECORD_W", "1280")), int(os.environ.get("DUCALE_RECORD_H", "720"))
+
 def build_pipeline():
     """The GStreamer launch string. The 4K MJPEG is decoded on the JPEG engine (nvv4l2decoder mjpeg=1), and both crops (the streamed view and the
     on-demand snapshot) are done by nvvidconv, which reads the NVMM frame and writes a fixed 1280x720 I420 picture: the output caps never change, so
@@ -118,11 +122,18 @@ def build_pipeline():
         '   ! appsink name=snapsink drop=true max-buffers=1 sync=false async=false '
         # Tracker branch: the valve is closed (nothing is copied, no CPU) until a `track` plan asks for frames (POST /track/prepare); the whole
         # view is fixed, the crop never changes, and the frames go to the tracker inside this process (no JPEG, no HTTP).
-        'raw. ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream '
-        '   ! valve name=trkvalve drop=true '
-        '   ! nvvidconv interpolation-method=2 left=0 right=%d top=0 bottom=%d '
-        '   ! video/x-raw,format=I420,width=%d,height=%d '
-        '   ! appsink name=trksink drop=true max-buffers=2 sync=false async=false' % (SRC_W, SRC_H, TRACK_W, TRACK_H)
+        + ('raw. ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream '
+           '   ! valve name=trkvalve drop=true '
+           '   ! nvvidconv interpolation-method=2 left=0 right=%d top=0 bottom=%d '
+           '   ! video/x-raw,format=I420,width=%d,height=%d '
+           '   ! appsink name=trksink drop=true max-buffers=2 sync=false async=false' % (SRC_W, SRC_H, TRACK_W, TRACK_H))
+        # Recording branch: the same whole view in colour at REC_W x REC_H (1280x720 by default), copied to this process only while a recording
+        # runs (POST /record/start opens the valve), where it is encoded to an MP4 (ducale/recording.py).
+        + (' raw. ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream '
+           '   ! valve name=recvalve drop=true '
+           '   ! nvvidconv interpolation-method=2 left=0 right=%d top=0 bottom=%d '
+           '   ! video/x-raw,format=I420,width=%d,height=%d '
+           '   ! appsink name=recsink drop=true max-buffers=2 sync=false async=false' % (SRC_W, SRC_H, REC_W, REC_H))
     )
 
 
@@ -404,8 +415,84 @@ def get_tracker():
             from ducale.tracking import OnboardTracker
         except Exception as e:
             raise RuntimeError(f"the tracker is not installed on the video service ({type(e).__name__}: {e})") from None
-        _trk["tracker"] = OnboardTracker(_trk_valve, lambda cx, cy, z, d: VIEW.set_target(cx, cy, z, d))
+        _trk["tracker"] = OnboardTracker(_trk_valve, lambda cx, cy, z, d: VIEW.set_target(cx, cy, z, d), on_event=_record_event)
         return _trk["tracker"]
+
+
+RECORD_DIR_NVME, RECORD_DIR_CARD = "/data/video", "/home/nano/video"
+
+
+def record_dir():
+    """Where recordings go: DUCALE_RECORD_DIR, else /data/video on the NVMe (115 GB; the root card has 57 GB and the models and system fill it) when that
+    folder exists and nano can write it, else ~/video on the card (the NVMe is not mounted, or the folder was never made)."""
+    return os.environ.get("DUCALE_RECORD_DIR") or (RECORD_DIR_NVME if os.access(RECORD_DIR_NVME, os.W_OK) else RECORD_DIR_CARD)
+
+
+RECORD_MAX_S = float(os.environ.get("DUCALE_RECORD_MAX_S", "1200"))
+_rec = {"recorder": None, "valve": None, "sink": None}
+
+
+def _rec_valve(open_):
+    valve = _rec["valve"]
+    if valve is not None:
+        valve.set_property("drop", not open_)
+        if not open_ and _rec["sink"] is not None:
+            _drain(_rec["sink"])
+
+
+def _record_event(info):
+    rec = _rec["recorder"]
+    if rec is not None and rec.active:
+        rec.event(info.get("kind", "event"), **{k: v for k, v in info.items() if k not in ("kind", "id")})
+
+
+def get_recorder():
+    """The FrameRecorder (made on first use; an H.264 MP4 of the grey pictures). Raises RuntimeError with a message ducale shows as it is."""
+    with _trk_lock:
+        if _rec["recorder"] is not None:
+            return _rec["recorder"]
+        if _rec["sink"] is None:
+            raise RuntimeError("video pipeline not ready")
+        try:
+            import sys
+            if DUCALE_HOME not in sys.path:
+                sys.path.append(DUCALE_HOME)
+            from ducale.recording import FrameRecorder, Mp4Writer
+        except Exception as e:
+            raise RuntimeError(f"the recorder is not installed on the video service ({type(e).__name__}: {e})") from None
+
+        _rec["recorder"] = FrameRecorder(record_dir(), lambda path: Mp4Writer(path, REC_W, REC_H, quantizer=int(os.environ.get("DUCALE_RECORD_QP", "23")), max_s=RECORD_MAX_S),
+                                         on_stop=lambda: _rec_valve(False),
+                                         max_s=RECORD_MAX_S)
+        return _rec["recorder"]
+
+
+def handle_record(method, path, body):
+    """The /record API -> (status, json). start: begin writing the tracker's pictures (and the events) to disk; stop; GET /record: state and files."""
+    sub = path.rstrip("/")
+    try:
+        rec = get_recorder()
+        if method == "GET" and sub == "/record":
+            return 200, dict(rec.status(), recordings=rec.files())
+        if method == "POST" and sub == "/record/start":
+            tracker = _trk["tracker"]
+            if tracker is not None and tracker.status().get("active"):
+                return 409, {"error": "a tracking is running: stop it before recording"}
+            _rec_valve(True)
+            try:
+                st = rec.start()
+            except BaseException:
+                _rec_valve(False)
+                raise
+            return 200, st
+        if method == "POST" and sub == "/record/stop":
+            summary = rec.stop("stopped")
+            return 200, summary or dict(rec.status(), note="nothing was being recorded")
+    except RuntimeError as e:
+        return 503, {"error": str(e)}
+    except (ValueError, TypeError, OSError) as e:
+        return 400, {"error": str(e)}
+    return 404, {"error": "not found"}
 
 
 def trk_reader(sink):
@@ -430,6 +517,23 @@ def trk_reader(sink):
             time.sleep(0.2)
 
 
+def rec_reader(sink):
+    """Thread: hands every picture of the recording branch (the whole I420 frame) to the recorder, while the valve is open."""
+    n = REC_W * REC_H * 3 // 2
+    while _rec["sink"] is sink:
+        try:
+            sample = sink.emit("try-pull-sample", 200 * Gst.MSECOND)
+            rec = _rec["recorder"]
+            if sample is None or rec is None or not rec.active:
+                continue
+            buf = sample.get_buffer()
+            if buf.get_size() >= n:
+                rec.push(buf.extract_dup(0, n), time.time())
+        except Exception as e:
+            print(f"recorder: reader error: {type(e).__name__}: {e}", flush=True)
+            time.sleep(0.2)
+
+
 def handle_track(method, path, body):
     """The /track API -> (status, json). prepare: start collecting frames; start: follow a box; stop; GET /track: state and events."""
     sub = path.rstrip("/")
@@ -443,6 +547,8 @@ def handle_track(method, path, body):
             box = body.get("box")
             if not (isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box)):
                 return 400, {"error": "box must be [x0, y0, x1, y1] in source pixels"}
+            _record_event({"kind": "track_start", "target": str(body.get("target", "object")), "box": box, "age_s": float(body.get("age_s", 0.0)),
+                           "zoom": body.get("zoom"), "view": body.get("view"), "source": [SRC_W, SRC_H], "picture": [TRACK_W, TRACK_H]})
             return 200, tracker.start(str(body.get("target", "object")), box, float(body.get("age_s", 0.0)),
                                       float(body.get("zoom", 1.0)), body.get("view") or (SRC_W / 2, SRC_H / 2),
                                       None if body.get("zoom_s") is None else float(body["zoom_s"]))
@@ -558,6 +664,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             return self._send(200, _state_json())
         if path == "/snapshot":
             return self._snapshot(parse_qs(url.query))
+        if path == "/record":
+            return self._send(*handle_record("GET", path, {}))
         if path == "/track":
             q = parse_qs(url.query)
             return self._send(*handle_track("GET", path, {"since": (q.get("since") or ["0"])[0]}))
@@ -638,6 +746,8 @@ class ApiHandler(BaseHTTPRequestHandler):
                 handle_post_view(self._body())
             elif path.startswith("/track/"):
                 return self._send(*handle_track("POST", path, self._body()))
+            elif path.startswith("/record/"):
+                return self._send(*handle_record("POST", path, self._body()))
             else:
                 return self._send(404, {"error": "not found"})
         except (ValueError, json.JSONDecodeError) as e:
@@ -684,6 +794,15 @@ def on_media_configure(factory, media):
     else:
         _snap["crop"].get_static_pad('sink').add_probe(
             Gst.PadProbeType.BUFFER, snap_probe, _snap["crop"])
+    rec = _rec["recorder"]
+    if rec is not None:
+        rec.stop("the video pipeline restarted")
+    _rec.update(valve=pipeline.get_by_name('recvalve'), sink=pipeline.get_by_name('recsink'))
+    if _rec["valve"] is None or _rec["sink"] is None:
+        print("recorder: branch NOT FOUND", flush=True)
+        _rec.update(valve=None, sink=None)
+    else:
+        threading.Thread(target=rec_reader, args=(_rec["sink"],), daemon=True).start()
     old = _trk["tracker"]
     if old is not None:                                          # a new pipeline: whatever was following belongs to the old one
         old.stop("the video pipeline restarted")

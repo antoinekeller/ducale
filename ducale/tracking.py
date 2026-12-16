@@ -379,8 +379,9 @@ class OnboardTracker:
     the box the VLM found and catches up, stop() ends it. `open_valve(bool)` lets the pipeline feed frames only while this is needed;
     `set_view(cx, cy, zoom, seconds)` moves the crop. Events (lost, error, ...) are kept for ducale to read with events(since)."""
 
-    def __init__(self, open_valve, set_view, window=5.0, clock=time.time):
+    def __init__(self, open_valve, set_view, window=5.0, clock=time.time, on_event=None):
         self.open_valve, self.view, self.window, self.clock = open_valve, _ViewSetter(set_view), window, clock
+        self.on_event = on_event                              # called with every event (the recording keeps them)
         self.ring, self.follower, self._events, self._n = None, None, deque(maxlen=50), 0
         self._lock = threading.RLock()
 
@@ -388,6 +389,11 @@ class OnboardTracker:
         with self._lock:
             self._n += 1
             self._events.append(dict(info, id=self._n))
+        if self.on_event is not None:
+            try:
+                self.on_event(dict(info))
+            except Exception:
+                pass
 
     def _closed(self):
         self.open_valve(False)
