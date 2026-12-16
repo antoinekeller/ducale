@@ -128,7 +128,7 @@ def build_pipeline():
            '   ! video/x-raw,format=I420,width=%d,height=%d '
            '   ! appsink name=trksink drop=true max-buffers=2 sync=false async=false' % (SRC_W, SRC_H, TRACK_W, TRACK_H))
         # Recording branch: the same whole view in colour at REC_W x REC_H (1280x720 by default), copied to this process only while a recording
-        # runs (POST /record/start opens the valve), where it is encoded to an MP4 (ducale/recording.py).
+        # runs (POST /record/start opens the valve), where it is encoded to an MP4 (ducale/onboard/recording.py).
         + (' raw. ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream '
            '   ! valve name=recvalve drop=true '
            '   ! nvvidconv interpolation-method=2 left=0 right=%d top=0 bottom=%d '
@@ -378,7 +378,7 @@ def take_snapshot(cx, cy, zoom, timeout=3.0):
 
 
 # ---------------------------------------------------------------------------
-# On-board tracker: `track X` follows an object with the crop, on the pipeline's own frames (ducale/tracking.py has the logic; it is
+# On-board tracker: `track X` follows an object with the crop, on the pipeline's own frames (ducale/onboard/tracker.py has the logic; it is
 # imported on use, so a missing OpenCV or ducale folder only makes /track answer 503, the video itself is never affected).
 # ---------------------------------------------------------------------------
 
@@ -406,7 +406,7 @@ def get_tracker():
             import sys
             if DUCALE_HOME not in sys.path:
                 sys.path.append(DUCALE_HOME)
-            from ducale.tracking import OnboardTracker
+            from ducale.onboard.tracker import OnboardTracker
         except Exception as e:
             raise RuntimeError(f"the tracker is not installed on the video service ({type(e).__name__}: {e})") from None
         _trk["tracker"] = OnboardTracker(_trk_valve, lambda cx, cy, z, d: VIEW.set_target(cx, cy, z, d), on_event=_record_event)
@@ -451,7 +451,7 @@ def get_recorder():
             import sys
             if DUCALE_HOME not in sys.path:
                 sys.path.append(DUCALE_HOME)
-            from ducale.recording import FrameRecorder, Mp4Writer
+            from ducale.onboard.recording import FrameRecorder, Mp4Writer
         except Exception as e:
             raise RuntimeError(f"the recorder is not installed on the video service ({type(e).__name__}: {e})") from None
 

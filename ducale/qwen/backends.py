@@ -4,11 +4,11 @@ All have translate(text) -> the model's compact answer, and close(). The model i
 import json
 import os
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
-SYSTEM = "Drone command parser."   # the system prompt the model was trained with (models/generate_dataset.py)
+from .local import LocalModel
+
 REMOTE = ("bash -lc 'source ~/miniconda3/etc/profile.d/conda.sh && conda activate drone_llm "
           "&& cd ~/drone_llm && python chat.py --raw --model {model} 2>/dev/null'")
 
@@ -63,11 +63,11 @@ class WorkerModel(ProcessModel):
     where = "the model worker"
 
     def __init__(self, python, path):
-        super().__init__([python, "-u", "-m", "ducale.qwen_worker", path], cwd=str(Path(__file__).resolve().parent.parent))
+        super().__init__([python, "-u", "-m", "ducale.qwen.worker", path], cwd=str(Path(__file__).resolve().parent.parent.parent))
 
 
 class HttpModel:
-    """Qwen served over HTTP: ducale.qwen_server (ducale.service on the Jetson) or drone_ai_server.py; POST /llm. Same interface as
+    """Qwen served over HTTP: ducale.qwen.server (ducale.service on the Jetson) or drone_ai_server.py; POST /llm. Same interface as
     SSHModel / LocalModel. While the service is still loading the model (right after boot) this waits for it, up to `wait` seconds."""
 
     def __init__(self, url, wait=300, retry_refused=None):
@@ -122,71 +122,7 @@ class HttpModel:
 
 def default_model_path():
     """$DRONE_MODEL, else the merged Qwen in the repo's (git-ignored) models/runs/ folder."""
-    return os.environ.get("DRONE_MODEL") or str(Path(__file__).resolve().parent.parent / "models" / "runs" / "qwen05_v22" / "merged")
-
-
-def model_label(spec, path, model=None):
-    """What the header shows: the base model, that it is a LoRA fine-tune, and its version: 'Qwen2.5-0.5B LoRA v9'."""
-    import re
-    if spec == "none":
-        return "no model (JSON only)"
-    if spec.startswith("http"):
-        run = getattr(model, "run", None) or ""
-    else:
-        run = Path(path).parent.name if Path(path).name == "merged" else Path(path).name
-    m = re.search(r"(?:^|[_-])(v\d+\w*)$", run)         # only a version is shown, never a stray folder name
-    label = "Qwen2.5-0.5B LoRA" + (f" {m.group(1)}" if m else "")
-    return label + (f" on {spec}" if spec not in ("local",) and not spec.startswith("http") else "")
-
-
-def whoami():
-    """The user's name for the header: git's user.name, else the login."""
-    import getpass
-    import subprocess
-    try:
-        name = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, timeout=2).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        name = ""
-    return name or getpass.getuser()
-
-
-class LocalModel:
-    """Runs the model in this process (GPU if available); same interface as SSHModel."""
-
-    def __init__(self, path):
-        try:
-            import torch
-            from transformers import AutoModelForCausalLM, AutoTokenizer
-        except ImportError as e:
-            raise RuntimeError(f"--llm local needs torch and transformers ({e}); use --llm http://HOST:8091 (the Jetson's "
-                               f"endpoint), --llm thor, or --llm none to type JSON") from None
-        if not os.path.isdir(path):
-            raise RuntimeError(f"model folder not found: {path} (pass --model, or set DRONE_MODEL)")
-        self.torch, self.system = torch, SYSTEM
-        self.dev = "cuda" if torch.cuda.is_available() else "cpu"
-        self.tok = AutoTokenizer.from_pretrained(path)
-        self.model = AutoModelForCausalLM.from_pretrained(path, dtype=torch.bfloat16).to(self.dev).eval()
-        self.graph = None
-        if self.dev == "cuda" and os.environ.get("DUCALE_QWEN_GRAPH", "1") != "0":     # 3x faster a token on the Jetson (ducale/qwen_graph.py)
-            from ducale.qwen_graph import GraphDecoder
-            eos = self.model.generation_config.eos_token_id
-            eos = eos if isinstance(eos, (list, tuple)) else [eos if eos is not None else self.tok.eos_token_id]
-            self.graph = GraphDecoder(self.model, eos, log=lambda m: print(m, file=sys.stderr, flush=True))
-
-    def translate(self, text):
-        msgs = [{"role": "system", "content": self.system}, {"role": "user", "content": text.replace("\n", " ")}]
-        ids = self.tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt",
-                                           return_dict=True).to(self.dev)
-        if self.graph is not None:
-            new = self.graph.generate(ids["input_ids"])
-            if new is not None:                                  # None: a prompt too long for the graph, or the graph is broken: generate() below
-                return self.tok.decode(new, skip_special_tokens=True).strip()
-        with self.torch.no_grad():
-            out = self.model.generate(**ids, max_new_tokens=192, do_sample=False, pad_token_id=self.tok.pad_token_id)
-        return self.tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True).strip()
-
-    def close(self):
-        pass
+    return os.environ.get("DRONE_MODEL") or str(Path(__file__).resolve().parent.parent.parent / "models" / "runs" / "qwen05_v22" / "merged")
 
 
 def make_model(spec, path):

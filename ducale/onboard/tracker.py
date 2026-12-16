@@ -6,7 +6,7 @@ chase it: the tracker looks at the whole view, the crop only follows. It is init
 needs a few seconds (encode, detect) during which the object moves, a ring keeps the frames taken meanwhile (FrameRing): the tracker is
 initialised on the one that matches the picture the VLM saw and runs through the later ones to catch up with now.
 
-The tracker runs in the video service (OnboardTracker, below); ducale starts and stops it and hears what it says (RemoteFollower).
+The tracker runs in the video service (OnboardTracker, below); ducale starts and stops it and hears what it says (RemoteFollower, in ducale/camera.py).
 
 Needs OpenCV (opencv-contrib for CSRT / KCF; MIL, in the main package, is the fallback). `notify` is called from the tracker's thread with
 {"kind": "started" | "lost" | "stopped" | "error", "text": ..., "target": ...}.
@@ -16,8 +16,8 @@ import threading
 import time
 from collections import deque
 
-from . import zoom as zm
-from .errors import CameraError
+from .. import zoom as zm
+from ..errors import CameraError
 
 TRACKERS = ("csrt", "kcf", "mil")         # best first; DUCALE_TRACKER=kcf (or csrt, mil) picks one
 MAX_BACKLOG = 4                           # when the tracker is slower than the frames, only the newest frames are used
@@ -257,7 +257,7 @@ def start_following(camera, recorder, target, box_src, t_ref, zoom, view, notify
 # ---------------------------------------------------------------------------------------------------------------------------------
 # On-board tracking: the tracker runs inside the video service (platform/jetson/services/video-streaming/video-rtsp.py), on the frames
 # of the pipeline itself (every frame the camera gives, no HTTP, no JPEG), and moves the crop directly. ducale only starts and stops it
-# and hears what it says (RemoteFollower).
+# and hears what it says (RemoteFollower and RemoteRecorder, in ducale/camera.py).
 # ---------------------------------------------------------------------------------------------------------------------------------
 
 TRACK_PREPARE_TTL = 60.0          # a prepared ring that nobody adopted (a plan that failed half-way) stops by itself after this
@@ -392,69 +392,3 @@ class OnboardTracker:
             if f is not None:
                 out.update(f.status())
         return out
-
-
-class RemoteRecorder:
-    """ducale's handle on the video service's frame ring while the plan is being built (what Executor.recorder holds)."""
-
-    def __init__(self, camera):
-        self.camera = camera
-        self.adopted = False
-
-    def stop(self):
-        if not self.adopted:
-            try:
-                self.camera.track_stop("plan ended")
-            except CameraError:
-                pass
-
-
-class RemoteFollower:
-    """ducale's handle on a tracking that runs in the video service: stop() it, and a thread forwards what it says (lost, error)."""
-
-    def __init__(self, camera, target, tracker_name, notify, period=0.4):
-        self.camera, self.target, self.tracker_name, self.notify, self.period = camera, target, tracker_name, notify, period
-        self.ended, self._stop, self.fps, self.lost, self.center, self._since = False, threading.Event(), 0.0, 0, None, 0
-        self.thread = threading.Thread(target=self._run, daemon=True)
-
-    def start(self):
-        self.thread.start()
-        return self
-
-    def _run(self):
-        fails = 0
-        while not self._stop.wait(self.period):
-            try:
-                st = self.camera.track_status(self._since)
-                fails = 0
-            except CameraError as e:
-                fails += 1
-                if fails >= 10:
-                    self.ended = True
-                    self.notify({"kind": "error", "target": self.target, "text": f"tracking '{self.target}' stopped: {e}"})
-                    return
-                continue
-            for e in st.get("events", ()):
-                self._since = max(self._since, e.get("id", 0))
-                if e.get("kind") in ("lost", "error"):                # started / stopped are told by this side
-                    self.ended = True
-                    self.notify({"kind": e["kind"], "target": self.target, "text": e.get("text", "")})
-                    return
-            self.fps, self.lost, self.center = st.get("fps", 0.0), st.get("lost", 0), st.get("center")
-            if not st.get("active"):
-                self.ended = True
-                return
-
-    def stop(self, reason="stopped"):
-        was_running = not self.ended
-        self._stop.set()
-        self.ended = True
-        try:
-            self.camera.track_stop(reason)
-        except CameraError:
-            pass
-        if was_running:
-            self.notify({"kind": "stopped", "target": self.target, "text": f"stopped tracking '{self.target}' ({reason})"})
-
-    def status(self):
-        return {"target": self.target, "tracker": self.tracker_name, "fps": self.fps, "lost": self.lost, "center": self.center}

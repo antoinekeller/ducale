@@ -1,11 +1,11 @@
-"""The recording of the tracker's pictures (ducale/recording.py): the guards and the events (with a fake writer), and a real MP4 when GStreamer's x264 is there."""
+"""The recording of the tracker's pictures (ducale/onboard/recording.py): the guards and the events (with a fake writer), and a real MP4 when GStreamer's x264 is there."""
 import os
 import shutil
 import tempfile
 import time
 import unittest
 
-from ducale import recording as rc
+from ducale.onboard import recording as rc
 
 
 class FakeWriter:
@@ -225,7 +225,7 @@ class RealMp4(unittest.TestCase):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-        code = ("import sys, time\nsys.path.insert(0, " + repr(root) + ")\nfrom ducale import recording as rc\n"
+        code = ("import sys, time\nsys.path.insert(0, " + repr(root) + ")\nfrom ducale.onboard import recording as rc\n"
                 "r = rc.FrameRecorder(" + repr(d) + ", lambda p: rc.Mp4Writer(p, 320, 180), disk_free=lambda: 10e9)\nr.start('k')\n"
                 "while True:\n    r.push(bytes([int(time.time() * 20) % 256]) * (320 * 180 * 3 // 2), time.time())\n    time.sleep(0.05)\n")
         proc = subprocess.Popen([sys.executable, "-c", code])

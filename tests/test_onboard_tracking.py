@@ -1,4 +1,4 @@
-"""The tracker that runs inside the video service (ducale.tracking.OnboardTracker) and ducale's handles on it (RemoteFollower, RemoteRecorder)."""
+"""The tracker that runs inside the video service (ducale.onboard.tracker.OnboardTracker) and ducale's handles on it (RemoteFollower, RemoteRecorder)."""
 import os
 import sys
 import threading
@@ -16,7 +16,8 @@ try:
 except ImportError:                      # pragma: no cover
     cv2 = None
 
-from ducale import tracking as tr
+from ducale import camera as cam_mod
+from ducale.onboard import tracker as tr
 from ducale.agent import Agent
 from ducale.camera import Camera
 from ducale.errors import CameraError
@@ -107,7 +108,7 @@ class Onboard(unittest.TestCase):
         self.assertIn("on the camera's own frames", done[2].result)
         self.assertIn("caught up on", done[2].result)
         self.assertEqual([e["kind"] for e in self.events], ["started"])
-        self.assertIsInstance(self.ex.tracking, tr.RemoteFollower)
+        self.assertIsInstance(self.ex.tracking, cam_mod.RemoteFollower)
         self.assertEqual((self.views[0][2] > 1.0, self.views[0][3]), (True, 2.0))     # the tracker's first move is the zoom on the object, over 2 s
         n = len(self.views)
         time.sleep(2.0)

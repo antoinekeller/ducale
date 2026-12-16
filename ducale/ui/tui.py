@@ -21,12 +21,12 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.css.query import NoMatches
 from textual.widgets import Input, Static
 
-from . import connect
-from . import events as ev
+from .. import connect
+from .. import events as ev
+from ..language import decode
+from ..link import NoLink
+from ..registry import TOOLS
 from . import netlink, status
-from .language import decode
-from .link import NoLink
-from .registry import TOOLS
 from .suggest import suggest
 
 HELP = ("ask in English or French: \"take off\", \"go forward 10 m\", \"zoom on the car\", \"what is my battery?\"\n"

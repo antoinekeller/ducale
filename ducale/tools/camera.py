@@ -71,7 +71,7 @@ def _cam(fn, *args):
 def _zoom_stages(a, mode="zoom"):
     """The stages of zoom_on (encode what the stream shows, detect the target, zoom on it): every part is a request and a step (the geometry is in
     ducale/zoom.py). mode "track" is the plan of `track`: the same two first steps (on the largest match, not on every match), then
-    a third that starts following the object and zooms on it as the tracker's first move (ducale/tracking.py: the tracker looks at the whole
+    a third that starts following the object and zooms on it as the tracker's first move (ducale/onboard/tracker.py: the tracker looks at the whole
     field of view, so the zoom changes nothing for it, and starting it right after the VLM's answer leaves the least to catch up on); a recorder takes pictures from before the encode request so that the
     tracker can catch up with the object, which moved while the VLM was working. mode "localize" is the plan of `localize`: the same search,
     but instead of zooming a last step computes where each match is on the ground (ducale/geolocate.py): the camera does not move.
@@ -100,7 +100,7 @@ def _zoom_stages(a, mode="zoom"):
         if not locating:                                          # (localizing, or orbiting, does not move the view: a tracking in progress goes on)
             ex.stop_tracking("another camera command")            # the view is about to move: anything following must let go
         if tracking and not cam.is_dry_run:
-            from ..tracking import RemoteRecorder
+            from ..camera import RemoteRecorder
             try:
                 cam.track_prepare()                               # the video service collects frames from now on (and says now if it cannot track)
                 ex.recorder = st["recorder"] = RemoteRecorder(cam)
@@ -152,7 +152,7 @@ def _zoom_stages(a, mode="zoom"):
         except CameraError as e:
             ex.stop_tracking("could not start")
             raise ExecError(str(e)) from None
-        from ..tracking import RemoteFollower
+        from ..camera import RemoteFollower
         st["recorder"].adopted = True
         ex.tracking, ex.recorder = RemoteFollower(cam, st["noun"], res.get("tracker", "?"), ex.track_event).start(), None
         ex.track_event({"kind": "started", "target": st["noun"], "text": f"tracking '{st['noun']}' with {res.get('tracker', '?')}"})

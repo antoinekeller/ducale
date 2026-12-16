@@ -1,4 +1,4 @@
-"""The flight mode and the status in words (ducale/status.py), from what PX4 reports, and where they sit in the status bar."""
+"""The flight mode and the status in words (ducale/ui/status.py), from what PX4 reports, and where they sit in the status bar."""
 import os
 import sys
 import unittest
@@ -8,7 +8,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from ducale import status
+from ducale.ui import status
 from ducale.link import State
 
 

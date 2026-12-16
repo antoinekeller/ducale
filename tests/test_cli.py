@@ -74,7 +74,7 @@ class Cli(unittest.TestCase):
         self.assertIn("MAV_CMD_NAV_TAKEOFF", yes.stdout)
 
     def test_the_header_names_the_lora_version_and_never_a_url(self):
-        from ducale.backends import model_label
+        from ducale.cli import model_label
 
         class Served:
             run = "qwen05_v9"                                        # what the Jetson's server reports on /llm/health

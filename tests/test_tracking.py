@@ -1,4 +1,4 @@
-"""Tracking (ducale/tracking.py, the `track` and `stop_track` tools): a fake camera API shows a textured object moving across a textured
+"""Tracking (ducale/onboard/tracker.py, the `track` and `stop_track` tools): a fake camera API shows a textured object moving across a textured
 scene; the plan encodes, detects (on the picture of the moment the request was sent, so the box is stale when the VLM answers), zooms,
 then follows; the crop (POST /view) must go after the object."""
 import json
@@ -17,7 +17,7 @@ try:
 except ImportError:                      # pragma: no cover
     cv2 = None
 
-from ducale import tracking as tr
+from ducale.onboard import tracker as tr
 
 W, H = 1280, 720                 # a snapshot of the whole view
 SCALE = 3.0                      # source pixels per snapshot pixel

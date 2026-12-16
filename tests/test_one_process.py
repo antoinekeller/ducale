@@ -70,7 +70,7 @@ class NoWallClockDurations(unittest.TestCase):
     """The Jetson's clock is set by clock-sync a minute into the boot (it jumped 113 min on 12-06 and 44 h on 12-08): a duration measured with time.time() across that is garbage
     ("model skeleton built on meta in 159358.5s"). Durations use time.monotonic(); the wall clock is only for timestamps."""
     FILES = ["platform/jetson/services/drone-ai/drone_ai_server.py", "platform/jetson/services/drone-ai/int8_loader.py",
-             "ducale/qwen_server.py", "platform/jetson/services/vision-api/vision-api.py"]
+             "ducale/qwen/server.py", "platform/jetson/services/vision-api/vision-api.py"]
 
     def test_no_duration_is_taken_from_the_wall_clock(self):
         for f in self.FILES:

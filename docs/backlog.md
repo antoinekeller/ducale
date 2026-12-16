@@ -50,7 +50,7 @@ checked in the code; otherwise it is a guess and says so.
   (the video service writes it later), so the warm-up runs on noise; its question is one fixed sentence. **Guesses, none checked:** a different crop grid or image size from the real snapshot, a prompt length or an answer length that was not seen in the warm-up (new kernel shapes, lazily compiled int8 kernels), the first
   HTTP/JPEG/`cv2` path of the vision API, or the first `detect`/`point` at another shape. To do: after a fresh boot, time the first and second call of each endpoint (`/vlm/encode`, `query`, `detect`) from `ducale` and with `curl`, then change the warm-up (a real snapshot or a picture of the camera's size, the same
   questions as the real ones, a longer answer) until the first call is as fast as the second. Also a good use of the boot-time stage logs above: warm-up time counts as boot time, so it must pay off.
-- **[SOLVED, user 2026-12-10] TUI: keep the cursor blinking (user's request).** The prompt is a Textual `Input` (`ducale/tui.py`, `id="prompt"`). Not checked why it stops: possible leads are the widget's own `cursor_blink` behaviour (it pauses while typing and may stop when focus moves or while the agent runs), or focus leaving the prompt;
+- **[SOLVED, user 2026-12-10] TUI: keep the cursor blinking (user's request).** The prompt is a Textual `Input` (`ducale/ui/tui.py`, `id="prompt"`). Not checked why it stops: possible leads are the widget's own `cursor_blink` behaviour (it pauses while typing and may stop when focus moves or while the agent runs), or focus leaving the prompt;
   to do: find when it stops, keep the prompt focused and the cursor blinking at all times (idle, while a plan runs, after a result), and test it with the `run_test` pilot like the other TUI tests.
 - **[DONE, user 2026-12-10: the open items listed that day are all closed] [DONE 2026-12-10, needs `scripts/deploy.sh ducale`] ducale logs: always on.** Now: every session writes `~/logs/ducale/YYYY-MM-DD_HH-MM-SS.jsonl` (`$DUCALE_LOG_DIR`, `--log FILE` to choose, `--no-log` to disable), every line has the wall-clock `t`, files older than 30 days are deleted at start-up, the path is printed at start-up. Still open from the text below: the MAVLink commands themselves (the steps are logged, not the raw messages). Original entry: The session log (one JSON line per event) is only written with `ducale --log FILE`, so when something happens in flight there is usually nothing to read: on 2026-12-06 the command behind the 16:04:48 descent could not be found for that reason, and the Qwen latencies per command could not be listed.
   To do: log by default to a dated file (for example `~/logs/ducale/YYYY-MM-DD_HH-MM-SS.jsonl`), with the Qwen text and its `ms`, the plan, each MAVLink command sent and the answers, and the same wall clock as the tlog; keep the last N days (rotate); `--no-log` or `--log FILE` to override; check that the files
@@ -98,7 +98,7 @@ checked in the code; otherwise it is a guess and says so.
   detect/point and would mean a second runtime in an already swapping Jetson.
 - **[SOLVED, user 2026-12-10] Qwen takes about 30 s to load on the Jetson (was about 7 s).** The model file reads in about 4 s but does not stay in the page
   cache; the Jetson has under 1.2 GB available with the VLM server running and uses swap. Not yet known where the rest goes
-  (imports, CUDA setup, memory pressure): time the phases in `qwen_worker`. The first VLM encode after a quiet spell is also
+  (imports, CUDA setup, memory pressure): time the phases in `ducale/qwen/worker.py`. The first VLM encode after a quiet spell is also
   slower (3.4 s vs 2 s), probably the GPU clock idling at 306 MHz; `sudo jetson_clocks` would pin it (untested).
   At 25W (the chosen power mode) the first `describe the scene` after boot took 2.7 s of encoding against 1.4 s for the next ones: still a cold first call.
 - **moondream2 on TensorRT: tried, measured, no gain, and the code is removed (docs/vlm-speed.md; last commit that had it: `a037d18`).** bf16 TensorRT engines (same outputs as PyTorch within bf16 noise) were not faster than PyTorch bf16 on the Orin Nano and used more memory (5.1 vs 4.2 GB): vision is
@@ -286,7 +286,7 @@ Perception
   distances flown, how many pixels is the target at x1, x3 and with a narrower lens, and where do `detect` and the tracker stop working.
 - **Try CSRT for the tracker (asked 2026-12-14).** The Jetson's OpenCV (JetPack, 4.8.0) has no CSRT or KCF, so `track` has been running on MIL, the weakest of
   the three; every flight so far, including the one where tracking failed, used it (to confirm: `track` says which tracker it started, and `GET /track` shows it).
-  The code already prefers a contrib build put in `~/drone-ai/pylib` (`opencv_dir()` in `ducale/tracking.py`; the video service imports the same code from
+  The code already prefers a contrib build put in `~/drone-ai/pylib` (`opencv_dir()` in `ducale/onboard/tracker.py`; the video service imports the same code from
   `$DUCALE_HOME`, so it sees it too), nothing else to change. How to get it there, in order of preference (nothing of this was run, the Jetson was off):
   (1) **download on the laptop, copy to the board** (the Jetson may have no internet on the hotspot):
   `pip download --no-deps --only-binary=:all: --platform manylinux2014_aarch64 --python-version 3.10 --implementation cp --abi cp310 opencv-contrib-python-headless==4.8.1.78 -d /tmp/wheels`,
@@ -390,7 +390,7 @@ Tooling
   through it, the same as the TUI), (2) **access**: the web server answers the whole hotspot, so anyone connected could take off: a token, or an HTTP
   "armed" switch that is off by default, (3) **one owner for the vehicle link**, so that ducale and the HTTP routes do not command the drone at the same
   time. Related: the "MCP server for the drone" idea. Until then the API tab can carry a short MAVLink note (TCP 5760, UDP 14550, `docs/api.md`).
-- **Questions about how the tracking works** (to answer from the code in `ducale/tracking.py` and the video service, and to write down):
+- **Questions about how the tracking works** (to answer from the code in `ducale/onboard/tracker.py` and the video service, and to write down):
   (1) Does the tracker run on the whole 960x540 picture (no crop), with a box found again on every picture? (2) How do the crop and the zoom
   work from that box (`Follower`: what moves the crop, and by how much per step)? (3) Is there any filtering to smooth the camera flow (a
   low-pass on the box, a speed limit, a dead zone)? (4) A delay was seen on the real stream: when the object moves, it takes 1 to 2 seconds

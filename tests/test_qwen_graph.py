@@ -19,7 +19,7 @@ class GraphMatchesGenerate(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from ducale.backends import LocalModel
+        from ducale.qwen.local import LocalModel
         cls.model = LocalModel(MODEL)
 
     def test_the_graph_is_on_and_gives_the_same_answers_as_generate(self):
@@ -46,7 +46,7 @@ class GraphMatchesGenerate(unittest.TestCase):
     def test_a_graph_that_fails_is_given_up_and_generate_answers(self):
         m = self.model
         saved = m.graph
-        from ducale.qwen_graph import GraphDecoder
+        from ducale.qwen.graph import GraphDecoder
         m.graph = GraphDecoder(m.model, saved.eos)
         try:
             with mock.patch.object(GraphDecoder, "_generate", side_effect=RuntimeError("capture failed")):
@@ -57,7 +57,7 @@ class GraphMatchesGenerate(unittest.TestCase):
             m.graph = saved
 
     def test_the_environment_switch_turns_it_off(self):
-        from ducale.backends import LocalModel
+        from ducale.qwen.local import LocalModel
         with mock.patch.dict(os.environ, {"DUCALE_QWEN_GRAPH": "0"}):
             self.assertIsNone(LocalModel(MODEL).graph)
 

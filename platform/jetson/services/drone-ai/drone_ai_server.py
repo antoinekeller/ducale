@@ -24,7 +24,7 @@ ap.add_argument("--no-cuda-graph", action="store_true", help="decode eagerly ins
 ap.add_argument("--compile", action="store_true", help="torch.compile the VLM (off by default)")
 ap.add_argument("--no-llm", action="store_true", help="accepted and ignored: this server is VLM-only (Qwen is --qwen-models or ducale), the unit still passes it")
 ap.add_argument("--qwen-models", default=None, help="ONE-PROCESS MODE: serve the ducale command model (a models folder with a `current` file, or a model folder) "
-                "on --llm-host/--llm-port from a thread of this process, with ducale.qwen_server.QwenServer: the same service ducale.service runs, "
+                "on --llm-host/--llm-port from a thread of this process, with ducale.qwen.server.QwenServer: the same service ducale.service runs, "
                 "without a second Python, torch import and CUDA context. Disable ducale.service when using it (platform/jetson/boot/one-process.sh)")
 ap.add_argument("--llm-host", default="127.0.0.1")
 ap.add_argument("--llm-port", type=int, default=8091)
@@ -90,8 +90,8 @@ if args.qwen_models:
 
     def _start_qwen():
         try:
-            from ducale.qwen_server import QwenServer, resolve, model_name
-            from ducale.backends import LocalModel
+            from ducale.qwen.server import QwenServer, resolve, model_name
+            from ducale.qwen.local import LocalModel
             path = resolve(args.qwen_models)
             qwen["server"] = QwenServer(lambda: LocalModel(path), model_name(path), args.llm_host, args.llm_port,
                                         log=lambda m: say("qwen: " + m), warmed=qwen_warmed, gate=qwen_gate, warm_after=vlm_idle)

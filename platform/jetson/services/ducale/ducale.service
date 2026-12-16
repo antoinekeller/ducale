@@ -11,7 +11,7 @@ WorkingDirectory=/home/nano/drone-ai
 # do not load while the VLM is loading: two big loads at once exhaust this 7.6 GB board (it hangs and reboots). The wait is bounded
 # (5 minutes), and it is skipped when drone-ai is not running; it counts in the start timeout below.
 ExecStartPre=/home/nano/drone-ai/bin/wait-for-vlm
-ExecStart=/home/nano/vlm/env/bin/python3 -u -m ducale.qwen_server /home/nano/drone-ai/models --port 8091
+ExecStart=/home/nano/vlm/env/bin/python3 -u -m ducale.qwen.server /home/nano/drone-ai/models --port 8091
 TimeoutStartSec=420
 Restart=always
 RestartSec=10

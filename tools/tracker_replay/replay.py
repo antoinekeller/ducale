@@ -8,7 +8,7 @@ trackers, on the same field of view the on-board tracker sees (turned into its 9
 
 A recording is made while nothing is tracked, so the start is normally `--box` and `--at` (read the box off a picture of the video: x and y of 1280 x 720 times 3).
 A recording that has a `track_start` event (the box the VLM found on the picture it saw `age_s` seconds before the request) can do without. Each tracker is initialised on the picture closest to that moment, then given every following picture in order, and judged by the same rule as
-the live tracker (ducale.tracking.Follower.update: the box must look like the object, or it counts as a miss; 12 misses in a row = lost).
+the live tracker (ducale.onboard.tracker.Follower.update: the box must look like the object, or it counts as a miss; 12 misses in a row = lost).
 
 The table says, for each tracker: the milliseconds per picture on THIS computer (the Jetson is several times slower: compare the trackers with each other,
 and look at `fps` against the camera's 20 pictures a second), how long it followed the object, and how far its centre is from the reference tracker's
@@ -22,8 +22,8 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
-from ducale import recording as rec        # noqa: E402
-from ducale import tracking as tk          # noqa: E402
+from ducale.onboard import recording as rec        # noqa: E402
+from ducale.onboard import tracker as tk          # noqa: E402
 from ducale import zoom as zm              # noqa: E402
 
 PICTURE_W, PICTURE_H = 960, 540            # the tracker's pictures (video-rtsp.py TRACK_W, TRACK_H)

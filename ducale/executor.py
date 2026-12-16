@@ -31,7 +31,7 @@ class Executor:
         self.speed = -1.0  # -1: autopilot default cruise speed
         self.progress = None             # how far the running step is, 0..1 (None: unknown); set by ex.wait(progress=...), reset when a step starts
         self.on_progress = None          # called with the vehicle state on every poll while a step waits (runs in the step's thread)
-        self.tracking = None             # the running ducale.tracking.Follower, when the camera is following an object
+        self.tracking = None             # the running RemoteFollower (ducale/camera.py), when the camera is following an object
         self.recorder = None             # the frame recorder of a tracking plan that is being built
         self.on_track = None             # called with {"kind": started|lost|stopped|error, "text", "target"} from the tracker's thread
         self._stop = threading.Event()

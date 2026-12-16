@@ -12,7 +12,7 @@
 The model runs in-process by default (--llm local); --llm thor runs it on a remote GPU over SSH, an http URL uses the
 Jetson's endpoint. Lines starting with '{' skip the model. In the REPL: /quit exits. Ctrl-C during a flight command stops waiting and puts the drone in hold.
 
-On a terminal ducale opens the terminal UI (ducale/tui.py, needs `textual`); piped input, --plain, or a missing textual
+On a terminal ducale opens the terminal UI (ducale/ui/tui.py, needs `textual`); piped input, --plain, or a missing textual
 give the plain prompt below. This module wires things together and prints events (render); the logic is in ducale.agent.
 """
 import argparse
@@ -22,16 +22,42 @@ import readline
 import shutil
 import sys
 import threading
+from pathlib import Path
 
 from .agent import Agent
-from .backends import default_model_path, make_model, model_label, whoami
 from .camera import Camera, DryRunCamera
 from .connect import DEFAULT_CAMERAS, DEFAULT_MAVLINK, describe_connections, find_camera, find_drone
 from .events import (Declined, EventLog, Interrupted, ManualTakeover, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, PlanChanged,
                      Problem, Prompt, StepFailed, StepFinished, StepStarted, Unsafe, default_log_path, prune_logs)
 from .executor import Executor
 from .link import DryRunLink, NoLink
+from .qwen.backends import default_model_path, make_model
 from .safety import Limits
+
+
+def model_label(spec, path, model=None):
+    """What the header shows: the base model, that it is a LoRA fine-tune, and its version: 'Qwen2.5-0.5B LoRA v9'."""
+    import re
+    if spec == "none":
+        return "no model (JSON only)"
+    if spec.startswith("http"):
+        run = getattr(model, "run", None) or ""
+    else:
+        run = Path(path).parent.name if Path(path).name == "merged" else Path(path).name
+    m = re.search(r"(?:^|[_-])(v\d+\w*)$", run)         # only a version is shown, never a stray folder name
+    label = "Qwen2.5-0.5B LoRA" + (f" {m.group(1)}" if m else "")
+    return label + (f" on {spec}" if spec not in ("local",) and not spec.startswith("http") else "")
+
+
+def whoami():
+    """The user's name for the header: git's user.name, else the login."""
+    import getpass
+    import subprocess
+    try:
+        name = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, timeout=2).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        name = ""
+    return name or getpass.getuser()
 
 
 def render(ev):
@@ -195,7 +221,7 @@ def main():
     if not os.path.exists(hist) and os.path.exists(old):
         shutil.copyfile(old, hist)
     if use_tui:
-        from .tui import run_tui
+        from .ui.tui import run_tui
         retry = {"drone": drone_candidates if look_for_drone else None, "camera": DEFAULT_CAMERAS if look_for_camera else None,
                  "seconds": a.connect_timeout, "every": 3.0, "first": 0.05}
         load = None if a.llm == "none" else (lambda: make_model(a.llm, a.model))

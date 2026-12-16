@@ -3,7 +3,7 @@
 `platform/jetson/services/drone-ai/drone_ai_server.py` replaces the original fp16 `vlm-server.py` as the process behind
 `drone-ai.service` (called `vlm-server.service` until 2026-12-08, when it stopped being VLM-only in the one-process layout: `journalctl -u vlm-server` still reads the older boots). The service runs it with `--no-llm`: it holds **only the VLM**, moondream2 with the text and vision
 linear layers in int8 (the vision API uses it). The Qwen2.5-0.5B-Instruct command model (fine-tuned in `models/`,
-bf16, not quantised) is **not** loaded by this service: **`ducale.service`** (`ducale/qwen_server.py`, docs/ducale.md) loads it once at boot, after
+bf16, not quantised) is **not** loaded by this service: **`ducale.service`** (`ducale/qwen/server.py`, docs/ducale.md) loads it once at boot, after
 this server is ready, and serves it on 127.0.0.1:8091 so `ducale` starts at once. Without that service `ducale` loads it itself when it
 starts, in a helper process run by this environment's python (it has torch). The model's ~1 GB of memory is taken all the time while the
 service runs. This server can also serve Qwen from a thread with `--qwen-models` (the one-process layout, below): one process and
@@ -148,18 +148,18 @@ Default: `drone-ai` holds the VLM, `ducale.service` loads Qwen in a second proce
 `platform/jetson/boot/one-process.sh on` turns the second one into a thread of the first: a systemd drop-in adds `--qwen-models /home/nano/drone-ai/models` to `drone_ai_server.py` and `ducale.service` is disabled.
 `off` puts everything back (`status` says which; `--now` restarts the services instead of waiting for the next boot).
 
-- It is the same service as before, `ducale.qwen_server.QwenServer` (`ducale.backends.LocalModel.translate`, the same HTTP protocol on 127.0.0.1:8091, its own lock), so `ducale` and the model files do not change.
+- It is the same service as before, `ducale.qwen.server.QwenServer` (`ducale.qwen.local.LocalModel.translate`, the same HTTP protocol on 127.0.0.1:8091, its own lock), so `ducale` and the model files do not change.
 - Order: `transformers` is imported once by the main thread; the Qwen thread loads and warms up while the VLM weights stream in; **the VLM waits for Qwen's warm-up before its own** (the VLM captures a CUDA graph there, and no other thread may use the GPU meanwhile);
   `/llm` answers 503 `loading` until the VLM is ready (`QwenServer(gate=...)`), then serves.
 - A Qwen that fails to load does not stop the VLM (`/llm/health` says `failed`). A new Qwen model (`deploy.sh qwen`) now needs the whole server to restart, which `deploy.sh qwen` does not do: use `systemctl restart drone-ai`.
 - Measured on 2026-12-08: everything ready at 54.3 s instead of 59.4 s, and 1585 MB available at the end instead of 858 MB (`platform/jetson/README.md`, "Boot time"). Kept.
 
-## Qwen decoding in a CUDA graph (`ducale/qwen_graph.py`)
+## Qwen decoding in a CUDA graph (`ducale/qwen/graph.py`)
 
 A command took 0.3 to 1.4 s to parse: about 108 ms per output token (`go forward 10 m` is 9 tokens), for a 0.5B model that needs 15 to 30. Pinning the GPU clock at 918 MHz instead of 306 gained only 10 to 15 %: the time is the CPU launching about 600 small kernels per token from Python, not the GPU computing.
 `platform/jetson/services/drone-ai/bench_qwen.py` (run by hand with drone-ai stopped) measured three decoders on the Jetson on 2026-12-09, same 8 prompts, greedy: `generate()` 108 ms a token, our own loop 105 ms (so `generate()` itself costs nothing), **a static KV cache with the one-token step replayed from a CUDA graph 37 ms a token, output identical on every prompt**. `go forward 10 m` 962 -> 285 ms, `take off` 327 -> 169 ms, `go up 5 m and turn right 90 degrees` 1390 -> 345 ms. Kept.
 
 - `LocalModel` uses it on CUDA (`DUCALE_QWEN_GRAPH=0` turns it off). The first call captures the graph (about 1 s, taken by the service's warm-up); a prompt too long for the 384-token cache, or any failure of the capture, falls back to `generate()` (logged once on stderr: `qwen CUDA graph failed ...`).
 - What is left for a short command is the prompt (prefill), run eagerly: about 110 ms of the 146 ms of `land`. Not done: the system prompt and chat template are the same for every command, so their KV could be computed once and reused (prefix cache), or the prefill could be graphed at a padded length. To measure first.
-- To deploy in the one-process layout: `scripts/deploy.sh ducale qwen ai`. `qwen` (the file `qwen_server.py`) now restarts `drone-ai` instead of enabling `ducale.service` there (deploy.sh checks for `--qwen-models` in the unit). Forgetting `qwen` leaves the old `qwen_server.py` and drone-ai starts without Qwen (2026-12-09).
+- To deploy in the one-process layout: `scripts/deploy.sh ducale qwen ai`. `qwen` (the file `ducale/qwen/server.py`) now restarts `drone-ai` instead of enabling `ducale.service` there (deploy.sh checks for `--qwen-models` in the unit). Forgetting `qwen` leaves the old `qwen_server.py` and drone-ai starts without Qwen (2026-12-09).
 - The graph capture must not overlap another thread's GPU work: the VLM loader's `torch.cuda.synchronize()` fails during a capture (it killed drone-ai on 2026-12-09, `thread_local` capture did not help). So Qwen loads in parallel as before, but its first generation (the capture) waits for the VLM thread to finish loading (`QwenServer(warm_after=...)`).

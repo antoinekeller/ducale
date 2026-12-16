@@ -24,7 +24,7 @@ import statistics as st
 import sys
 import time
 
-SYSTEM = "Drone command parser."          # the prompt the model was trained with (ducale/backends.py SYSTEM)
+SYSTEM = "Drone command parser."          # the prompt the model was trained with (ducale/qwen/local.py SYSTEM)
 PROMPTS = ["go forward 10 m", "take off", "describe", "zoom on the car", "land", "go up 5 m and turn right 90 degrees",
            "what is my battery?", "avance de 10 m"]
 MAX_NEW = 80

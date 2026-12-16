@@ -1,4 +1,4 @@
-"""ducale/qwen_server.py (the model as a service, ducale.service on the Jetson) and how HttpModel talks to it."""
+"""ducale/qwen/server.py (the model as a service, ducale.service on the Jetson) and how HttpModel talks to it."""
 import json
 import os
 import sys
@@ -12,8 +12,9 @@ import urllib.request
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 
-from ducale import qwen_server as qs
-from ducale.backends import HttpModel, make_model, model_label
+from ducale.qwen import server as qs
+from ducale.cli import model_label
+from ducale.qwen.backends import HttpModel, make_model
 
 
 class Fake:

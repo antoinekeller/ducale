@@ -78,7 +78,7 @@ class Repo(unittest.TestCase):
             unit = f.read()
         self.assertIn("After=network.target drone-ai.service", unit)
         self.assertIn("ExecStartPre=/home/nano/drone-ai/bin/wait-for-vlm", unit)     # the two big loads never overlap
-        self.assertIn("-m ducale.qwen_server /home/nano/drone-ai/models --port 8091", unit)
+        self.assertIn("-m ducale.qwen.server /home/nano/drone-ai/models --port 8091", unit)
         self.assertIn("/home/nano/vlm/env/bin/python3", unit)                        # the python that has torch
         self.assertIn("WantedBy=multi-user.target", unit)
         self.assertRegex(unit, r"TimeoutStartSec=(\d+)")

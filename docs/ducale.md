@@ -18,7 +18,7 @@ for each step to really finish. The model never talks to the vehicle: everything
 
 ```
 sentence -> model -> command list -> validate -> safety gate -> executor -> MAVLink / camera API
-              (backends.py)  (language.py)       (safety.py)   (executor.py)
+              (qwen/)  (language.py)       (safety.py)   (executor.py)
                                   \_____ every call is defined once, in the tool registry (ducale/tools/) _____/
 agent.py yields an event for every step; cli.py renders them, --log writes them, the terminal UI will draw them
 ```
@@ -47,7 +47,7 @@ defaults: the local Qwen and the PX4 SITL port):
 ### ducale.service: the model is ready when you type `ducale`
 
 Loading the Qwen model takes about 30 s on the Jetson (the board is short of memory), too long to wait at every start. `ducale.service`
-(`platform/jetson/services/ducale/ducale.service`, `ducale/qwen_server.py`) loads it **once, at boot**, and serves it on
+(`platform/jetson/services/ducale/ducale.service`, `ducale/qwen/server.py`) loads it **once, at boot**, and serves it on
 `http://127.0.0.1:8091` (`POST /llm`, `GET /llm/health`, local only). The launcher uses it whenever the service is active or still loading, so
 the terminal opens with the model already there; if you type `ducale` in the first minutes after boot, the first prompt waits for it. In the one-process layout (`platform/jetson/boot/one-process.sh on`, docs/drone-ai.md) `ducale.service` is disabled and `drone-ai` serves the same endpoint: the launcher recognises it by `--qwen-models` in the drone-ai unit, and a `ducale` typed before the port is open waits for it (`DUCALE_LLM_WAIT`).
 
@@ -120,7 +120,7 @@ the two test setups (PX4 SITL without camera, the Jetson's camera and VLM withou
 
 ## The terminal UI
 
-`ducale` on a terminal opens a full-screen UI (`ducale/tui.py`, built with the `textual` package). From the top:
+`ducale` on a terminal opens a full-screen UI (`ducale/ui/tui.py`, built with the `textual` package). From the top:
 
 ```
  ducale  ·  udpin:0.0.0.0:14540, no camera
@@ -135,7 +135,7 @@ the two test setups (PX4 SITL without camera, the Jetson's camera and VLM withou
 
 - Every prompt is a turn: how it was understood (the model's command and its latency), the plan with each step's status
   (`○` waiting, `▸` running, `✓` done, `✗` failed) and its result, or the safety gate's reasons for rejecting it.
-- The status bar shows the battery, then the flight mode and the status in words (`Position · Ready to fly`, `Hold · Flying`, `Orbit · Flying`, `Stabilized · Not ready`; `ducale/status.py`), the GPS fix, the altitude, and with a camera the zoom
+- The status bar shows the battery, then the flight mode and the status in words (`Position · Ready to fly`, `Hold · Flying`, `Orbit · Flying`, `Stabilized · Not ready`; `ducale/ui/status.py`), the GPS fix, the altitude, and with a camera the zoom
   (and `tracking ...` while it follows something). The heading and a working VLM are not shown; the VLM appears only when it is not working (`VLM loading`, `VLM failed`, ...). It updates while a step is running (every poll of the executor), and once a second when idle.
 - **Esc or Ctrl-C holds the vehicle**: the running step stops waiting and the vehicle is put in hold, also when nothing
   is running. Ctrl-D on an empty line, or `/quit`, leaves; with text
@@ -347,7 +347,7 @@ Not set from the sentence for now: the direction (always right), the angle (90°
 
 ### Tracking: `track the person`, `suis la voiture`, `untrack`
 
-`track X` is two steps of the zoom plan (encode, detect), then a third that starts the tracker **and zooms on the object as its first move** (`ducale/tracking.py`; changed 2026-12-15, on the Jetson the old order took 6.6 s in "start tracking" with MIL, replaying the 4 s of frames recorded during the zoom):
+`track X` is two steps of the zoom plan (encode, detect), then a third that starts the tracker **and zooms on the object as its first move** (`ducale/onboard/tracker.py`; changed 2026-12-15, on the Jetson the old order took 6.6 s in "start tracking" with MIL, replaying the 4 s of frames recorded during the zoom):
 
 ```
 ✓ 1  grab and encode the current view    encoded in 1.9 s
@@ -355,7 +355,7 @@ Not set from the sentence for now: the direction (always right), the angle (90°
 ✓ 3  start tracking 'the car' and zoom on it   following 'car' with mil on the camera's own frames (caught up on N pictures); zooming on it, and the camera crop now moves with it
 ```
 
-**Where it runs (2026-12-14).** The tracker runs **inside the video service** (`video-rtsp.py`, class `OnboardTracker` in `ducale/tracking.py`), on the
+**Where it runs (2026-12-14).** The tracker runs **inside the video service** (`video-rtsp.py`, class `OnboardTracker` in `ducale/onboard/tracker.py`), on the
 pipeline's own frames: a third branch of the pipeline (valve closed, so no cost, until a `track` plan opens it) gives the whole field of view reduced to
 960 x 540 (`TRACK_W`, `TRACK_H`), every frame the camera produces (20 a second), without a JPEG or an HTTP call, and the tracker moves the crop itself.
 `ducale` only starts and stops it and hears what it says: `POST /track/prepare` (before the VLM looks: starts collecting the last 5 s of frames),
@@ -383,7 +383,7 @@ when the object is lost, and when `ducale` closes. `ask_vlm` and the flight comm
 and the terminal (or the plain prompt) says when it starts, stops or loses the object. Needs OpenCV for the Jetson's python3: `ducale` checks
 before the VLM's seconds and says so. JetPack's OpenCV (4.8.0) has no CSRT or KCF, so tracking falls back to MIL (works, weaker). For CSRT put a contrib build next
 to the install, where only `ducale` sees it (the drone-ai server and other programs keep the system OpenCV):
-`pip3 install --target ~/drone-ai/pylib --no-deps opencv-contrib-python-headless` (`--no-deps`: use the system numpy). `ducale/tracking.py` imports from
+`pip3 install --target ~/drone-ai/pylib --no-deps opencv-contrib-python-headless` (`--no-deps`: use the system numpy). `ducale/onboard/tracker.py` imports from
 `~/drone-ai/pylib` first when it holds `cv2` (or the folder named in `DUCALE_OPENCV`).
 
 ### Localize: `localize the person`, `what is the person GPS`, `donne la position GPS de la voiture`

@@ -8,6 +8,7 @@ On the Jetson itself the URL is http://127.0.0.1:8080; from a laptop on the USB 
 http://192.168.55.1:8080. The targets of zoom_on, track, ... must be English (the vision model is English only).
 """
 import json
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -111,7 +112,7 @@ class Camera:
     def settle(self):
         self._settle()
 
-    # The tracker that runs inside the video service (ducale/tracking.py: OnboardTracker); a video service without it answers 404.
+    # The tracker that runs inside the video service (ducale/onboard/tracker.py: OnboardTracker); a video service without it answers 404.
     def track_prepare(self):
         """POST /track/prepare: start collecting frames, before the VLM looks. Raises CameraError (404: the service has no /track)."""
         self.last_curl = self.curl("/track/prepare", {})
@@ -176,3 +177,75 @@ class DryRunCamera(Camera):
 
     def settle(self):
         pass
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# ducale's handles on the tracker that runs inside the video service (ducale/onboard/tracker.py: OnboardTracker): they only start it, stop it
+# and hear what it says, over the camera API.
+# ---------------------------------------------------------------------------------------------------------------------------------
+
+
+class RemoteRecorder:
+    """ducale's handle on the video service's frame ring while the plan is being built (what Executor.recorder holds)."""
+
+    def __init__(self, camera):
+        self.camera = camera
+        self.adopted = False
+
+    def stop(self):
+        if not self.adopted:
+            try:
+                self.camera.track_stop("plan ended")
+            except CameraError:
+                pass
+
+
+class RemoteFollower:
+    """ducale's handle on a tracking that runs in the video service: stop() it, and a thread forwards what it says (lost, error)."""
+
+    def __init__(self, camera, target, tracker_name, notify, period=0.4):
+        self.camera, self.target, self.tracker_name, self.notify, self.period = camera, target, tracker_name, notify, period
+        self.ended, self._stop, self.fps, self.lost, self.center, self._since = False, threading.Event(), 0.0, 0, None, 0
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self):
+        self.thread.start()
+        return self
+
+    def _run(self):
+        fails = 0
+        while not self._stop.wait(self.period):
+            try:
+                st = self.camera.track_status(self._since)
+                fails = 0
+            except CameraError as e:
+                fails += 1
+                if fails >= 10:
+                    self.ended = True
+                    self.notify({"kind": "error", "target": self.target, "text": f"tracking '{self.target}' stopped: {e}"})
+                    return
+                continue
+            for e in st.get("events", ()):
+                self._since = max(self._since, e.get("id", 0))
+                if e.get("kind") in ("lost", "error"):                # started / stopped are told by this side
+                    self.ended = True
+                    self.notify({"kind": e["kind"], "target": self.target, "text": e.get("text", "")})
+                    return
+            self.fps, self.lost, self.center = st.get("fps", 0.0), st.get("lost", 0), st.get("center")
+            if not st.get("active"):
+                self.ended = True
+                return
+
+    def stop(self, reason="stopped"):
+        was_running = not self.ended
+        self._stop.set()
+        self.ended = True
+        try:
+            self.camera.track_stop(reason)
+        except CameraError:
+            pass
+        if was_running:
+            self.notify({"kind": "stopped", "target": self.target, "text": f"stopped tracking '{self.target}' ({reason})"})
+
+    def status(self):
+        return {"target": self.target, "tracker": self.tracker_name, "fps": self.fps, "lost": self.lost, "center": self.center}

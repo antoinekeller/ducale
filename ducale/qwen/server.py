@@ -1,8 +1,8 @@
-"""The command model as a service: `python -m ducale.qwen_server MODELS_DIR [--port 8091]`, started at boot by ducale.service.
+"""The command model as a service: `python -m ducale.qwen.server MODELS_DIR [--port 8091]`, started at boot by ducale.service.
 
 The Jetson loads the Qwen model once, when it boots (30 s on that board), and every `ducale` afterwards talks to it over HTTP, so a
 prompt is available the moment the terminal opens. The protocol is the one of drone_ai_server.py's LLM endpoint, which is what
-ducale.backends.HttpModel speaks:
+ducale.qwen.backends.HttpModel speaks:
 
     POST /llm         {"text": "go forward 10 m"}  ->  {"out": "mv 10 0 0", "ms": 63}      (503 while the model is loading)
     GET  /llm/health  ->  {"ok": true, "ready": true, "state": "ready", "model": "qwen05_v22"}   (state: loading | ready | failed)
@@ -134,7 +134,7 @@ def main(argv=None):
     path = resolve(a.models)
 
     def loader():
-        from ducale.backends import LocalModel         # torch and transformers are imported here, after the port is open
+        from ducale.qwen.local import LocalModel         # torch and transformers are imported here, after the port is open
         return LocalModel(path)
 
     server = QwenServer(loader, model_name(path), a.host, a.port, log=lambda m: print(m, flush=True))

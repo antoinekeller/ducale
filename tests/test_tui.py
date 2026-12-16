@@ -1,4 +1,4 @@
-"""The terminal UI (ducale/tui.py), driven headlessly with Textual's test pilot: prompts typed, results shown, Esc holds,
+"""The terminal UI (ducale/ui/tui.py), driven headlessly with Textual's test pilot: prompts typed, results shown, Esc holds,
 history, the status bar. Skipped when `textual` is not installed (the plain CLI and the agent are tested elsewhere)."""
 import json
 import os
@@ -14,7 +14,7 @@ sys.path.insert(0, ROOT)
 
 try:
     from textual.widgets import Input, Static
-    from ducale.tui import DucaleApp, TurnView
+    from ducale.ui.tui import DucaleApp, TurnView
 except ImportError:                      # pragma: no cover
     DucaleApp = None
 
@@ -90,7 +90,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_running_turn_is_the_result_sentences_then_the_running_step_then_next(self):
         from ducale import events as ev
-        from ducale.tui import TurnView
+        from ducale.ui.tui import TurnView
         app, _ = make_app()
         async with app.run_test(size=(100, 30)) as pilot:
             v = TurnView("take off, orbit the car, describe the scene")
@@ -136,7 +136,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_tool_with_stages_lists_its_stage_lines(self):
         from ducale import events as ev
-        from ducale.tui import TurnView
+        from ducale.ui.tui import TurnView
         app, _ = make_app()
         async with app.run_test(size=(100, 30)) as pilot:
             v = TurnView("zoom on the man")
@@ -151,7 +151,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
 
     async def test_each_result_appears_as_soon_as_its_step_is_done_while_the_turn_runs(self):
         from ducale import events as ev
-        from ducale.tui import TurnView
+        from ducale.ui.tui import TurnView
         app, _ = make_app()
         async with app.run_test(size=(100, 30)) as pilot:
             v = TurnView("zoom x2 then describe the scene")
@@ -171,7 +171,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(done.startswith("❯ zoom x2 then describe the scene\n\n● I zoomed the camera to x2\n\n● A room.\n\n✻ Done in"))
 
     async def test_the_prompt_sits_on_a_grey_band_as_wide_as_the_window_while_running_and_done(self):
-        from ducale.tui import TurnView
+        from ducale.ui.tui import TurnView
         app, _ = make_app()
         async with app.run_test(size=(60, 30)) as pilot:
             v = TurnView("a prompt that is long enough to wrap onto a second line inside the grey band, see")
@@ -189,7 +189,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(t.plain.startswith("❯ a prompt"))
 
     async def test_a_long_answer_wraps_under_its_text_not_under_the_dot(self):
-        from ducale.tui import TurnView
+        from ducale.ui.tui import TurnView
         app, _ = make_app()
         async with app.run_test(size=(40, 30)) as pilot:
             v = TurnView("describe")
@@ -202,7 +202,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(len(l) <= 40 for l in lines))
 
     def test_finished_steps_read_as_plain_sentences_like_a_chat(self):
-        from ducale.tui import say
+        from ducale.ui.tui import say
         for step, want in (({"text": "zoom camera to x3", "result": "zoom x3"}, "I zoomed the camera to x3"),
                            ({"text": "look up", "result": "looking up (zoom x3, the same)"}, "I moved the camera view up"),
                            ({"text": "zoom on", "result": "zoomed on 'videoprojector' (zoom x6.000)"}, "I zoomed on the videoprojector (x6)"),
@@ -224,12 +224,12 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(say(step), want, step)
 
     def test_durations_read_like_3s_1m_05s_1h_02m(self):
-        from ducale.tui import duration
+        from ducale.ui.tui import duration
         self.assertEqual([duration(x) for x in (0, 3.9, 59, 60, 65, 190, 3600, 3725)], ["0s", "3s", "59s", "1m 00s", "1m 05s", "3m 10s", "1h 00m", "1h 02m"])
 
     async def test_a_question_ends_with_the_answer_in_plain_text_and_a_grey_done_line(self):
         from ducale import events as ev
-        from ducale.tui import TurnView
+        from ducale.ui.tui import TurnView
         app, _ = make_app()
         async with app.run_test(size=(100, 30)) as pilot:
             v = TurnView("can you see a chair")
@@ -479,13 +479,13 @@ class Tui(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_status_bar_shows_the_network_quality_and_warns_when_it_is_bad(self):
         app, link = make_app()
-        with mock.patch("ducale.netlink.describe", return_value=("Wi-Fi -80 dBm 54 Mb/s 12 ms", True)):
+        with mock.patch("ducale.ui.netlink.describe", return_value=("Wi-Fi -80 dBm 54 Mb/s 12 ms", True)):
             async with app.run_test(size=(140, 40)) as pilot:
                 await pilot.pause(0.5)
                 bar = str(app.query_one("#status", Static).render())
         self.assertIn("⚠ Wi-Fi -80 dBm 54 Mb/s 12 ms", bar)
         app, link = make_app()
-        with mock.patch("ducale.netlink.describe", return_value=("Wi-Fi -50 dBm 433 Mb/s 9 ms", False)):
+        with mock.patch("ducale.ui.netlink.describe", return_value=("Wi-Fi -50 dBm 433 Mb/s 9 ms", False)):
             async with app.run_test(size=(140, 40)) as pilot:
                 await pilot.pause(0.5)
                 bar = str(app.query_one("#status", Static).render())
@@ -610,7 +610,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("went quiet", self._notes(app))
 
     def test_a_plan_line_becomes_what_is_going_on(self):
-        from ducale.tui import ongoing
+        from ducale.ui.tui import ongoing
         for line, want in (("turn 90° right", "Turning 90° right"), ("move backwards 50 m", "Moving backwards 50 m"), ("take off to 5 m", "Taking off to 5 m"),
                            ("zoom camera to x2", "Zooming camera to x2"), ("face 180° (S)", "Facing 180° (S)"), ("go to altitude 12 m", "Going to altitude 12 m"),
                            ("set speed to 5 m/s", "Setting speed to 5 m/s"), ("read the battery", "Reading the battery"), ("hold position", "Holding position"),
@@ -621,7 +621,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ongoing(line), want, line)
 
     async def test_the_working_and_mode_lines_use_the_colours_of_claude_code(self):
-        from ducale.tui import TurnView
+        from ducale.ui.tui import TurnView
         app, _ = make_app()
         async with app.run_test(size=(100, 30)) as pilot:
             v = TurnView("x")
@@ -812,7 +812,7 @@ class TuiTracking(unittest.IsolatedAsyncioTestCase):
 class TuiExamples(unittest.IsolatedAsyncioTestCase):
     async def test_the_running_turn_shows_transient_grey_steps_that_disappear_at_the_end(self):
         from ducale import events as ev
-        from ducale.tui import TurnView
+        from ducale.ui.tui import TurnView
         app, _ = make_app()
         async with app.run_test(size=(100, 30)) as pilot:
             v = TurnView("take off")
@@ -857,7 +857,7 @@ class TuiExamples(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(app.screen.styles.background.ansi, -1)          # the terminal's own background, not Textual's
 
     async def test_the_header_hint_is_english_examples_and_examples_lists_more_that_all_work(self):
-        from ducale.tui import EXAMPLES, HELP
+        from ducale.ui.tui import EXAMPLES, HELP
         self.assertIn("zoom on the car", HELP)
         self.assertNotIn("fleurs", HELP)
         self.assertIn("/examples", HELP)
