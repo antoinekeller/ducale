@@ -248,6 +248,7 @@ def _orbit_compact():
 # Get closer to an object (the last step of `closer TARGET`): halve the horizontal distance and the height, facing it.
 CLOSER_FRACTION = 0.5        # the share of the horizontal distance and of the height that is kept
 CLOSER_MIN_HEIGHT = 5.0      # m above home: it never descends below this (and never climbs: a drone already lower keeps its height)
+CLOSER_MAX_DISTANCE = 100.0  # m: an object placed farther than this is not flown toward: at that range the flat-ground position is too uncertain (the orbit has its own, wider limit)
 CLOSER_MIN_STANDOFF = 3.0    # m: it never comes nearer to the object than this (a drone already nearer does not move sideways at all)
 
 

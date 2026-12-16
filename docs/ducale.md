@@ -308,19 +308,20 @@ the drone moving during the VLM's seconds does not matter. In manual mode it ask
 
 ### Get closer: `get closer to the man`, `rapproche-toi de la voiture`, `approach the tree`
 
-Fly **half the way** to an object (`closer`, compact `closer the man`). Like `circle the table`, `ducale` encodes the current view, finds the object (the whole field of view if it is not in the current one) and **computes its GPS position** like `localize`; the last step flies to the point
-**half way** (half the horizontal distance), at **half the height**, and **turns to face the object** (otherwise it would drift out of the view while getting closer):
+Fly **half the way** to an object (`closer`, compact `closer the man`). Like `circle the table`, `ducale` encodes the current view, finds the object (the whole field of view if it is not in the current one) and **computes its GPS position** like `localize`; the drone then **turns on the spot to face the object** (so that it is in front of the camera before anything moves), and the last step flies to the point
+**half way** (half the horizontal distance), at **half the height**, keeping that heading:
 
 ```
 ✓ 1  grab and encode the current view                 encoded in 1.9 s
 ✓ 2  detect 'the man' in it                           found 1 'man'
 ✓ 3  compute where 'the man' is on the ground         'man': 47.000163, 8.000084  (30.2 m away, bearing 011° N, ±2.1 m)
-✓ 4  get closer to 'the man'                          closer to 'the man': 30 m -> 15 m away, 20 m -> 10 m up, facing it
+✓ 4  turn to face 'the man'                           heading 011 deg (N), facing 'man'
+✓ 5  get closer to 'the man'                          closer to 'the man': 30 m -> 15 m away, 20 m -> 10 m up, facing it
 ```
 
 Limits, constants in `ducale/tools/flight.py` (`closer_target`): the drone **never goes lower than 5 m** above home (`CLOSER_MIN_HEIGHT`; a drone already lower keeps its height, it never climbs to get closer) and **never comes nearer than 3 m** to the object
-(`CLOSER_MIN_STANDOFF`; one that is already nearer does not move sideways at all). When neither the distance nor the height can change by half a metre the step says "already as close as allowed" and nothing flies. Not found, above the horizon, no GPS, a position more than 1000 m away
-(`MAX_ORBIT_RADIUS`, "probably wrong"): nothing flies. The distance rests on the position estimate of `localize` (flat ground, a metre or two of error close to the drone, more toward the horizon): at 5 m from a person the error is a large part of the distance, which is why there is a stand-off.
+(`CLOSER_MIN_STANDOFF`; one that is already nearer does not move sideways at all). When neither the distance nor the height can change by half a metre the step says "already as close as allowed" and nothing flies. Not found, above the horizon, no GPS, a position more than 100 m away
+(`CLOSER_MAX_DISTANCE`, "probably wrong"; the orbit keeps its own 1000 m limit): nothing flies (and nothing turns: the checks come before the turn). An object within 3 m is not turned toward (a bearing from underneath it means nothing). The distance rests on the position estimate of `localize` (flat ground, a metre or two of error close to the drone, more toward the horizon): at 5 m from a person the error is a large part of the distance, which is why there is a stand-off.
 It can be said again ("get closer" twice goes to a quarter). A bare "get closer" has no object: `ducale` asks for the target. It combines with the other commands: `get closer to the man then zoom on him`, `... then orbit around it`, `... then give me its GPS position`.
 It needs the drone flying and asks first in manual mode (it flies). A tracking in progress goes on.
 

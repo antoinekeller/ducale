@@ -79,11 +79,22 @@ class Closer(unittest.TestCase):
         last = [e.result for e in events if isinstance(e, StepFinished)][-1]
         self.assertIn("30 m -> 15 m away, 20 m -> 10 m up", last)
 
-    def test_the_plan_names_the_four_steps(self):
+    def test_the_plan_names_the_five_steps_the_turn_comes_before_the_move(self):
         _, events = self.run_plan(30.0, 0.0)
         plan = next(e for e in events if type(e).__name__ == "Plan")
-        self.assertEqual(plan.steps[-1], "get closer to 'the man'")
-        self.assertEqual(len(plan.steps), 4)
+        self.assertEqual(plan.steps[-2:], ["turn to face 'the man'", "get closer to 'the man'"])
+        self.assertEqual(len(plan.steps), 5)
+
+    def test_the_drone_turns_on_the_spot_first_and_then_moves_with_the_nose_already_on_it(self):
+        link, events = self.run_plan(0.0, 30.0)                                  # the object is due east, the drone faces 200 degrees
+        repos = [m for m in link.sent if "REPOSITION" in m]
+        self.assertEqual(len(repos), 2)
+        self.assertIn("lat=47.0000000 lon=8.0000000", repos[0])                  # the first one turns on the spot ...
+        self.assertIn("yaw=90.0deg", repos[0])                                   # ... to face east
+        self.assertNotIn("lon=8.0000000", repos[1])                              # the second one moves
+        self.assertIn("yaw=90.0deg", repos[1])                                   # and keeps it
+        done = [e.result for e in events if isinstance(e, StepFinished)]
+        self.assertIn("facing 'man'", done[-2])
 
     def test_a_low_drone_keeps_its_height(self):
         link, _ = self.run_plan(30.0, 0.0, height=4.0)
@@ -94,12 +105,21 @@ class Closer(unittest.TestCase):
         failed = [e for e in events if isinstance(e, StepFailed)]
         self.assertEqual(len(failed), 1)
         self.assertIn("already as close as allowed", failed[0].error)
-        self.assertFalse([m for m in link.sent if "REPOSITION" in m])
+        self.assertFalse([m for m in link.sent if "REPOSITION" in m])                 # the turn does not happen either
 
     def test_not_found_nothing_flies(self):
         link, events = self.run_plan(30.0, 0.0, found=False)
         self.assertTrue([e for e in events if isinstance(e, StepFailed)])
         self.assertFalse([m for m in link.sent if "REPOSITION" in m])
+
+    def test_an_object_placed_beyond_100_m_is_not_flown_to_but_one_at_90_m_is(self):
+        link, events = self.run_plan(150.0, 0.0)
+        failed = [e for e in events if isinstance(e, StepFailed)]
+        self.assertIn("limit 100 m", failed[0].error)
+        self.assertFalse([m for m in link.sent if "REPOSITION" in m])                 # and it does not turn toward it either
+        link, events = self.run_plan(90.0, 0.0)
+        self.assertFalse([e for e in events if isinstance(e, StepFailed)])
+        self.assertTrue([m for m in link.sent if "REPOSITION" in m])
 
     def test_a_position_that_is_absurdly_far_is_not_flown_to(self):
         link, events = self.run_plan(5000.0, 0.0)

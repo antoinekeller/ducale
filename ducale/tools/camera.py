@@ -206,20 +206,34 @@ def _zoom_stages(a, mode="zoom"):
                             f"(limit {MAX_ORBIT_RADIUS:.0f} m), the position is probably wrong")
         return _orbit_run(ex, lat, lon)
 
-    def approach(ex, st):
-        from .flight import CLOSER_MIN_HEIGHT, CLOSER_MIN_STANDOFF, MAX_ORBIT_RADIUS, closer_target, hold_yaw
+    def closer_plan(ex, st):
+        """What `closer` would do from where the drone is now: (s, dn, de, h_new, d, d_new, bearing). Raises when nothing may fly (too far, already as close as allowed)."""
+        from .flight import CLOSER_MAX_DISTANCE, CLOSER_MIN_HEIGHT, CLOSER_MIN_STANDOFF, closer_target
         lat, lon = st["center"]
         s = ex.link.state()
         n, e = ne_between(s.lat, s.lon, lat, lon)                 # from the drone to the object
-        if math.hypot(n, e) > MAX_ORBIT_RADIUS:                   # (the gate cannot know it: the position was computed just now)
-            raise ExecError(f"'{st['noun']}' is placed {math.hypot(n, e):.0f} m away, the position is probably wrong: not moving")
+        if math.hypot(n, e) > CLOSER_MAX_DISTANCE:                # (the gate cannot know it: the position was computed just now)
+            raise ExecError(f"'{st['noun']}' is placed {math.hypot(n, e):.0f} m away (limit {CLOSER_MAX_DISTANCE:.0f} m), the position is probably wrong: not moving")
         dn, de, h_new, d, d_new = closer_target(n, e, s.rel_alt)
         if math.hypot(dn, de) < 0.5 and abs(s.rel_alt - h_new) < 0.5:
             raise ExecError(f"already as close as allowed to '{st['noun']}' ({d:.0f} m away, {s.rel_alt:.0f} m up; "
                             f"never nearer than {CLOSER_MIN_STANDOFF:g} m or lower than {CLOSER_MIN_HEIGHT:g} m)")
-        bearing = math.degrees(math.atan2(e, n)) % 360            # facing it: the camera looks along the nose, and half the distance would take it out of the view
+        return s, dn, de, h_new, d, d_new, math.degrees(math.atan2(e, n)) % 360
+
+    def face_it(ex, st):
+        """First turn the nose onto the object, on the spot, so that it is in front of the camera before the drone moves (the checks come first: nothing turns if nothing will fly)."""
+        from .flight import CLOSER_MIN_STANDOFF, _rotate_run
+        s, dn, de, h_new, d, d_new, bearing = closer_plan(ex, st)
+        if d <= CLOSER_MIN_STANDOFF:                              # (a bearing from under it means nothing)
+            return f"'{st['noun']}' is within {CLOSER_MIN_STANDOFF:g} m: not turning"
+        return f"{_rotate_run(ex, bearing, 'absolute')}, facing '{st['noun']}'"
+
+    def approach(ex, st):
+        from .flight import CLOSER_MIN_STANDOFF, hold_yaw
+        s, dn, de, h_new, d, d_new, bearing = closer_plan(ex, st)
         new_lat, new_lon = offset_latlon(s.lat, s.lon, dn, de)
-        ex.go(new_lat, new_lon, s.home_amsl + h_new, yaw_rad=hold_yaw(bearing))
+        yaw = bearing if d > CLOSER_MIN_STANDOFF else s.heading   # the nose is already on it (face_it); it stays there while the drone moves
+        ex.go(new_lat, new_lon, s.home_amsl + h_new, yaw_rad=hold_yaw(yaw))
         return (f"closer to '{st['noun']}': {d:.0f} m -> {d_new:.0f} m away, {s.rel_alt:.0f} m -> {h_new:.0f} m up, facing it")
 
     stages = [("grab and encode the current view", grab), (f"detect '{target}' in it", detect)]
@@ -228,7 +242,7 @@ def _zoom_stages(a, mode="zoom"):
         if mode == "orbit":
             stages.append((f"orbit around '{target}'", circle))
         elif mode == "closer":
-            stages.append((f"get closer to '{target}'", approach))
+            stages += [(f"turn to face '{target}'", face_it), (f"get closer to '{target}'", approach)]
     elif tracking:                                                # the tracker does the zoom, as its first move: it starts on the VLM's box at once
         stages.append((f"start tracking '{target}' and zoom on it", follow))
     else:
