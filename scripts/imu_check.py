@@ -37,7 +37,7 @@ SCALE_RANGE, OFFSET_MAX = (0.95, 1.05), 1.0
 DRIFT_WARN_M_PER_MIN = 0.5
 HELD_OUT_MAX = 0.1
 JETSON = os.environ.get("JETSON_HOST", "nano@192.168.55.1")
-JETSON_LOGS = "/home/nano/logs/mavlink"
+JETSON_LOGS = "/data/logs/mavlink /home/nano/logs/mavlink"      # the NVMe first, the card when the logger fell back to it
 
 
 # ---------------------------------------------------------------- the logic (pure: arrays in, verdicts out)
@@ -218,7 +218,7 @@ def combine(cal, delta_b, factor):
 def newest_ulog_from_jetson(dest_dir):
     """Newest ULog with some content on the Jetson, copied to dest_dir (read-only: ls and scp)."""
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", JETSON]
-    ls = subprocess.run(ssh + [f"ls -t {JETSON_LOGS}/*.ulg"], capture_output=True, text=True, timeout=30)
+    ls = subprocess.run(ssh + ["ls -t " + " ".join(d + "/*.ulg" for d in JETSON_LOGS.split()) + " 2>/dev/null"], capture_output=True, text=True, timeout=30)
     for remote in ls.stdout.split():
         size = subprocess.run(ssh + [f"stat -c %s {remote}"], capture_output=True, text=True, timeout=30).stdout.strip()
         if size.isdigit() and int(size) > 100_000:

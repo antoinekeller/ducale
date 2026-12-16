@@ -108,6 +108,35 @@ class Repo(unittest.TestCase):
             r = subprocess.run(["bash", "-n", s], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, f"{s}: {r.stderr}")
 
+class JetsonPython(unittest.TestCase):
+    def test_no_backslash_inside_an_f_string_expression(self):
+        """The Jetson runs Python 3.10: before 3.12 a backslash inside the braces of an f-string is a SyntaxError (the laptop's 3.12 accepts it, and a service then
+        crashes at start on the board: the web page was lost once that way)."""
+        bad = []
+        for base in ("ducale", "platform", "scripts", "tools"):
+            for dirpath, _, names in os.walk(os.path.join(ROOT, base)):
+                for n in names:
+                    if not n.endswith(".py") and n not in ("vlm-server.py",):
+                        continue
+                    path = os.path.join(dirpath, n)
+                    with open(path, encoding="utf-8") as f:
+                        src = f.read()
+                    for m in re.finditer(r"""\bf(["'])((?:\\.|(?!\1).)*)\1""", src):
+                        for expr in re.findall(r"\{([^{}]*)\}", m.group(2)):
+                            if "\\" in expr:
+                                bad.append(f"{os.path.relpath(path, ROOT)}: {expr[:50]}")
+        self.assertEqual(bad, [])
+
+class LoggerUnit(unittest.TestCase):
+    def test_the_shell_variables_in_the_logger_unit_are_escaped_for_systemd(self):
+        """systemd expands $NAME in ExecStart itself (to nothing): the shell's variables must be written $$NAME, or the logger starts with `-l ""`."""
+        path = os.path.join(ROOT, "platform", "jetson", "services", "mavlink-router", "mavlink-logger.service")
+        with open(path) as f:
+            line = [l for l in f if l.startswith("ExecStart=")][0]
+        self.assertEqual(re.findall(r"(?<!\$)\$(?!\$)\w", line), [], line)
+        self.assertIn("/data/logs/mavlink", line)
+        self.assertIn("/home/nano/logs/mavlink", line)                       # the fallback on the card
+
 
 if __name__ == "__main__":
     unittest.main()

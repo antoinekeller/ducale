@@ -6,8 +6,9 @@ Wants=mavlink-router.service
 [Service]
 Type=simple
 User=nano
-ExecStartPre=/bin/mkdir -p /home/nano/logs/mavlink
-ExecStart=/usr/bin/mavlink-routerd -c /etc/mavlink-router/logger.conf -l /home/nano/logs/mavlink --telemetry-log
+# The logs go to the NVMe (/data/logs/mavlink: 115 GB, the root card has 57 GB and the system fills it). If the NVMe is not mounted, or the folder was never
+# made (root makes it: see platform/jetson/README.md), they go to the card instead: a flight must never be left without a log because of a disk.
+ExecStart=/bin/sh -c 'D=/data/logs/mavlink; [ -w "$$D" ] || { D=/home/nano/logs/mavlink; mkdir -p "$$D"; }; exec /usr/bin/mavlink-routerd -c /etc/mavlink-router/logger.conf -l "$$D" --telemetry-log'
 Restart=always
 RestartSec=5
 

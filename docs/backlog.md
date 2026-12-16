@@ -205,6 +205,14 @@ Perception
   RAM (buffers) and disk. To investigate: record the camera's MJPEG as it comes (no decode or encode, so almost no CPU, but ~10-20 MB/s of disk) or the
   1280 x 720 stream's H.264 (free: already encoded, ~4-5 GB an hour), segmented files so that a power cut loses little, a free-space guard that stops the
   recording, only while armed or on request, and a measurement of the video frame rate and the free memory with it on, before deciding.
+  **2026-12-15, first version written (not deployed, not measured on the Jetson):** a Camera tab on the web page (Start / Stop), `POST /record/start|stop` and
+  `GET /record` on the video service, an H.264 MP4 of the whole field of view **in colour at 1280x720** (a branch of its own in the pipeline, copied only
+  while recording; refused while a tracking runs) with the real time of each picture, named after the date and time, in `/data/video` (the NVMe), `DATE.events.jsonl` next
+  to it, and `tools/tracker_replay/replay.py` to compare MIL, KCF and CSRT on it (it turns the pictures into the tracker's 960x540 grey; the start is a
+  `--box` and `--at`, since nothing is tracked while recording). Not what was first listed above: not the camera's MJPEG, not the crop's stream (that one
+  would be free, already encoded, but it moves with the zoom). To do: **measure the CPU of the x264 encode at 1280x720 on the Jetson** (6 cores shared with the
+  stream's own encode; `DUCALE_RECORD_W/H` = 960/540 is the fallback), the MP4's size an hour (`DUCALE_RECORD_QP`, 23 now), the "record video" typed in
+  ducale entry below. Then the first real comparison of MIL and CSRT (CSRT needs the contrib OpenCV in `~/drone-ai/pylib`, see the tracking entry).
 - **The VLM's KV cache: memory and speed (asked 2026-12-14; nothing measured).** It is created at the first encode and takes about 400 MB
   (docs/drone-ai.md), so it is part of the memory question just above. To look at: how long a context it is sized for against what we really use (an image
   is about 730 tokens, a question and an answer a few dozen; a smaller allocation frees memory at once); a KV cache in fp8 or int8 (half the memory, a little
@@ -397,6 +405,22 @@ Tooling
   the files must be vendored (`swagger-ui-dist`, about 1.5 MB, static, no CPU when nobody looks); the spec is written by hand because the services use
   a plain Python handler, with a test that fails when a route is missing from it (same question as the older `openapi.yaml` entry in Improvements,
   marked DONE on 2026-12-10 although no `openapi.yaml` is in the repo as of 2026-12-15: to be checked). Measure CPU and RAM with the page open.
+- **A MAVLink API next to the camera API (asked 2026-12-15; not started, design questions open).** For consistency with `openapi.yaml`: the flight side
+  as HTTP routes in the API tab. MAVLink itself is binary and OpenAPI cannot describe it, so this would be an HTTP layer over the flight tools. Count, from
+  the tools ducale already has: **11 POST** (`disarm`, `takeoff`, `land`, `rtl`, `hover`, `mv`, `goto`, `orbit`, `alt`, `rot`/`face` as one, `speed`), **1 to 8
+  GET** (`/state` with everything, or one route per `q` word: altitude, battery, home_distance, gps, speed, heading, flight_mode, armed), plus a
+  `/health` and a dry-run `POST` that only asks the safety gate (about 14 routes in the version I would build). Read-only (the 2 GET) is the cheap first step.
+  What the POST side needs first: (1) **the safety gate on the Jetson** (`ducale/safety.py` replays a plan on a predicted state; each POST must go
+  through it, the same as the TUI), (2) **access**: the web server answers the whole hotspot, so anyone connected could take off: a token, or an HTTP
+  "armed" switch that is off by default, (3) **one owner for the vehicle link**, so that ducale and the HTTP routes do not command the drone at the same
+  time. Related: the "MCP server for the drone" idea. Until then the API tab can carry a short MAVLink note (TCP 5760, UDP 14550, `docs/api.md`).
+- **Questions about how the tracking works** (to answer from the code in `ducale/tracking.py` and the video service, and to write down):
+  (1) Does the tracker run on the whole 960x540 picture (no crop), with a box found again on every picture? (2) How do the crop and the zoom
+  work from that box (`Follower`: what moves the crop, and by how much per step)? (3) Is there any filtering to smooth the camera flow (a
+  low-pass on the box, a speed limit, a dead zone)? (4) A delay was seen on the real stream: when the object moves, it takes 1 to 2 seconds
+  for the crop to centre on it again. Find where it comes from: tracker rate, the filter or speed limit of the follower, the stream latency
+  (x264 and RTSP buffering), or the time the crop command takes to apply. Measure each before changing anything. The recordings and the
+  replay tool can help (events file with the times of the boxes).
 - **A Jetson benchmark script** that prints Qwen load time, first-query time and steady-state times, to answer the slow-load and
   first-encode questions with numbers.
 

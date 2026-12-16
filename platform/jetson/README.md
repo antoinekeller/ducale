@@ -88,9 +88,20 @@ deployed by `deploy.sh`.
 - The Jetson's own `vlm` git repo (local only, no remote) still exists at
   `/home/nano/vlm/.git`; this repo now carries the same code. Prefer editing here.
 
+## The two disks: where recordings and logs go
+
+The root card (`mmcblk0p1`, 57 GB) is mostly full with the system, CUDA and Docker; the NVMe (`nvme0n1p1`, 115 GB, mounted at `/data`, root-owned) holds the models (bind-mounted
+into `~/drone-ai/models`, `~/vlm` and `~/.cache/huggingface`). **Video recordings go to `/data/video` and the MAVLink logs to `/data/logs/mavlink`**, both made once, by root, for `nano`:
+
+    sudo install -d -o nano -g nano /data/video /data/logs /data/logs/mavlink
+    # then, to move what is already on the card (stop the logger first so that no file is open: sudo systemctl stop mavlink-logger):
+    sudo mv ~/video/* /data/video/ ; sudo mv ~/logs/mavlink/* /data/logs/mavlink/ ; sudo chown -R nano:nano /data/video /data/logs
+
+Until those folders exist the services keep using `~/video` and `~/logs/mavlink` on the card, nothing breaks. `scripts/imu_check.py` looks in both places. The `ducale` logs stay in `~/logs/ducale`.
+
 ## Flight logs on the Jetson
 
-`mavlink-logger.service` is a second `mavlink-routerd` that connects to the routing instance (127.0.0.1:5760) and writes, to `/home/nano/logs/mavlink/`,
+`mavlink-logger.service` is a second `mavlink-routerd` that connects to the routing instance (127.0.0.1:5760) and writes, to `/data/logs/mavlink/` (the NVMe; `/home/nano/logs/mavlink/` on the card if that folder is missing or not writable, so a flight is never left without a log),
 the PX4 ULog (`.ulg`, streamed over MAVLink) and a telemetry log (`--telemetry-log`; the short `-T` is broken in v4-15: it demands an argument), **from the moment it starts, so also before arm**. Old files are deleted when
 less than 500 MB is free or there are more than 60 (`logger.conf`). `scripts/deploy.sh mavlink` installs, enables and restarts it (it restarts the
 routing instance too: a few seconds without telemetry).
@@ -98,7 +109,7 @@ routing instance too: a few seconds without telemetry).
 - The `.ulg` only has pre-arm data if PX4 logs from boot: set `SDLOG_MODE = 1` and make sure `SDLOG_BACKEND` includes the MAVLink bit.
 - Not verified on the drone yet: whether the telemetry log contains the commands that QGC and ducale send (it may only hold the FC's stream). If not, add
   `SnifferSysid=` to `main.conf`.
-- Look at what is there: `ls -lh /home/nano/logs/mavlink`, `journalctl -u mavlink-logger -n 20`.
+- Look at what is there: `ls -lh /data/logs/mavlink` (or `/home/nano/logs/mavlink`), `journalctl -u mavlink-logger -n 20`.
 
 ## Power mode
 
@@ -121,10 +132,17 @@ Check: `journalctl -u clock-sync -b`. A coin cell in the carrier's RTC socket, i
 
 ## Web server
 
-`webserver.service` (`scripts/deploy.sh webserver`, runs as `nano`, low priority) serves a web page on `http://<jetson>/` (port 80) with two tabs. **Status** is read-only (`/api/status`
+`webserver.service` (`scripts/deploy.sh webserver`, runs as `nano`, low priority) serves a web page on `http://<jetson>/` (port 80) with three tabs. **Status** is read-only (`/api/status`
 is the same data as JSON): CPU per core, GPU load, memory (CPU and GPU share one memory, so there is no separate VRAM figure),
 temperatures, supply and the `nvpmodel` mode, the project's services and their state (any other failed service too), the hotspot's clients.
-**API** (`/docs`) is Swagger UI on `openapi.yaml`, the spec of the camera API on :8080 (`/view`, `/snapshot`, `/track/*`, `/vlm/*`; written by hand,
+**Camera** (`/camera`) has the Start / Stop recording buttons (`POST /record/start|stop` on the video service, forwarded like the API tab's calls), the state
+(time, frames, size, dropped pictures, free disk) and the recordings in `/data/video` where clicking a file's name plays it full screen (seeking works: the server answers Range requests; Esc closes it), a download icon saves it and a bin icon deletes it (after a confirmation, with its `.events.jsonl`; refused for the video being recorded; `DELETE /video/<name>.mp4`), served
+read-only by the web server itself (`/video/<date>.mp4`, nothing else in the folder, so it still works when the video service is down). A recording is an H.264 MP4 of the whole field of view (the crop never moves), **in colour at 1280x720** (`DUCALE_RECORD_W`/`_H`, `DUCALE_RECORD_QP` for the quality), real
+time on every picture, the index is rewritten every second so a power cut loses a second, not the file) in `/data/video` (the NVMe; `~/video` on the card if that folder is missing; `DUCALE_RECORD_DIR` overrides both), with `DATE.events.jsonl` next to it (the box the VLM
+found, `started`, `lost`, `stopped`). It stops by itself with less than 1 GB of disk left or after 20 minutes (`DUCALE_RECORD_MAX_S`); the x264 encoder (2 threads) runs on the CPU (the Orin
+Nano has no hardware encoder), **its cost next to the stream is not measured yet**: lower `DUCALE_RECORD_W`/`_H` to 960x540 if it does not keep up. It is refused while a tracking runs (a second whole-view copy and the encode would compete with the tracker). `tools/tracker_replay/replay.py` replays a recording (turned into the tracker's 960x540 grey) through MIL, KCF and
+CSRT and prints their speed, how long each followed the object and how far apart they are, with `--out` an annotated MP4 per tracker. Needs `scripts/deploy.sh video ducale webserver`.
+**API** (`/docs`) is Swagger UI on `openapi.yaml`, the spec of the camera API on :8080 (`/view`, `/snapshot`, `/track/*`, `/record/*`, `/vlm/*`; written by hand,
 and `tests/test_webserver.py` fails when a route of the video or vision service is missing from it, or documented and gone). The Swagger files (swagger-ui-dist 5.36.0,
 Apache-2.0, in `platform/jetson/services/webserver/swagger-ui/`) are served from the Jetson, not a CDN, so the page works offline. "Try it out" goes to
 `/camera/...` on the same address, which the web server forwards to `127.0.0.1:8080`: no CORS setting is needed on the video service. **Those calls are real**
