@@ -11,6 +11,7 @@ platform/jetson/network/hostapd.conf
 *.ts
 # stray test output
 *.jpg
+!platform/jetson/services/drone-ai/warmup.jpg
 *.png
 
 # trained models and generated datasets (big, reproducible with models/)

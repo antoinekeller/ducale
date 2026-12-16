@@ -41,7 +41,7 @@ JETSON_LOGS = "/data/logs/mavlink /home/nano/logs/mavlink"      # the NVMe first
 
 
 # ---------------------------------------------------------------- the logic (pure: arrays in, verdicts out)
-def still_bins(t, acc, bin_s=1.0, max_std=0.25, max_step=0.15):
+def still_bins(t, acc, max_std=0.25, max_step=0.15):
     """1 s bins of the accelerometer: (start second, mean xyz, still?) where still = small spread and the mean barely moved from the previous bin."""
     sec = np.floor(t).astype(int)
     rows = []

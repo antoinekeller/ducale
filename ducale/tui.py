@@ -45,7 +45,6 @@ GPS_FIX = {0: "no fix", 1: "no fix", 2: "2D", 3: "3D", 4: "3D DGPS", 5: "RTK flo
 LOGO = ("▀▛▘      ▝▜▀",              # a drone seen from the front in quadrant blocks (2x2 pixels a character), 12 wide: rotors, body with eyes, feet
         " ▀▜█▜██▛█▛▀ ",
         "  ▝█▀▀▀▀█▘  ")
-SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 STAR = "·✢✳✶✻✽✻✶✳✢"          # the glyph of the 'working' line, it grows and shrinks like a pulse (like Claude Code)
 BLINK_TICKS = 5                 # ticks (0.1 s) per phase of the blinking ● of a running step
 STAR_TICKS = 2                  # ticks (0.1 s) per frame
@@ -95,7 +94,6 @@ def duration(secs):
     if secs < 3600:
         return f"{secs // 60}m {secs % 60:02d}s"
     return f"{secs // 3600}h {secs % 3600 // 60:02d}m"
-ICON = {"pending": ("○", "dim"), "running": ("▸", "bold yellow"), "done": ("✓", "green"), "failed": ("✗", "bold red")}
 
 
 SAY_RULES = (                                    # (regex on the step's result, sentence) for the results that read badly as they are: first person, one fact
@@ -159,7 +157,7 @@ class TurnView(Static):
     def __init__(self, line):
         super().__init__("")
         self.line, self.t0, self.blocks, self.current, self.plan = line, None, [], None, []
-        self.live, self.phase, self.began, self.frame, self.asking = False, "Understanding", time.monotonic(), 0, False
+        self.live, self.began, self.frame, self.asking = False, time.monotonic(), 0, False
         self.elapsed, self.ended = None, ""        # set when the turn ends: "Done in 3s · 9:41 PM"
         self.step_began = 0.0
         self.understood = ""                       # "understood in 52 ms: takeoff 5;zoom 2": the model's answer, a grey line while the turn runs
@@ -203,20 +201,17 @@ class TurnView(Static):
         if isinstance(e, ev.Prompt):
             self.t0 = e.t
         elif isinstance(e, ev.ModelOutput):
-            self.phase = "Checking the plan"
-            self.blocks.append(("understood", e.raw, None if self.t0 is None else (e.t - self.t0) * 1000))
             self.understood = "understood" + ("" if self.t0 is None else f" in {(e.t - self.t0) * 1000:.0f} ms") + f": {e.raw}"[:100]
         elif isinstance(e, ev.Plan):
-            self.plan = [{"text": t, "status": "pending", "result": "", "trace": []} for t in e.steps]
+            self.plan = [{"text": t, "status": "pending", "result": ""} for t in e.steps]
             self.blocks.append(("plan", self.plan))
         elif isinstance(e, ev.PlanChanged):                    # steps added after the one that just finished: the plan block is the same list
-            self.plan[e.index:e.index] = [{"text": t, "status": "pending", "result": "", "trace": []} for t in e.steps]
+            self.plan[e.index:e.index] = [{"text": t, "status": "pending", "result": ""} for t in e.steps]
         elif isinstance(e, ev.Declined):
             self.blocks.append(("note", "bold yellow", "■ cancelled: nothing was run"))
         elif isinstance(e, ev.StepStarted):
             self.current = self.plan[e.index - 1]
             self.current["status"] = "running"
-            self.phase = e.text
             self.progress, self.activity = None, []
             self.step_began = time.monotonic()
             single = e.fn in DOING and (e.fn not in TOOLS or TOOLS[e.fn].stages is None)      # a tool with stages keeps its stage lines
@@ -230,12 +225,10 @@ class TurnView(Static):
             self.plan[e.index - 1].update(status="failed", result=e.error)
             self.blocks.append(("note", "bold red", "stopped: the remaining steps were skipped"))
         elif isinstance(e, ev.Interrupted):
-            self.phase = "Holding position"
             if self.current is not None and self.current["status"] == "running":
                 self.current["status"] = "failed"
             self.blocks.append(("note", "bold yellow", "■ interrupted: holding position"))
         elif isinstance(e, ev.ManualTakeover):
-            self.phase = "Manual RC took over"
             if self.current is not None and self.current["status"] == "running":
                 self.current["status"] = "failed"
             self.blocks.append(("note", "bold yellow", "■ Manual RC took over: the remaining steps were skipped"))
@@ -259,8 +252,6 @@ class TurnView(Static):
 
     def add_trace(self, lines):
         """MAVLink messages sent by the simulated link, shown under the step that sent them."""
-        if self.current is not None and lines:
-            self.current["trace"].extend(lines)
         for line in lines:
             self.note("sent " + line.strip()[:100])
         if lines:

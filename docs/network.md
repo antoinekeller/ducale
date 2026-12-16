@@ -41,5 +41,5 @@ returns to the kernel drivers if the backports misbehave. Reboot afterwards.
    Python (pip): `pymavlink`. `mavlink-router` is built from source (`mavlink-routerd`
    in `/usr/bin`). The VLM needs its own virtualenv at `/home/nano/vlm/env` (not in git).
 3. Create `/etc/hostapd/hostapd.conf` from `platform/jetson/network/hostapd.conf.example` (set the passphrase).
-4. `scripts/deploy.sh video mavlink vlm image network`, then enable the units.
+4. `scripts/deploy.sh video mavlink vlm network`, then enable the units.
 5. Restart `hotspot hotspot-dhcp hotspot-net-fix` over the USB link.

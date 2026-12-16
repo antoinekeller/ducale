@@ -42,11 +42,10 @@ MANIFEST=(
   # keep the journal across reboots (it is in RAM by default: the logs of a flight day were lost)
   "journal|platform/jetson/services/journald/persistent.conf|/etc/systemd/journald.conf.d/persistent.conf|644|root"
 
-  "vlm|platform/jetson/services/vlm/vlm-server.py|/home/nano/vlm/vlm-server.py|664|nano"
   "vlm|platform/jetson/services/vlm/vlm_api.py|/home/nano/vlm/vlm_api.py|664|nano"
 
   # the model server that actually runs: moondream2 (int8) + the Qwen drone-command model in one process, see
-  # docs/drone-ai.md. vlm-server.py above is the original fp16 server, kept as reference; it is not started.
+  # docs/drone-ai.md (it replaced the original fp16 vlm-server.py, since removed).
   "ai|platform/jetson/services/drone-ai/drone_ai_server.py|/home/nano/drone-ai/drone_ai_server.py|664|nano"
   "ai|platform/jetson/services/drone-ai/int8_loader.py|/home/nano/drone-ai/int8_loader.py|664|nano"
   "ai|platform/jetson/services/drone-ai/int8_kernels.py|/home/nano/drone-ai/int8_kernels.py|664|nano"

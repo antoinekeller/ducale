@@ -6,8 +6,8 @@ linear layers in int8 (the vision API uses it). The Qwen2.5-0.5B-Instruct comman
 bf16, not quantised) is **not** loaded by this service: **`ducale.service`** (`ducale/qwen_server.py`, docs/ducale.md) loads it once at boot, after
 this server is ready, and serves it on 127.0.0.1:8091 so `ducale` starts at once. Without that service `ducale` loads it itself when it
 starts, in a helper process run by this environment's python (it has torch). The model's ~1 GB of memory is taken all the time while the
-service runs. This server can still serve Qwen if started without `--no-llm` (below), which is how it ran before, with one process and
-one CUDA context for both models (less memory than two processes).
+service runs. This server can also serve Qwen from a thread with `--qwen-models` (the one-process layout, below): one process and
+one CUDA context for both models (less memory than two processes). The older in-process bf16 Qwen path (`--llm-path`) was removed.
 
 It is a drop-in for the old server: same unix socket `/tmp/vlm.sock`, same msgpack protocol (the `VlmApi`
 commands from `platform/jetson/services/vlm/vlm_api.py`, imported from `/home/nano/vlm`), same status file
@@ -20,7 +20,7 @@ GET  http://127.0.0.1:8091/llm/health                           ->  {"ok": true,
 
 The endpoint is bound to 127.0.0.1 (`--llm-host` to change it); it only translates text, nothing it returns is
 executed by the server. `ducale` (`docs/ducale.md`) is its client. A lock serialises GPU use, so an LLM
-request waits while a VLM request is running and the other way round. (Only without `--no-llm`.)
+request waits while a VLM request is running and the other way round. (Only with `--qwen-models`.)
 
 ## Why one process, and why int8
 
@@ -90,8 +90,7 @@ The Qwen weights are not in the git repo (like the VLM weights) but `scripts/dep
 `scripts/thor.sh pull qwen05_v22` (it lands in `models/runs/qwen05_v22/merged`), and the `model` target rsyncs it to
 `/home/nano/drone-ai/models/qwen05_v22` on the Jetson (about 1 GB, as `nano`, no sudo, only the files that differ, compared by
 checksum). On the way it fixes the tokenizer config for the Jetson's transformers 4.57, which reads `extra_special_tokens` as a dict
-while the transformers 5 that trained the model wrote a list. The run name is `QWEN_RUN` in `scripts/manifest.sh`; the unit's
-`--llm-path` and the server's default must agree with it (a test checks). Older runs stay on the Jetson: deploy never deletes.
+while the transformers 5 that trained the model wrote a list. The run name is `QWEN_RUN` in `scripts/manifest.sh`. Older runs stay on the Jetson: deploy never deletes.
 
 `scripts/deploy.sh -d ducale ai` shows what would change (the model files too) and `scripts/deploy.sh ducale ai` installs. A changed `ai`
 restarts `drone-ai` (one sudo prompt; the VLM takes about 90 s to load, the VLM calls answer 503 `vlm_loading` meanwhile). Deploying
@@ -110,10 +109,9 @@ Jetson the replaced unit was also saved as `/etc/systemd/system/vlm-server.servi
 | flag | default | |
 |---|---|---|
 | `--vlm-snapshot` | HF cache snapshot `6b714b26...` | folder with `model.safetensors` |
-| `--llm-path` | `/home/nano/drone-ai/models/qwen05_v22` | Qwen model folder |
 | `--no-int8` | off | load moondream the original way, for an A/B comparison (needs about 1.3 GB more) |
-| `--no-llm` | off (**on in the service**) | VLM only: the Qwen model is left to `ducale` |
-| `--compile` | off | `torch.compile` the VLM like `vlm-server.py` did |
+| `--no-llm` | off (**on in the service**) | accepted and ignored: the server is VLM-only unless `--qwen-models` is given |
+| `--compile` | off | `torch.compile` the VLM |
 | `--llm-host`, `--llm-port` | 127.0.0.1, 8091 | where the endpoint listens |
 | `--socket`, `--status` | `/tmp/vlm.sock`, `/tmp/vlm-status.json` | use other paths to test beside the running service |
 | `--watchdog-mb` | 0 (off) | abort when `MemAvailable` drops below this |
@@ -150,7 +148,7 @@ Default: `drone-ai` holds the VLM, `ducale.service` loads Qwen in a second proce
 `platform/jetson/boot/one-process.sh on` turns the second one into a thread of the first: a systemd drop-in adds `--qwen-models /home/nano/drone-ai/models` to `drone_ai_server.py` and `ducale.service` is disabled.
 `off` puts everything back (`status` says which; `--now` restarts the services instead of waiting for the next boot).
 
-- It is the same service as before, `ducale.qwen_server.QwenServer` (`ducale.backends.LocalModel.translate`, the same HTTP protocol on 127.0.0.1:8091, its own lock), so `ducale` and the model files do not change. It is not the older `--llm-path` path of this file, which has its own prompt code and shares the VLM's lock.
+- It is the same service as before, `ducale.qwen_server.QwenServer` (`ducale.backends.LocalModel.translate`, the same HTTP protocol on 127.0.0.1:8091, its own lock), so `ducale` and the model files do not change.
 - Order: `transformers` is imported once by the main thread; the Qwen thread loads and warms up while the VLM weights stream in; **the VLM waits for Qwen's warm-up before its own** (the VLM captures a CUDA graph there, and no other thread may use the GPU meanwhile);
   `/llm` answers 503 `loading` until the VLM is ready (`QwenServer(gate=...)`), then serves.
 - A Qwen that fails to load does not stop the VLM (`/llm/health` says `failed`). A new Qwen model (`deploy.sh qwen`) now needs the whole server to restart, which `deploy.sh qwen` does not do: use `systemctl restart drone-ai`.

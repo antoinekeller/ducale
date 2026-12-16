@@ -109,7 +109,7 @@ def replay(frames, first, box_src, name, lost_after=tk.LOST_AFTER):
             "lost_s": None if lost_at is None else frames[lost_at][0] - frames[first][0]}
 
 
-def compare(result, reference, camera_fps=20.0):
+def compare(result, reference):
     """One row of numbers for the table: the tracker's speed, how long it followed, and its distance to the reference's centres (source pixels)."""
     ms = result["ms"]
     mean = statistics.fmean(ms) if ms else 0.0

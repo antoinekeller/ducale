@@ -38,7 +38,6 @@ try:
 except ImportError as e:                                   # pragma: no cover
     sys.exit(f"{e}: needs OpenCV and numpy for python3 (on the Jetson: sudo apt install python3-opencv python3-numpy)")
 
-FULL = (3840, 2160)
 GRID = 3                                                   # coverage is reported on a 3 x 3 grid of the image
 
 

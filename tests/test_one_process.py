@@ -35,7 +35,7 @@ class OneProcess(unittest.TestCase):
         text = open(self.dropin).read()
         orig = [l for l in open(UNIT).read().splitlines() if l.startswith("ExecStart=")][0]
         self.assertEqual(text, "[Service]\nExecStart=\n" + orig + " --qwen-models /models\n")      # the empty ExecStart= resets the unit's own
-        self.assertIn("--no-llm", text)                                                              # the drone_ai_server.py guard needs it
+        self.assertIn("--no-llm", text)                                                              # the installed unit keeps passing it (the server accepts and ignores it)
         self.assertIn("disable ducale.service", self.calls())
         self.assertIn("daemon-reload", self.calls())
         self.assertNotIn("restart drone-ai.service", self.calls())                                # not without --now
@@ -87,9 +87,9 @@ class NoWallClockDurations(unittest.TestCase):
 
 
 class ServerGuards(unittest.TestCase):
-    def test_the_one_process_mode_needs_no_llm_and_waits_for_qwen_before_the_cuda_graph(self):
+    def test_the_one_process_mode_waits_for_qwen_before_the_cuda_graph(self):
         src = open(SERVER).read()
-        self.assertIn('if args.qwen_models and not args.no_llm:', src)
+        self.assertNotIn('llm_generate', src)                                                      # the older in-process bf16 Qwen path is gone
         self.assertLess(src.index("qwen_warmed.wait("), src.index('set_status("warming_up")'))     # no GPU work from the Qwen thread during the VLM warm-up (graph capture)
         # Qwen's first generation (the CUDA graph capture) starts only when the VLM thread has finished loading and is waiting for it
         self.assertIn("warm_after=vlm_idle", src)

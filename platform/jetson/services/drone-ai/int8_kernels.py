@@ -143,10 +143,6 @@ def available():
     return _ext is not None
 
 
-def why_not():
-    return _failed
-
-
 def gemv(x, q, scale, bias):
     """x [M, K] bf16 contiguous, q [N, K] int8, scale [N] bf16, bias [N] bf16 or an empty tensor -> [M, N] bf16"""
     return _ext.gemv(x, q, scale, bias)

@@ -15,7 +15,7 @@ from collections import deque
 from dataclasses import dataclass, replace
 
 from .errors import LinkError
-from .geometry import NAN, EARTH_R, angle_diff, body_to_ne, ne_between, offset_latlon  # noqa: F401 (re-exported)
+from .geometry import NAN, ne_between, offset_latlon
 
 # MAV_CMD ids
 CMD_NAV_RETURN_TO_LAUNCH = 20
@@ -192,16 +192,6 @@ class MavLink:
         with self._lock:
             self.m.mav.param_request_read_send(self.sys, self.comp, name.encode(), -1)
 
-    def get_param(self, name, timeout=3.0):
-        """Read one float parameter from the autopilot; None if it does not answer."""
-        self.params.pop(name, None)
-        with self._lock:
-            self.m.mav.param_request_read_send(self.sys, self.comp, name.encode(), -1)
-        end = time.time() + timeout
-        while name not in self.params and time.time() < end:
-            self._recv(0.1)
-        return self.params.get(name)
-
     # -- telemetry
     def state(self):
         self._drain()
@@ -318,7 +308,7 @@ class NoLink:
     def _no(self, *a, **k):
         raise LinkError("no drone connected")
 
-    arm = takeoff = land = rtl = reposition = set_speed = get_param = _no
+    arm = takeoff = land = rtl = reposition = set_speed = _no
 
 
 class DryRunLink:

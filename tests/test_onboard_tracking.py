@@ -137,15 +137,65 @@ class Onboard(unittest.TestCase):
         self.assertIsNone(self.ex.tracking)
         self.assertFalse(self.feeder.valve)
 
-    def test_a_video_service_without_track_falls_back_to_the_old_tracker(self):
+    def test_a_video_service_without_track_fails_the_plan_and_says_to_redeploy(self):
         class OldCamera(Camera):
             def track_prepare(self):
                 raise CameraError("HTTP 404 from /track/prepare")
         ex = Executor(DryRunLink(), OldCamera(self.base))
-        ex.on_track = self.events.append
-        self.addCleanup(ex.stop_tracking, "test over")
-        list(Agent(tt.Model(), ex.link, ex, Limits()).handle("track"))
-        self.assertIsInstance(ex.tracking, tr.Follower)
+        events = list(Agent(tt.Model(), ex.link, ex, Limits()).handle("track"))
+        failed = [e for e in events if type(e).__name__ == "StepFailed"]
+        self.assertEqual(failed[0].index, 1)
+        self.assertIn("redeploy", failed[0].error)
+        self.assertIsNone(ex.tracking)
+
+    def test_another_camera_command_lets_go_of_the_object(self):
+        list(self.agent.handle("track"))
+        self.assertIsNotNone(self.ex.tracking)
+        list(self.agent.handle("zoom"))
+        self.assertIsNone(self.ex.tracking)
+        self.assertIn("stopped", [e["kind"] for e in self.events])
+
+    def test_an_object_outside_the_current_view_is_found_in_the_whole_view_and_followed(self):
+        tt.Api.only_full = True
+        events = list(self.agent.handle("track"))
+        self.assertFalse([e for e in events if type(e).__name__ == "StepFailed"])
+        self.assertEqual([e.steps for e in events if type(e).__name__ == "PlanChanged"],
+                         [["look in the whole field of view", "detect 'the square' in the whole view"]])
+        self.assertEqual([b["source"] for _, p, b in tt.Api.log if p == "/vlm/encode"], ["view", "full"])
+        done = [e for e in events if type(e).__name__ == "StepFinished"]
+        self.assertEqual(len(done), 5)
+        self.assertIn("following 'square' with", done[4].result)
+        time.sleep(1.5)
+        self.assertGreater(len(self.views), 3)                      # and the crop is steered after it
+
+    def test_nothing_found_stops_the_plan_and_the_valve(self):
+        tt.Api.scene.visible = False
+        events = list(self.agent.handle("track"))
+        failed = [e for e in events if type(e).__name__ == "StepFailed"]
+        self.assertEqual(failed[0].index, 4)                        # after the search in the current view and the one in the whole view
+        self.assertIsNone(self.ex.recorder)
+        self.assertFalse(self.feeder.valve)
+        self.assertEqual(self.views, [])
+
+    def test_the_camera_being_down_fails_the_first_step_and_leaves_nothing_running(self):
+        link = DryRunLink()
+        ex = Executor(link, Camera("http://127.0.0.1:9"))
+        events = list(Agent(tt.Model(), link, ex, Limits()).handle("track"))
+        failed = [e for e in events if type(e).__name__ == "StepFailed"]
+        self.assertEqual(failed[0].index, 1)
+        self.assertIn("unreachable", failed[0].error)
+        self.assertIsNone(ex.tracking)
+
+    def test_dry_run_shows_the_three_steps_and_runs_nothing(self):
+        from ducale.camera import DryRunCamera
+        link = DryRunLink()
+        link.echo = False
+        ex = Executor(link, DryRunCamera())
+        events = list(Agent(tt.Model(), link, ex, Limits()).handle("track"))
+        done = [e for e in events if type(e).__name__ == "StepFinished"]
+        self.assertEqual(len(done), 3)
+        self.assertIn("dry run, not sent", done[2].result)
+        self.assertIsNone(ex.tracking)
 
     def test_a_real_error_from_prepare_stops_the_plan_at_once(self):
         class NoCv(Camera):

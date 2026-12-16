@@ -1,14 +1,12 @@
-"""Follow an object with the camera: an OpenCV tracker on full-view snapshots steers the camera's crop (POST /view).
+"""Follow an object with the camera: an OpenCV tracker on the whole-view frames steers the camera's crop.
 
-The video the camera shows is a window cut from the 3840x2160 frame (virtual pan and zoom). `GET /snapshot` at zoom 1 gives the WHOLE
-field of view, scaled to 1280x720, whatever window is showing, so the object is always in the picture and the crop can chase it:
-the tracker looks at the whole view, the crop only follows. The tracker is initialised on the box the VLM found, and since the VLM
-needs a few seconds (encode, detect) during which the object moves, a recorder keeps the snapshots taken meanwhile: the tracker is
+The video the camera shows is a window cut from the 3840x2160 frame (virtual pan and zoom). The tracker looks at the WHOLE field of
+view (960x540 grey frames of the video pipeline), whatever window is showing, so the object is always in the picture and the crop can
+chase it: the tracker looks at the whole view, the crop only follows. It is initialised on the box the VLM found, and since the VLM
+needs a few seconds (encode, detect) during which the object moves, a ring keeps the frames taken meanwhile (FrameRing): the tracker is
 initialised on the one that matches the picture the VLM saw and runs through the later ones to catch up with now.
 
-    recorder = Recorder(camera).start()           # before the encode request
-    ... encode, detect, zoom ...
-    follower = start_following(camera, recorder, "the car", box_src, t_encode, zoom, notify)
+The tracker runs in the video service (OnboardTracker, below); ducale starts and stops it and hears what it says (RemoteFollower).
 
 Needs OpenCV (opencv-contrib for CSRT / KCF; MIL, in the main package, is the fallback). `notify` is called from the tracker's thread with
 {"kind": "started" | "lost" | "stopped" | "error", "text": ..., "target": ...}.
@@ -22,7 +20,7 @@ from . import zoom as zm
 from .errors import CameraError
 
 TRACKERS = ("csrt", "kcf", "mil")         # best first; DUCALE_TRACKER=kcf (or csrt, mil) picks one
-MAX_BACKLOG = 4                           # when the tracker is slower than the snapshots, only the newest frames are used
+MAX_BACKLOG = 4                           # when the tracker is slower than the frames, only the newest frames are used
 LOST_AFTER = 12                           # consecutive failed updates before the object counts as lost (about 2 s)
 DEADZONE = 0.04                           # the crop does not move while the object is within this fraction of the crop's size
 SMOOTH = 0.5                              # weight of the newest position in the smoothed one
@@ -98,59 +96,6 @@ def decode(jpeg):
     if img is None:
         raise CameraError("the camera API gave a picture that is not a JPEG")
     return img
-
-
-class Recorder:
-    """Takes snapshots of the whole view as fast as the camera API gives them (at most 12 a second), keeping the last `window` seconds of
-    them (JPEG bytes) with the time each was taken. It stops by itself after `ttl` seconds unless a Follower took it over (a plan that
-    fails half-way must not leave it running)."""
-
-    def __init__(self, camera, window=20.0, ttl=60.0, min_period=0.08):
-        self.camera, self.frames, self.ttl, self.window, self.min_period = camera, deque(), ttl, window, min_period
-        self.seq, self.error, self.adopted = 0, None, False
-        self._lock, self._stop = threading.Lock(), threading.Event()
-        self.thread = threading.Thread(target=self._run, daemon=True)
-        self.started = time.time()
-
-    def start(self):
-        self.started = time.time()
-        self.thread.start()
-        return self
-
-    def _run(self):
-        fails = 0
-        while not self._stop.is_set():
-            if not self.adopted and time.time() - self.started > self.ttl:
-                break
-            t0 = time.time()
-            try:
-                jpeg = self.camera.snapshot()
-            except CameraError as e:
-                fails += 1
-                self.error = str(e)
-                if fails >= 10:
-                    break
-                self._stop.wait(0.3)
-                continue
-            fails = 0
-            with self._lock:
-                self.seq += 1
-                self.frames.append((self.seq, (t0 + time.time()) / 2, jpeg))
-                while len(self.frames) > 1 and (time.time() - self.frames[0][1] > self.window or len(self.frames) > 400):
-                    self.frames.popleft()
-            self._stop.wait(max(0.0, self.min_period - (time.time() - t0)))
-
-    def since(self, seq):
-        with self._lock:
-            return [f for f in self.frames if f[0] > seq]
-
-    def alive(self):
-        return self.thread.is_alive()
-
-    def stop(self):
-        self._stop.set()
-        if self.thread.is_alive() and self.thread is not threading.current_thread():
-            self.thread.join(2)
 
 
 def pick_start(frames, t_ref):
@@ -294,7 +239,7 @@ def start_following(camera, recorder, target, box_src, t_ref, zoom, view, notify
     if abs(first[1] - t_ref) > 1.5:
         raise RuntimeError("the pictures recorded do not include the moment the VLM looked (the camera API was too slow): try again")
     img = decode(first[2])
-    scale = zm.SRC_W / img.shape[1]                                  # the snapshot is the whole view at 1280 x 720
+    scale = zm.SRC_W / img.shape[1]                                  # the picture is the whole view
     x0, y0, x1, y1 = (v / scale for v in box_src)
     name, tracker = make_tracker()
     box = (int(round(x0)), int(round(y0)), max(8, int(round(x1 - x0))), max(8, int(round(y1 - y0))))
@@ -312,8 +257,7 @@ def start_following(camera, recorder, target, box_src, t_ref, zoom, view, notify
 # ---------------------------------------------------------------------------------------------------------------------------------
 # On-board tracking: the tracker runs inside the video service (platform/jetson/services/video-streaming/video-rtsp.py), on the frames
 # of the pipeline itself (every frame the camera gives, no HTTP, no JPEG), and moves the crop directly. ducale only starts and stops it
-# and hears what it says (RemoteFollower). The old path (Recorder + Follower in ducale, on /snapshot) stays for a video service that
-# does not have /track yet.
+# and hears what it says (RemoteFollower).
 # ---------------------------------------------------------------------------------------------------------------------------------
 
 TRACK_PREPARE_TTL = 60.0          # a prepared ring that nobody adopted (a plan that failed half-way) stops by itself after this
@@ -321,7 +265,7 @@ TRACK_STALL = 3.0                 # no frame from the pipeline for this long: th
 
 
 class FrameRing:
-    """Duck-types Recorder for the Follower: the last `window` seconds of frames, pushed by the pipeline instead of polled from /snapshot.
+    """What the Follower reads its frames from: the last `window` seconds of frames, pushed by the pipeline.
     A frame is (seq, time, picture). `on_stop` is called once when the ring ends (the pipeline closes its valve)."""
 
     def __init__(self, window=5.0, ttl=TRACK_PREPARE_TTL, on_stop=None, clock=time.time):

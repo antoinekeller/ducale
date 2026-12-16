@@ -46,14 +46,14 @@ class FakeConn:
 
 
 def quick():
-    """The fake autopilot never acknowledges anything: do not wait 3 s for each acknowledgement and for the parameter."""
-    return (mock.patch.object(L.MavLink, "_wait_ack", return_value=0), mock.patch.object(L.MavLink, "get_param", return_value=None))
+    """The fake autopilot never acknowledges anything: do not wait 3 s for each acknowledgement."""
+    return mock.patch.object(L.MavLink, "_wait_ack", return_value=0)
 
 
 def connect(script, **kw):
     fake = FakeConn(script)
-    ack, param = quick()
-    with mock.patch("pymavlink.mavutil.mavlink_connection", return_value=fake), ack, param:
+    ack = quick()
+    with mock.patch("pymavlink.mavutil.mavlink_connection", return_value=fake), ack:
         L.MavLink.HEARTBEAT_PERIOD = 0.05
         try:
             return L.MavLink("tcp:test:5760", timeout=0.5, settle=0.3, **kw), fake
@@ -114,8 +114,8 @@ class ConnectIsQuick(unittest.TestCase):
 
     def timed(self, script, settle):
         fake = FakeConn(script)
-        ack, param = quick()
-        with mock.patch("pymavlink.mavutil.mavlink_connection", return_value=fake), ack, param:
+        ack = quick()
+        with mock.patch("pymavlink.mavutil.mavlink_connection", return_value=fake), ack:
             L.MavLink.HEARTBEAT_PERIOD = 0.05
             try:
                 t0 = time.time()
@@ -173,9 +173,9 @@ class AFailedAttemptLeavesNothingRunning(unittest.TestCase):
     def test_a_failure_after_the_heartbeat_closes_the_socket_and_stops_the_heartbeat_thread(self):
         fake = FakeConn([heartbeat()])
         L.MavLink.HEARTBEAT_PERIOD = 0.05
-        ack, param = quick()
+        ack = quick()
         try:
-            with mock.patch("pymavlink.mavutil.mavlink_connection", return_value=fake), ack, param, \
+            with mock.patch("pymavlink.mavutil.mavlink_connection", return_value=fake), ack, \
                     mock.patch.object(L.MavLink, "_request", side_effect=RuntimeError("socket gone")):
                 with self.assertRaises(RuntimeError):
                     L.MavLink("tcp:test:5760", timeout=0.5, settle=0.2)
@@ -189,9 +189,9 @@ class AFailedAttemptLeavesNothingRunning(unittest.TestCase):
         for _ in range(6):
             fake = FakeConn([heartbeat()])
             L.MavLink.HEARTBEAT_PERIOD = 0.02
-            ack, param = quick()
+            ack = quick()
             try:
-                with mock.patch("pymavlink.mavutil.mavlink_connection", return_value=fake), ack, param, \
+                with mock.patch("pymavlink.mavutil.mavlink_connection", return_value=fake), ack, \
                         mock.patch.object(L.MavLink, "_request", side_effect=RuntimeError("socket gone")):
                     with self.assertRaises(RuntimeError):
                         L.MavLink("tcp:test:5760", timeout=0.3, settle=0.1)

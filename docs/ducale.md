@@ -54,7 +54,7 @@ the terminal opens with the model already there; if you type `ducale` in the fir
 - **Boot order:** it starts after `drone-ai` and waits (at most 5 minutes) until the VLM has finished loading (`wait-for-vlm`), so the two
   big loads never overlap on this 7.6 GB board.
 - **Memory:** about 1 GB is now taken all the time, not only while `ducale` runs (a second process, with its own CUDA context). Check
-  `free -m` after boot; if the board swaps too much, the lean alternative is to run `drone-ai` without `--no-llm` (one process, one CUDA
+  `free -m` after boot; if the board swaps too much, the lean alternative is the one-process layout (`drone-ai --qwen-models`, one process, one CUDA
   context for both models, `docs/drone-ai.md`).
 - **Install / update:** `scripts/deploy.sh qwen` (installs the unit and the server, restarts it: the model reloads, 30 s). It is part of the default
   `deploy.sh`. A new model run (`deploy.sh model`) copies the folder and writes `current` but restarts nothing: `sudo systemctl restart ducale`
@@ -362,16 +362,16 @@ pipeline's own frames: a third branch of the pipeline (valve closed, so no cost,
 `POST /track/start {target, box, age_s, zoom, view, zoom_s}` (`zoom_s`: also zoom on it, as the first move, over that many seconds; the box is where the VLM saw the object `age_s` seconds ago; the tracker starts on the frame of
 that moment and catches up), `POST /track/stop`, `GET /track?since=N` (state and events: `lost`, `error`). The video service finds ducale's code in
 `$DUCALE_HOME` (default `/home/nano/drone-ai`) and OpenCV the way ducale does (`pylib`); without them `/track` answers 503 and the video is not
-affected. A video service without `/track` (404) makes ducale use the older path described below (a recorder polling `/snapshot`, 12 a second at most).
+affected. A video service without `/track` (404) fails the `track` plan at step 1 with "redeploy it" (the older tracker that ran in ducale on `/snapshot` was removed).
 Deploy: `./scripts/deploy.sh video ducale`. Not measured on the Jetson yet: the tracker's real frame rate (`GET /track` shows `fps`) and CPU.
 
-How it works. The camera shows a window of the 3840 x 2160 frame; `GET /snapshot` at zoom 1 gives the **whole** field of view (1280 x 720)
+How it works. The camera shows a window of the 3840 x 2160 frame; the tracker's frames are the **whole** field of view (960 x 540)
 whatever the window is, so the object is always in that picture and the crop can chase it. An OpenCV tracker (CSRT; KCF or MIL when CSRT is
-not in the build; `DUCALE_TRACKER=kcf` picks one) is initialised on the box the VLM found (the largest match) and runs on those snapshots; the crop
+not in the build; `DUCALE_TRACKER=kcf` picks one) is initialised on the box the VLM found (the largest match) and runs on those frames; the crop
 is sent after the object with `POST /view` (smoothed, with a dead zone of 4 % of the crop so it does not jitter, 0.4 s animations; the zoom
 stays what step 3 chose). Three details:
 
-- **The VLM is slow, the object moves.** Encode and detect take 2 to 3 s; by then the box is where the object *was*. A recorder takes snapshots from
+- **The VLM is slow, the object moves.** Encode and detect take 2 to 3 s; by then the box is where the object *was*. A ring of frames is kept from
   before the encode request; the tracker starts on the one that matches the picture the VLM saw and runs through the later ones to catch up
   with now ("caught up on 14 pictures"). Step 4 therefore takes a moment.
 - **Lost.** OpenCV trackers keep answering "found" when they drift onto the background, so the picture inside the box is also compared with
@@ -382,7 +382,7 @@ It ends with `untrack` ("stop tracking", "arrête le suivi"), with any other cam
 when the object is lost, and when `ducale` closes. `ask_vlm` and the flight commands do not stop it. The status bar shows `tracking the car`,
 and the terminal (or the plain prompt) says when it starts, stops or loses the object. Needs OpenCV for the Jetson's python3: `ducale` checks
 before the VLM's seconds and says so. JetPack's OpenCV (4.8.0) has no CSRT or KCF, so tracking falls back to MIL (works, weaker). For CSRT put a contrib build next
-to the install, where only `ducale` sees it (the old vlm-server.py and other programs keep the system OpenCV):
+to the install, where only `ducale` sees it (the drone-ai server and other programs keep the system OpenCV):
 `pip3 install --target ~/drone-ai/pylib --no-deps opencv-contrib-python-headless` (`--no-deps`: use the system numpy). `ducale/tracking.py` imports from
 `~/drone-ai/pylib` first when it holds `cv2` (or the folder named in `DUCALE_OPENCV`).
 

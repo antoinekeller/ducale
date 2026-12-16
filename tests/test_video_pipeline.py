@@ -11,8 +11,9 @@ def load():
     queue = src[src.index("DECODE_QUEUE ="):src.index("\n", src.index("DECODE_QUEUE ="))]
     func = src[src.index("def build_pipeline"):src.index("PIPELINE = build_pipeline()")]
     track = src[src.index("TRACK_W, TRACK_H ="):src.index("\n", src.index("TRACK_W, TRACK_H ="))]
+    rec = src[src.index("REC_W, REC_H ="):src.index("\n", src.index("REC_W, REC_H ="))]
     ns = {"os": os, "SRC_W": 3840, "SRC_H": 2160}
-    exec(queue + "\n" + track + "\n" + func, ns)
+    exec(queue + "\n" + track + "\n" + rec + "\n" + func, ns)
     return types.SimpleNamespace(pipeline=ns["build_pipeline"](), source=src)
 
 
@@ -42,7 +43,7 @@ class DefaultView(unittest.TestCase):
         src = vr.source
         self.assertIn('os.environ.get("VIEW_ZOOM_DEFAULT", "2")', src)
         ns = {"os": os, "SRC_W": 3840, "SRC_H": 2160, "ZOOM_MIN": 1.0, "ZOOM_MAX": 6.0}
-        block = src[src.index("DEFAULT_ZOOM ="):src.index("ANIM_HZ")]
+        block = src[src.index("DEFAULT_ZOOM ="):src.index("def _even")]
         exec(block, ns)
         self.assertEqual(ns["DEFAULT_VIEW"], (1920.0, 1080.0, 2.0))
         os.environ["VIEW_ZOOM_DEFAULT"] = "9"

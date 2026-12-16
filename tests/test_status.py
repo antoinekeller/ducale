@@ -59,8 +59,8 @@ class FromTheVehicle(unittest.TestCase):
         script = [hb, msg("EXTENDED_SYS_STATE", landed_state=2, vtol_state=0), msg("ATTITUDE", roll=0.0, pitch=0.0, yaw=0.0),
                   msg("GLOBAL_POSITION_INT", lat=int(47.4e7), lon=int(8.5e7), alt=500000, relative_alt=10000, hdg=0, vz=0)]
         fake = FakeConn(script)
-        ack, param = quick()
-        with mock.patch("pymavlink.mavutil.mavlink_connection", return_value=fake), ack, param:
+        ack = quick()
+        with mock.patch("pymavlink.mavutil.mavlink_connection", return_value=fake), ack:
             L.MavLink.HEARTBEAT_PERIOD = 0.05
             try:
                 link = L.MavLink("tcp:test:5760", timeout=0.5, settle=0.3)

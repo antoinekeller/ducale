@@ -48,7 +48,7 @@ VIDEO_API = os.environ.get("VIDEO_API", "http://127.0.0.1:8080").rstrip("/")
 VLM_SOCKET = os.environ.get("VLM_SOCKET", "/tmp/vlm.sock")
 WORKDIR = "/tmp/vision-api"
 VLM_TIMEOUT = 90.0
-VLM_STATUS_PATH = "/tmp/vlm-status.json"   # written by vlm-server.py
+VLM_STATUS_PATH = "/tmp/vlm-status.json"   # written by drone_ai_server.py
 VLM_EXPECTED_LOAD_S = 100                  # measured: ~72 s model load + ~18 s warm-up
 
 SRC_W, SRC_H = 3840, 2160
@@ -91,12 +91,6 @@ def box_to_source(obj, rect):
 
 
 
-def area(b):
-    return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
-
-
-def intersection(a, b):
-    return area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
 
 
 

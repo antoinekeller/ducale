@@ -150,7 +150,6 @@ ZOOM_MAX = float(os.environ.get("VIEW_ZOOM_MAX", "6"))
 # The view at boot: centre, x2 by default (x1 = the whole sensor, x3 = the native 1:1 crop).
 DEFAULT_ZOOM = float(os.environ.get("VIEW_ZOOM_DEFAULT", "2"))
 DEFAULT_VIEW = (SRC_W / 2.0, SRC_H / 2.0, min(max(DEFAULT_ZOOM, ZOOM_MIN), ZOOM_MAX))
-ANIM_HZ = 20.0
 
 
 def _even(v):
@@ -159,11 +158,6 @@ def _even(v):
 
 def _clamp(v, lo, hi):
     return max(lo, min(hi, v))
-
-
-def _smoothstep(u):
-    u = _clamp(u, 0.0, 1.0)
-    return u * u * (3.0 - 2.0 * u)
 
 
 class View:

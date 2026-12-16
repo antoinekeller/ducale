@@ -1,6 +1,6 @@
 """API commands of the VLM server (used by the vision API through the unix socket).
 
-Kept apart from vlm-server.py so it can be tested with a fake model, without a GPU.
+Kept apart from drone_ai_server.py so it can be tested with a fake model, without a GPU.
 
 Commands (request dicts, see handle()):
   encode_image  {path}                          encode a file and keep it as THE cached image

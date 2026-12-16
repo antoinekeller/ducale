@@ -116,7 +116,7 @@ class JetsonPython(unittest.TestCase):
         for base in ("ducale", "platform", "scripts", "tools"):
             for dirpath, _, names in os.walk(os.path.join(ROOT, base)):
                 for n in names:
-                    if not n.endswith(".py") and n not in ("vlm-server.py",):
+                    if not n.endswith(".py"):
                         continue
                     path = os.path.join(dirpath, n)
                     with open(path, encoding="utf-8") as f:
@@ -136,6 +136,17 @@ class LoggerUnit(unittest.TestCase):
         self.assertEqual(re.findall(r"(?<!\$)\$(?!\$)\w", line), [], line)
         self.assertIn("/data/logs/mavlink", line)
         self.assertIn("/home/nano/logs/mavlink", line)                       # the fallback on the card
+
+
+class NoOldName(unittest.TestCase):
+    def test_the_repo_names_the_unit_drone_ai_service_everywhere(self):
+        """vlm-server.service became drone-ai.service on 2026-12-08: only the history (docs, the old script's name, the .fp16.bak file) still says vlm-server."""
+        out = subprocess.run("grep -rIn 'vlm-server' --exclude-dir=.git --exclude-dir=.venv --exclude-dir=mavlink --exclude-dir=20261128 --exclude-dir=__pycache__ .",
+                             shell=True, cwd=ROOT, capture_output=True, text=True).stdout.splitlines()
+        allowed = re.compile(r"vlm-server\.py|vlm-server\.service\.fp16\.bak")
+        allowed_files = ("tests/test_repo.py", "docs/drone-ai.md", "docs/backlog.md", "platform/jetson/README.md")
+        bad = [l for l in out if allowed.sub("", l).count("vlm-server") and not l.lstrip("./").startswith(allowed_files)]
+        self.assertEqual(bad, [])
 
 
 if __name__ == "__main__":

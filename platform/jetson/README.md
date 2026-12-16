@@ -16,8 +16,7 @@ services/
   mavlink-router/    main.conf (Pixhawk on /dev/ttyTHS1 -> TCP :5760 + UDP broadcast); logger.conf + mavlink-logger.service (logs, below)
   drone-ai/          the model server that runs as drone-ai.service: moondream2 (int8) only; the Qwen
                      drone-command model (served by ducale.service, not by this one) and the int8 loader
-  vlm/               original fp16 server (vlm-server.py, no longer started) and vlm_api.py (used by
-                     drone-ai)
+  vlm/               vlm_api.py (the VLM request handling, used by drone-ai)
   vision-api/        VLM over HTTP (query/detect/encode); 127.0.0.1:8090
 network/             hotspot (hostapd/dnsmasq units), NAT + fast-fail route script
 tools/               memory probe and smoke test of the model server (run on the Jetson, not deployed)
@@ -249,6 +248,4 @@ Result of the one-process layout (`boot/one-process.sh on`, Qwen in a thread of 
 **everything ready at 54.3 s (59.4 s with two processes), 1585 MB available at the end (858 MB with two processes)**, no OOM message, `/llm` and `/vlm/health` fine. The VLM weights loop is a little slower while Qwen loads next to it (`to_gpu` 7.3 s and `quantise` 5.9 s, against 4.9 s and 4.6 s alone) and Qwen's warm-up too (4.4 s instead of 2.2 s):
 the gain is less than the 8 s counted on, but the memory is the real benefit. Kept. A first loading of both at once (Qwen started with the imports) raced on torch's global `init_empty_weights` patch and made the VLM skeleton take 21 s: that is why Qwen waits for the skeleton.
 
-**Rename (2026-12-08): `vlm-server.service` is now `drone-ai.service`** (the script, folder and doc were already `drone-ai`; the unit also serves Qwen in the one-process layout). Not done by `deploy.sh`, which would start the new unit next to the running old one: run
-`sudo bash platform/jetson/boot/rename-drone-ai.sh /tmp/drone-ai.service` on the Jetson (after `scp`-ing the new unit there): it stops the old unit, installs the new one, moves the one-process drop-in, renames the unit in `ducale.service`, `vision-api.service`, `wait-for-vlm`
-and the `ducale` launcher (the same substitution as in the repo, so `deploy.sh -d` shows nothing) and starts the new unit again. Older boots: `journalctl -u vlm-server`.
+**Rename (2026-12-08): `vlm-server.service` is now `drone-ai.service`** (the unit also serves Qwen in the one-process layout). The one-off migration script is gone; older boots: `journalctl -u vlm-server`.

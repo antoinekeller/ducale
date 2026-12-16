@@ -89,18 +89,6 @@ class Camera:
 
     is_dry_run = False
 
-    def snapshot(self, cx=3840 / 2, cy=2160 / 2, zoom=1.0, timeout=5):
-        """GET /snapshot: a JPEG (1280x720) cut from the live 4K frame; the default is the whole field of view (zoom 1), whatever the view
-        the video is showing. Used to follow an object: the picture is the same wherever the camera crop is."""
-        url = f"{self.base}/snapshot?cx={cx:.1f}&cy={cy:.1f}&zoom={zoom:.4f}"
-        try:
-            with urllib.request.urlopen(url, timeout=timeout) as r:
-                return r.read()
-        except urllib.error.HTTPError as e:
-            raise CameraError(f"HTTP {e.code} from /snapshot") from None
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise CameraError(f"camera API unreachable at {self.base} ({getattr(e, 'reason', e)})") from None
-
     # The parts of zoom_on, one request each, so that the plan can show them as steps (ducale/zoom.py has the geometry).
     def encode(self, source="full"):
         """POST /vlm/encode: grab a frame ("full" or {cx, cy, zoom}) and encode it for the VLM -> {image_id, region, timings_s}."""

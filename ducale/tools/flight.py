@@ -8,7 +8,7 @@ import time
 from ..compact import fmt, need, noargs, num, numbers, optional_number
 from ..errors import ExecError
 from ..executor import shrinking
-from ..geometry import NAN, angle_diff, body_to_ne, ne_between, offset_latlon
+from ..geometry import angle_diff, body_to_ne, ne_between, offset_latlon
 from ..registry import Arg, Compact, Tool, register
 
 M = "m"
