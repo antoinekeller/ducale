@@ -8,6 +8,7 @@ from unittest import mock
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from ducale import link as L
 from ducale.agent import Agent
@@ -20,29 +21,18 @@ from ducale.link import DryRunLink, State
 from ducale.registry import TOOLS
 from ducale.safety import Limits, check_plan
 from ducale.tools import flight
+from _helpers import FixedModel, flying_state
 
 HOME = (47.397742, 8.545594)
 
 
 def flying(**kw):
-    s = State(lat=HOME[0], lon=HOME[1], alt_amsl=498.0, rel_alt=10.0, armed=True, airborne=True, gps_fix=3, sats=12, battery_pct=90,
-              home_lat=HOME[0], home_lon=HOME[1], mode="AUTO.HOLD")
-    for k, v in kw.items():
-        setattr(s, k, v)
-    return s
-
-
-class Model:
-    def __init__(self, text):
-        self.text = text
-
-    def translate(self, _):
-        return self.text
+    return flying_state(**{"lat": HOME[0], "lon": HOME[1], "alt_amsl": 498.0, **kw})
 
 
 def plan(text, state=None):
     link = DryRunLink(state or flying(), echo=False)
-    return link, list(Agent(Model(text), link, Executor(link), Limits()).handle("x"))
+    return link, list(Agent(FixedModel(text), link, Executor(link), Limits()).handle("x"))
 
 
 class Maths(unittest.TestCase):
@@ -272,9 +262,8 @@ class InAPlan(unittest.TestCase):
 
     def test_hover_ends_it_and_a_plan_can_orbit_after_taking_off(self):
         lat, lon = offset_latlon(*HOME, 20.0, 0.0)
-        link = DryRunLink(State(lat=HOME[0], lon=HOME[1], alt_amsl=488.0, rel_alt=0.0, armed=False, airborne=False, gps_fix=3, sats=12, battery_pct=90,
-                                home_lat=HOME[0], home_lon=HOME[1], mode="AUTO.READY"), echo=False)
-        agent = Agent(Model(f"takeoff;orbit {lat:.6f} {lon:.6f};hover"), link, Executor(link), Limits())
+        link = DryRunLink(flying(alt_amsl=488.0, rel_alt=0.0, armed=False, airborne=False, mode="AUTO.READY"), echo=False)
+        agent = Agent(FixedModel(f"takeoff;orbit {lat:.6f} {lon:.6f};hover"), link, Executor(link), Limits())
         events = list(agent.handle("x"))
         self.assertFalse([e for e in events if isinstance(e, (StepFailed, Unsafe))], events)
         self.assertEqual(len([e for e in events if isinstance(e, StepFinished)]), 3)

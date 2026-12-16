@@ -8,34 +8,27 @@ from unittest import mock
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from ducale import link as L
 from ducale.agent import Agent
 from ducale.events import StepFailed
 from ducale.executor import Executor
-from ducale.link import DryRunLink, State
+from ducale.link import DryRunLink
 from ducale.safety import Limits
 from ducale.tools import flight
+from _helpers import FixedModel, flying_state
 
 HOME = (47.397742, 8.545594)
 
 
 def flying(heading):
-    return State(lat=HOME[0], lon=HOME[1], alt_amsl=498.0, rel_alt=10.0, heading=heading, armed=True, airborne=True, gps_fix=3, sats=12,
-                 battery_pct=90, home_lat=HOME[0], home_lon=HOME[1], mode="AUTO.HOLD")
-
-
-class Model:
-    def __init__(self, text):
-        self.text = text
-
-    def translate(self, _):
-        return self.text
+    return flying_state(heading, lat=HOME[0], lon=HOME[1], alt_amsl=498.0)
 
 
 def run(text, heading):
     link = DryRunLink(flying(heading), echo=False)
-    events = list(Agent(Model(text), link, Executor(link), Limits()).handle("x"))
+    events = list(Agent(FixedModel(text), link, Executor(link), Limits()).handle("x"))
     assert not [e for e in events if isinstance(e, StepFailed)], events
     return link
 

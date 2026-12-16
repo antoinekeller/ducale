@@ -408,13 +408,13 @@ register(Tool("look", "camera", "move the camera crop to the top, the middle or 
 register(Tool("zoom_on", "camera", "find TARGET with the VLM and zoom on it", (Arg("target", str),),
               text("zoomon", "zoom_on", "target", "zoomon TARGET"), lambda a: f"zoom camera on '{a['target']}'",
               run=_zoom_on_run, check=_zoom_on_check, stages=_zoom_on_stages,
-              notes="TARGET is an **English** noun phrase, always `the ...`; French prompts are translated by the model. "
+              notes="TARGET is an **English** noun phrase, always `the ...`; French prompts are no longer trained (v22 is English only). "
                     "Nothing found: the camera view is not moved",
               examples=(("zoom on the shoes", "zoomon the shoes"), ("zoom sur les fleurs", "zoomon the flowers"))))
 register(Tool("track", "camera", "find TARGET with the VLM, zoom on it, and keep the camera crop on it as it moves", (Arg("target", str),),
               text("track", "track", "target", "track TARGET"), lambda a: f"track '{a['target']}' with the camera",
               run=_track_run, check=_zoom_on_check, stages=_track_stages,
-              notes="TARGET is an **English** noun phrase, always `the ...` (French prompts are translated by the model). Follows the "
+              notes="TARGET is an **English** noun phrase, always `the ...` (French prompts are no longer trained). Follows the "
                     "largest match with an OpenCV tracker until `untrack`, another camera command, or the object is lost. It moves the "
                     "camera crop only, never the drone",
               examples=(("track the person", "track the person"), ("suis la voiture", "track the car"),
@@ -473,7 +473,7 @@ def _vlm_compact():
 register(Tool("ask_vlm", "camera", "ask the VLM a question about what the camera sees", (Arg("question", str),),
               _vlm_compact(), lambda a: f"vlm query: {a['question']}",
               run=_ask_vlm_run, check=_ask_vlm_check,
-              notes="QUESTION is **English** (the VLM is English only; French prompts are translated by the model); the answer is one "
+              notes="QUESTION is **English** (the VLM is English only; French prompts are no longer trained); the answer is one "
                     "short sentence about what the video stream shows right now (the current crop). Not for the drone's own state: that is `q`",
               examples=(("describe the scene", "vlm describe the scene"), ("what is the man doing?", "vlm what is the man doing"),
                         ("combien y a-t-il de chaises ?", "vlm how many chairs are there"))))

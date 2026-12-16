@@ -1,6 +1,5 @@
 """The ducale core offline: command language, safety gate and executor on a simulated vehicle and camera
 (ducale/). No Jetson, no PX4 and no model needed."""
-import math
 import os
 import sys
 import unittest

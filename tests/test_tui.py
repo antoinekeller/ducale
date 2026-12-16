@@ -171,7 +171,6 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(done.startswith("❯ zoom x2 then describe the scene\n\n● I zoomed the camera to x2\n\n● A room.\n\n✻ Done in"))
 
     async def test_the_prompt_sits_on_a_grey_band_as_wide_as_the_window_while_running_and_done(self):
-        from ducale import events as ev
         from ducale.tui import TurnView
         app, _ = make_app()
         async with app.run_test(size=(60, 30)) as pilot:
@@ -190,7 +189,6 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(t.plain.startswith("❯ a prompt"))
 
     async def test_a_long_answer_wraps_under_its_text_not_under_the_dot(self):
-        from ducale import events as ev
         from ducale.tui import TurnView
         app, _ = make_app()
         async with app.run_test(size=(40, 30)) as pilot:
@@ -623,7 +621,6 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ongoing(line), want, line)
 
     async def test_the_working_and_mode_lines_use_the_colours_of_claude_code(self):
-        from ducale import tui
         from ducale.tui import TurnView
         app, _ = make_app()
         async with app.run_test(size=(100, 30)) as pilot:

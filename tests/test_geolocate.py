@@ -6,13 +6,16 @@ import os
 import random
 import sys
 import unittest
+from functools import partial
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from ducale import geolocate as g
 from ducale.geometry import ne_between
 from ducale.link import State
+from _helpers import FixedModel, flying_state
 
 try:
     import cv2
@@ -201,9 +204,7 @@ class FakeCamera:
         pass
 
 
-class Model:
-    def translate(self, text):
-        return "localize the person"
+Model = partial(FixedModel, "localize the person")
 
 
 @unittest.skipIf(cv2 is None, "opencv-python not installed")
@@ -215,11 +216,7 @@ class Tool(unittest.TestCase):
         from ducale.executor import Executor
         from ducale.link import DryRunLink
         from ducale.safety import Limits
-        s = State(lat=47.0, lon=8.0, alt_amsl=500.0, rel_alt=10.0, heading=30.0, armed=True, airborne=True, gps_fix=3, sats=12,
-                  home_lat=47.0, home_lon=8.0, mode="AUTO.HOLD")
-        for k, v in state.items():
-            setattr(s, k, v)
-        link = DryRunLink(s, echo=False)
+        link = DryRunLink(flying_state(30.0, **state), echo=False)
         return list(Agent(Model(), link, Executor(link, camera), Limits()).handle("x"))
 
     def box_around(self, north, east, p, w=120, h=300):
@@ -280,7 +277,7 @@ class Tool(unittest.TestCase):
         self.assertEqual(len([e for e in events if type(e).__name__ == "StepFinished"]), 5)
 
     def test_a_drone_on_the_ground_or_a_flying_one_without_gps_is_told_why(self):
-        from ducale.events import StepFailed, Unsafe
+        from ducale.events import StepFailed
         p = pose(heading=30.0)
         box = self.box_around(18.0, -2.5, p)
         events = self.run_plan(FakeCamera([box]), airborne=False, rel_alt=0.0)

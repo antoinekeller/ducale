@@ -6,7 +6,7 @@ What you type, what Qwen turns it into, and what ducale then does on the drone (
 in `docs/ducale.md`; this page is the same thing seen from the prompt.
 
 ```
- your sentence (EN / FR)
+ your sentence (English)
    -> Qwen2.5-0.5B + LoRA          one line: calls separated by ';'   e.g.  takeoff 10;mv 20 0 0;zoomon the tree
    -> parse + validate             unknown command or bad argument: REJECTED, nothing runs
    -> clarify / refuse?            the model asked for more or said no: nothing runs
@@ -60,7 +60,7 @@ MAVLink goes to PX4 (UDP 14540 for the simulator, `tcp:127.0.0.1:5760` on the Je
 | what is the man doing? | `vlm what is the man doing` | same |
 | how many cars are there? | `vlm how many cars are there` | same |
 | is it day or night? | `vlm is it day or night` | same; any question about the image works |
-| est-ce que la porte est ouverte ? | `vlm is the door open` | same, the French question is translated by Qwen: the VLM only understands English |
+| est-ce que la porte est ouverte ? | `vlm is the door open` | (v21 and before: the French question was translated by Qwen, the VLM only understands English; v22 is English only, so this is a guess) |
 
 ## Telemetry (answered by ducale, needs the drone)
 
@@ -101,4 +101,4 @@ A question or a refusal in a plan cancels the whole plan, even if other steps we
 The Qwen column is what v10 wrote for these sentences on one day; another wording can give another output. Known misses
 at the time of writing: "find the person and tell me what he is wearing" gave `see find the person;see what is he wearing` (v10 wrote `see`; v12 writes `vlm`)
 (it should start with `zoomon the person`), `rtl` is one of the weakest commands (see `docs/llm-training.md`), and French
-nouns the model has not seen can be mistranslated.
+input is a guess for the model (v22 is English only).

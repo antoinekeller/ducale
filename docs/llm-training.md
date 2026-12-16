@@ -1,6 +1,6 @@
 # The drone-command model (`models/`)
 
-A fine-tuned **Qwen2.5-0.5B-Instruct** that turns one sentence, English or French, into a compact command list:
+A fine-tuned **Qwen2.5-0.5B-Instruct** that turns one sentence (English; French only in older versions) into a compact command list:
 
 ```
 Go forward by 10m                -> mv 10 0 0
@@ -32,7 +32,7 @@ Gemma-3-270M-it was tried on the same data and recipe (the v6 data): 81.5% exact
 Every example is generated from templates, and the prompt and the label come from the same random values, so a label
 cannot disagree with its sentence. No model or paraphrasing API is involved.
 
-- English and French, always a list of calls (single calls and chains of 2 to 3 joined by "then", "puis", ...).
+- English (v22; the French templates are kept in the generator, `--langs en,fr`), always a list of calls (single calls and chains of 2 to 3 joined by "then", "puis", ...).
 - Numbers in metres, centimetres, km/h (no imperial units), digits or words, decimal commas in French, 3-digit values
   too (an early model turned "100m" into 1).
 - Noise: politeness prefixes and suffixes, typos, lower/upper case, trailing punctuation.

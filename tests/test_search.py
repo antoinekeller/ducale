@@ -4,6 +4,7 @@ import math
 import os
 import sys
 import unittest
+from functools import partial
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -19,22 +20,17 @@ from ducale import geolocate as g
 from ducale.agent import Agent
 from ducale.events import PlanChanged, StepFailed, StepFinished, Unsafe
 from ducale.executor import Executor
-from ducale.link import DryRunLink, State
+from ducale.link import DryRunLink
 from ducale.registry import TOOLS
 from ducale.safety import Limits
+from _helpers import FixedModel, flying_state
 
 MODEL = g.load_model()
 K = MODEL["intrinsics"]["camera_matrix"]
 
 
-def flying(heading):
-    return State(lat=47.0, lon=8.0, alt_amsl=500.0, rel_alt=10.0, heading=heading, armed=True, airborne=True, gps_fix=3, sats=12,
-                 battery_pct=90, home_lat=47.0, home_lon=8.0, mode="AUTO.HOLD")
-
-
-class Model:
-    def translate(self, _):
-        return "search the person"
+flying = flying_state
+Model = partial(FixedModel, "search the person")
 
 
 def pixel_at_azimuth(az_deg):

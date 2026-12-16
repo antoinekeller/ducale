@@ -2,7 +2,7 @@
 
 ## What this project is
 
-**ducale** is a prompt menu for the drone: you type a sentence, English or French, and it asks the autopilot or the
+**ducale** is a prompt menu for the drone: you type a sentence in English and it asks the autopilot or the
 camera. Qwen turns the sentence into a command, a deterministic safety gate checks it, and an executor runs it
 (`docs/ducale.md`). The VLM (moondream2, int8) answers questions about the camera view and finds things to zoom on
 (`docs/drone-ai.md`). Everything runs on the drone's Jetson in the end.

@@ -1,6 +1,6 @@
 # ducale: talk to the drone and its camera
 
-`ducale` takes a sentence in English or French and runs it:
+`ducale` takes a sentence in English and runs it (the model is trained on English only; French is a guess for it):
 
 ```
 > zoom on the car
@@ -191,14 +191,14 @@ GPS coordinate is about 1 m.
 | `speed S` | `set_speed` | set the speed, m/s |
 | `zoom N` | `zoom` | camera zoom level; 1 = the whole sensor; "zoom out" is `zoom 1`; the range is the camera API's, x1 to x6 |
 | `look up / center / down` | `look` | move the camera crop to the top, the middle or the bottom of the frame, same zoom; Only the video crop moves (the drone does not): `up` puts it at the top edge of the sensor, `down` at the bottom edge, `center` in the middle, keeping the zoom and the horizontal position. At x1 the crop is the whole frame, so there is nothing to move. `look left` / `look right` are a turn of the drone (`rot`), not this |
-| `zoomon TARGET` | `zoom_on` | find TARGET with the VLM and zoom on it; TARGET is an **English** noun phrase, always `the ...`; French prompts are translated by the model. Nothing found: the camera view is not moved |
-| `track TARGET` | `track` | find TARGET with the VLM, zoom on it, and keep the camera crop on it as it moves; TARGET is an **English** noun phrase, always `the ...` (French prompts are translated by the model). Follows the largest match with an OpenCV tracker until `untrack`, another camera command, or the object is lost. It moves the camera crop only, never the drone |
+| `zoomon TARGET` | `zoom_on` | find TARGET with the VLM and zoom on it; TARGET is an **English** noun phrase, always `the ...`; French prompts are no longer trained (v22 is English only). Nothing found: the camera view is not moved |
+| `track TARGET` | `track` | find TARGET with the VLM, zoom on it, and keep the camera crop on it as it moves; TARGET is an **English** noun phrase, always `the ...` (French prompts are no longer trained). Follows the largest match with an OpenCV tracker until `untrack`, another camera command, or the object is lost. It moves the camera crop only, never the drone |
 | `localize TARGET` | `localize` | find TARGET with the VLM and compute its GPS position (flat ground, camera tilted 20 degrees down); TARGET is an **English** noun phrase, always `the ...`. The position comes from the pixel where the object touches the ground (the middle of the bottom edge of its box), the camera's intrinsics and mount (`ducale/camera_model.json`), the drone's GNSS position, height above home and attitude, assuming a flat ground at home's height. The camera does not move. Several matches: the nearest and up to four more, each with its distance, bearing and an uncertainty (about a metre or two close to the drone, more toward the horizon) |
 | `circle TARGET` | `orbit_object` | find TARGET with the VLM, compute its GPS position, and orbit it for one lap; TARGET is an **English** noun phrase, always `the ...`. Encodes the current view (the whole field of view if it is not there), finds the object, computes its position on a flat ground like `localize` (camera 20 degrees down, drone height above home), then orbits around the nearest match: the radius is the drone's distance from it, same altitude, one lap, then it holds. Not found, or not placeable: nothing flies. `orbit LAT LON` is the same orbit around coordinates you give |
 | `closer TARGET` | `closer` | find TARGET with the VLM, compute its GPS position, and fly half the way to it (half the distance, half the height); TARGET is an **English** noun phrase, always `the ...`. Finds the object and computes its position like `localize`, then flies to the point half way (half the horizontal distance), at half the height, turning to face the object. Limits: never lower than 5 m above home (a drone that is already lower keeps its height, it never climbs) and never nearer than 3 m to the object. Not found, not placeable, or already as close as allowed: nothing flies. The distance depends on the position estimate (flat ground, a metre or two of error) |
 | `search TARGET` | `search` | look for TARGET in the whole field of view, turning right 90 degrees up to three times; turn the nose onto it, or turn back; TARGET is an **English** noun phrase, always `the ...`. Looks in the whole field of view (about 112 degrees wide); if the object is not there, turns right 90 degrees in place and looks again, four views in all (the whole circle). Stops as soon as it finds the object, then turns the nose onto it (a last step). Never found: turns back to the starting heading and the plan stops. The drone only turns, it never moves from its place. For a question ("is there a person?") use `vlm`; for a position, `localize` |
 | `untrack` | `stop_track` | stop following the tracked object; Does nothing if nothing is being tracked. The camera stays where it is |
-| `vlm QUESTION` | `ask_vlm` | ask the VLM a question about what the camera sees; QUESTION is **English** (the VLM is English only; French prompts are translated by the model); the answer is one short sentence about what the video stream shows right now (the current crop). Not for the drone's own state: that is `q` |
+| `vlm QUESTION` | `ask_vlm` | ask the VLM a question about what the camera sees; QUESTION is **English** (the VLM is English only; French prompts are no longer trained); the answer is one short sentence about what the video stream shows right now (the current crop). Not for the drone's own state: that is `q` |
 | `q WHAT` | `query` | ask the autopilot; WHAT is one of `gps`, `altitude`, `battery`, `speed`, `heading`, `flight_mode`, `home_distance`, `armed`, `time`; answered from telemetry (`time` is the clock of the machine ducale runs on, with the date and the day, and needs no vehicle) |
 | `ask WHAT` | `clarify` | the model needs more: nothing is executed; WHAT is one of `distance`, `angle`, `altitude`, `speed`, `target`, `zoom`, `ambiguous` |
 | `no scope / no safety` | `refuse` | refusal: out of scope, or asks to override a safety limit; nothing is executed |
@@ -419,7 +419,7 @@ error there is many metres on the ground. A point less than 1.5° below the hori
 Questions about the image go to the VLM (Moondream2) with `POST /vlm/query {"question": "...", "source": "view"}` (the picture is **what the video stream shows right now**, the streamed crop, not the whole field of view: zoom in and the VLM sees more detail of what you see; ``zoom_on` and `track` encode the current view too), which the camera API on port 8080
 already forwards to the vision API: "describe the scene", "what is the man doing?", "how many cars are there?" become
 `vlm QUESTION` (`ask_vlm`; models up to v11 wrote `see QUESTION`, which is still read), and the step's result is the VLM's answer, one short sentence. The question is always English, like a
-`zoomon` target (French prompts are translated by the model). It needs the camera API and the VLM, not the drone. For the
+`zoomon` target (French prompts are no longer trained). It needs the camera API and the VLM, not the drone. For the
 drone's own state ("what is my battery?") the model uses `q` instead. The VLM takes about 2 s to encode the frame, then answers.
 
 ## Events and the session log
@@ -466,6 +466,6 @@ gz_x500` in PX4-Autopilot) and `ducale --connect udpin:0.0.0.0:14540`.
 
 - The model is small. On held-out phrasings the whole command is right about 87% of the time (`docs/llm-training.md`);
   the gate stops dangerous values, not a wrong but plausible one such as a different direction.
-- French nouns the model has not been trained on can be mistranslated for `zoomon` (it was seen turning "cerf", a deer, into a
+- French input is a guess for v22 (English only): a French noun can be mistranslated for `zoomon` (it was seen turning "cerf", a deer, into a
   fox). The plan line shows the English target as it runs; there is no confirmation to catch it first.
 - Flight commands were not rehearsed with the real vehicle; see above.

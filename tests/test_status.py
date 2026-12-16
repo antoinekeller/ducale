@@ -1,7 +1,6 @@
 """The flight mode and the status in words (ducale/status.py), from what PX4 reports, and where they sit in the status bar."""
 import os
 import sys
-import time
 import unittest
 from unittest import mock
 

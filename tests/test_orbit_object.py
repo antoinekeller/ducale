@@ -4,6 +4,7 @@ import math
 import os
 import sys
 import unittest
+from functools import partial
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -17,28 +18,23 @@ except ImportError:                      # pragma: no cover
 from ducale.agent import Agent
 from ducale.events import PlanChanged, StepFailed, StepFinished, StepStarted, Unsafe
 from ducale.executor import Executor
-from ducale.geometry import ne_between, offset_latlon
-from ducale.link import DryRunLink, State
+from ducale.geometry import offset_latlon
+from ducale.link import DryRunLink
 from ducale.registry import TOOLS
 from ducale.safety import Limits
+from _helpers import FixedModel, flying_state
 
 if cv2 is not None:
     from test_geolocate import FakeCamera, RoundTrip, pose
 
 
-class Model:
-    def translate(self, _):
-        return "circle the person"
+Model = partial(FixedModel, "circle the person")
 
 
 @unittest.skipIf(cv2 is None, "opencv-python not installed")
 class OrbitObject(unittest.TestCase):
     def run_plan(self, camera, manual=False, confirm=None, **state):
-        s = State(lat=47.0, lon=8.0, alt_amsl=500.0, rel_alt=10.0, heading=30.0, armed=True, airborne=True, gps_fix=3, sats=12,
-                  home_lat=47.0, home_lon=8.0, mode="AUTO.HOLD")
-        for k, v in state.items():
-            setattr(s, k, v)
-        link = DryRunLink(s, echo=False)
+        link = DryRunLink(flying_state(30.0, **state), echo=False)
         agent = Agent(Model(), link, Executor(link, camera), Limits())
         agent.manual, agent.confirm = manual, confirm
         return link, list(agent.handle("x"))
@@ -131,8 +127,7 @@ class OrbitObject(unittest.TestCase):
 
     def test_a_tracking_in_progress_is_not_stopped_by_it(self):
         from ducale.tools.camera import _orbit_object_run
-        link = DryRunLink(State(lat=47.0, lon=8.0, alt_amsl=500.0, rel_alt=10.0, heading=30.0, armed=True, airborne=True, gps_fix=3,
-                                home_lat=47.0, home_lon=8.0, mode="AUTO.HOLD"), echo=False)
+        link = DryRunLink(flying_state(30.0), echo=False)
         ex = Executor(link, FakeCamera([self.box_around(18.0, -2.5)]))
         stopped = []
         ex.stop_tracking = lambda reason="": stopped.append(reason)

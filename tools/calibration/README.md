@@ -1,7 +1,7 @@
 # Camera calibration tools
 
 1. **The board** (laptop): `.venv/bin/python tools/calibration/checkerboard.py --show` draws a 9x6 inner-corner checkerboard at the
-   screen's resolution and shows it fullscreen (`checkerboard_9x6.png` and its `.json` are already here). Measure one square with a
+   screen's resolution and shows it fullscreen (`checkerboard.py` regenerates `checkerboard_9x6.png` and its `.json`; the PNG is git-ignored). Measure one square with a
    ruler and put it in `square_mm_measured` of the `.json`.
 2. **The capture** (Jetson, full resolution 3840x2160, no zoom, no crop): `capture.py` saves, by itself, the frames where the whole
    board is found, held still, in a pose not yet seen, and says what is still missing.

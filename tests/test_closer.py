@@ -4,18 +4,21 @@ import math
 import os
 import sys
 import unittest
+from functools import partial
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from ducale import geolocate
 from ducale.agent import Agent
 from ducale.events import StepFailed, StepFinished, Unsafe
 from ducale.executor import Executor
 from ducale.geometry import ne_between, offset_latlon
-from ducale.link import DryRunLink, State
+from ducale.link import DryRunLink
 from ducale.safety import Limits
 from ducale.tools.flight import CLOSER_MIN_HEIGHT, CLOSER_MIN_STANDOFF, closer_target
+from _helpers import FixedModel, flying_state
 
 
 class Camera:
@@ -33,9 +36,7 @@ class Camera:
         return {"target": target.replace("the ", ""), "found": len(boxes), "boxes": boxes}
 
 
-class Model:
-    def translate(self, _):
-        return "closer the man"
+Model = partial(FixedModel, "closer the man")
 
 
 class CloserTarget(unittest.TestCase):
@@ -56,9 +57,7 @@ class CloserTarget(unittest.TestCase):
 
 class Closer(unittest.TestCase):
     def run_plan(self, north, east, height=20.0, found=True):
-        s = State(lat=47.0, lon=8.0, alt_amsl=500.0 + height, rel_alt=height, heading=200.0, armed=True, airborne=True, gps_fix=3, sats=12,
-                  home_lat=47.0, home_lon=8.0, mode="AUTO.HOLD")
-        link = DryRunLink(s, echo=False)
+        link = DryRunLink(flying_state(200.0, alt_amsl=500.0 + height, rel_alt=height), echo=False)
         lat, lon = offset_latlon(47.0, 8.0, north, east)
         place = {"lat": lat, "lon": lon, "distance_m": math.hypot(north, east), "bearing_deg": 0.0, "azimuth_deg": 0.0, "depression_deg": 20.0,
                  "pixel": (0, 0), "sigma_m": 1.5}

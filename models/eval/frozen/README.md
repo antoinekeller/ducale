@@ -4,7 +4,8 @@
 regenerated and never trained on**, so scores from different model versions can be compared. Before this existed
 the test set was regenerated with every data change, which made versions hard to compare.
 
-- It is what `generate_dataset.py` writes as `test.jsonl` with the default seed (same generator, deterministic); the
+- It was written once by `generate_dataset.py` as `test.jsonl` with the default seed and `--langs en,fr` (an older version of the generator: the templates and
+  the default language have changed since, so a new run does not reproduce it; the sha256 check is the guard); the
   per-kind counts match the v9 evaluation, including 64 rows tagged `novel_noun`.
 - `test_v1.sha256` pins the file. `tests/test_llm_dataset.py` fails if it changes.
 - `generate_dataset.py --frozen models/eval/frozen/test_v1.jsonl` keeps these exact prompts out of train and val

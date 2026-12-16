@@ -2,7 +2,7 @@
 
 **D**rone **U**nderstanding **C**ommands, **A**nalysing **L**ive **E**nvironment (and an anagram of Claude).
 
-A prompt menu for a PX4 drone with a Jetson Orin Nano on board. Type a sentence in English or French:
+A prompt menu for a PX4 drone with a Jetson Orin Nano on board. Type a sentence in English (the model is trained on English only since 2026-12-13; French input is a guess for it, see `docs/llm-training.md`):
 
 ```
 > zoom on the car                the camera finds the car and zooms on it
@@ -23,7 +23,7 @@ the line-by-line prompt). See `docs/architecture.md` for the plan.
 ```
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt    # once, on the laptop (about 5.6 GB with torch)
 ln -s "$PWD/ducale/bin/ducale" ~/.local/bin/ducale                          # once: then just type `ducale`
-scripts/thor.sh pull qwen05_v21                                              # once: the Qwen model into models/runs/ (git-ignored)
+scripts/thor.sh pull qwen05_v22                                              # once: the Qwen model into models/runs/ (git-ignored)
 ducale                      # finds the PX4 (SITL on UDP 14540, or the Jetson's) and the camera API by itself, in about 2 s,
                             # and keeps looking for whatever is missing: start the simulator or the drone before or after
 ducale --dry-run            # nothing connected: simulated vehicle and camera
@@ -39,6 +39,9 @@ models/            the drone-command model: dataset generator, LoRA training, ev
 platform/jetson/   what is deployed on the Jetson: camera/RTSP, VLM + LLM server, vision API, mavlink-router, network
 scripts/           deploy.sh + manifest.sh (laptop to Jetson), thor.sh (laptop to the training box)
 tools/calibration/ camera calibration: the checkerboard, the estimation, the result (intrinsics_3840x2160.json)
+tools/geolocate/   check_live.py: the geolocation against the live link (read-only)
+tools/mavlink/     peek.py: look at the MAVLink traffic without sending anything
+tools/tracker_replay/ replay a recorded flight through the tracker (offline)
 tests/             offline tests, no hardware needed
 docs/              architecture, api, ducale, testing, drone-ai, llm-training, zoom-api, vision-api, vlm-speed, network, calibration
 ```

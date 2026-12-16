@@ -29,7 +29,7 @@ ducale
 It listens for a PX4 heartbeat on UDP 14540 for about 2 s, finds no camera API, and says so in the header; start the
 simulator before or after, ducale notices within a few seconds. With no camera, a plan with a camera call is refused before
 anything moves, so a "zoom" cannot half-run (`--no-camera` just stops it looking for one). The model runs on
-the laptop GPU (`--llm local`, the default: 50 to 300 ms a command) from `models/runs/qwen05_v21/merged`, or from `$DRONE_MODEL`;
+the laptop GPU (`--llm local`, the default: 50 to 300 ms a command) from `models/runs/qwen05_v22/merged`, or from `$DRONE_MODEL`;
 `--llm none` types JSON by hand instead.
 
 Before connecting, make sure nothing else listens on UDP 14540 that you did not mean to command (`ss -lun | grep 14540`):
@@ -45,13 +45,12 @@ ducale
 ```
 
 or on the Jetson itself, with the Qwen that runs there: `ssh nano-usb`, then `ducale`. With no drone connected only the camera commands run (`--no-drone` skips looking for one). Try "zoom x2", "zoom out",
-"zoom sur les fleurs", "find a person and zoom on it" (`zoomon the person`): when nothing is found the camera view is not
+"zoom on the flowers", "find a person and zoom on it" (`zoomon the person`): when nothing is found the camera view is not
 moved, and the step ends with `FAILED: HTTP 404 ... no 'person' found`.
 
 ## Status
 
-Neither interactive mode has been exercised by me: no simulator was running and the Jetson was off. What is verified is the
-offline part: the same pipeline on the simulated vehicle (a mission of takeoff, body-frame moves, rotation, altitude and
+The offline part (this suite) runs the same pipeline on the simulated vehicle (a mission of takeoff, body-frame moves, rotation, altitude and
 landing was checked there, and it caught a deliberately swapped forward/right), and the camera client's 404 handling
 against a throw-away stand-in. Scripted flight tests against SITL and live camera tests were written and then removed,
 by decision: you test by running `ducale`.
