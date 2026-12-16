@@ -87,6 +87,18 @@ class Page(unittest.TestCase):
         self.assertEqual([s["name"] for s in d["services"]][:2], ["video-streaming", "drone-ai"])
         self.assertIn("error", d["monitor"])                        # no wifi-monitor module given here: the page says so instead of failing
 
+    def test_the_camera_page_has_the_buttons_and_every_page_the_same_tabs(self):
+        code, ctype, body = self.get("/camera")
+        self.assertEqual((code, ctype.split(";")[0]), (200, "text/html"))
+        for needle in (b'id="start"', b'id="stop"', b"/camera/record"):
+            self.assertIn(needle, body)
+        self.assertEqual(self.get("/camera/")[2], body)
+        for path, tab in (("/", b'<a class="on" href="/">Status'), ("/camera", b'<a class="on" href="/camera">Camera'), ("/docs", b'<a class="on" href="/docs">API')):
+            html = self.get(path)[2]
+            self.assertIn(tab, html, path)
+            self.assertEqual(html.count(b'class="on"'), 1, path)
+            self.assertIn(b'href="/camera">Camera', html, path)
+
     def test_unknown_paths_are_404_and_nothing_can_be_changed(self):
         with self.assertRaises(urllib.error.HTTPError) as cm:
             self.get("/nope")
@@ -174,7 +186,7 @@ class Docs(unittest.TestCase):
             code, _, data = self.call("/swagger-ui/" + name)
             self.assertEqual(code, 200, name)
             self.assertGreater(len(data), 10)
-        self.assertIn(b'href="docs"', self.call("/")[2])             # the Status tab links to the API tab
+        self.assertIn(b'href="/docs"', self.call("/")[2])             # the Status tab links to the API tab
 
     def test_only_the_listed_swagger_files_are_served(self):
         for path in ("/swagger-ui/../webserver.py", "/swagger-ui/..%2fwebserver.py", "/swagger-ui/nope.js", "/swagger-ui/"):
@@ -203,7 +215,7 @@ class Docs(unittest.TestCase):
         self.assertEqual((code, h["Retry-After"], json.loads(body)["retry_after_s"]), (503, "7", 7))
 
     def test_only_camera_api_paths_are_forwarded(self):
-        for path in ("/camera/", "/camera/etc/passwd", "/camera/../view", "/camera/viewer", "/camera/track/other",
+        for path in ("/camera/etc/passwd", "/camera/../view", "/camera/viewer", "/camera/track/other",
                      "/camera/zoom_on", "/camera/find", "/camera/view/reset", "/camera/vlm/points", "/camera/vlm/last"):         # (removed routes)
             self.assertEqual(self.call(path)[0], 404, path)
         self.assertEqual(FakeCamera.seen, [])                        # nothing reached the camera API
@@ -237,6 +249,181 @@ class Docs(unittest.TestCase):
                 self.fail(f"{path} answered a client outside the allowed networks")
 
 
+class Videos(unittest.TestCase):
+    """The Camera tab's player: the recordings folder, listed and served read-only, with Range so that a <video> can seek."""
+
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+        import tempfile
+        cls.dir = tempfile.mkdtemp()
+        cls.shutil = shutil
+        cls.data = bytes(range(256)) * 40                                     # 10240 bytes
+        for name in ("2026-12-14_10-02-11", "2026-12-15_19-31-38"):
+            with open(os.path.join(cls.dir, name + ".mp4"), "wb") as f:
+                f.write(cls.data)
+        with open(os.path.join(cls.dir, "2026-12-15_19-31-38.events.jsonl"), "w") as f:
+            f.write('{"kind": "recording"}\n')
+        with open(os.path.join(cls.dir, "secret.txt"), "w") as f:
+            f.write("not a recording")
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), ns.make_handler(ns.Status(None, runner=Fake()), videos=cls.dir))
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.srv.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def get(self, path, headers=None):
+        req = urllib.request.Request(self.base + path, headers=headers or {})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers, e.read()
+
+    def test_the_list_is_newest_first_with_sizes_and_whether_events_exist(self):
+        code, _, body = self.get("/api/recordings")
+        rows = json.loads(body)
+        self.assertEqual([r["name"] for r in rows], ["2026-12-15_19-31-38", "2026-12-14_10-02-11"])
+        self.assertEqual([r["events"] for r in rows], [True, False])
+        self.assertEqual(rows[0]["mb"], 0.0)
+
+    def test_a_missing_folder_is_an_empty_list(self):
+        self.assertEqual(ns.list_recordings("/nonexistent/folder"), [])
+
+    def test_the_whole_file_is_served_as_video_with_range_support_announced(self):
+        code, h, body = self.get("/video/2026-12-15_19-31-38.mp4")
+        self.assertEqual((code, h["Content-Type"], h["Accept-Ranges"], body), (200, "video/mp4", "bytes", self.data))
+        self.assertNotIn("Content-Disposition", h)
+
+    def test_ranges_give_206_with_the_right_bytes(self):
+        code, h, body = self.get("/video/2026-12-15_19-31-38.mp4", {"Range": "bytes=100-199"})
+        self.assertEqual((code, h["Content-Range"], body), (206, "bytes 100-199/10240", self.data[100:200]))
+        code, h, body = self.get("/video/2026-12-15_19-31-38.mp4", {"Range": "bytes=10000-"})
+        self.assertEqual((code, body), (206, self.data[10000:]))
+        code, h, body = self.get("/video/2026-12-15_19-31-38.mp4", {"Range": "bytes=-50"})
+        self.assertEqual((code, body), (206, self.data[-50:]))
+
+    def test_a_range_outside_the_file_is_416(self):
+        code, h, _ = self.get("/video/2026-12-15_19-31-38.mp4", {"Range": "bytes=99999-"})
+        self.assertEqual((code, h["Content-Range"]), (416, "bytes */10240"))
+
+    def test_download_asks_the_browser_to_save_it(self):
+        code, h, _ = self.get("/video/2026-12-15_19-31-38.mp4?download=1")
+        self.assertEqual((code, h["Content-Disposition"]), (200, 'attachment; filename="2026-12-15_19-31-38.mp4"'))
+        code, h, body = self.get("/video/2026-12-15_19-31-38.events.jsonl")
+        self.assertEqual((code, h["Content-Type"], body), (200, "application/x-ndjson", b'{"kind": "recording"}\n'))
+
+    def test_only_recordings_are_served_nothing_else_in_the_folder_nor_outside_it(self):
+        for path in ("/video/secret.txt", "/video/..%2Fetc%2Fpasswd", "/video/../webserver.py", "/video/.hidden.mp4", "/video/nope.mp4", "/video/",
+                     "/video/%2e%2e/x.mp4", "/video/2026-12-15_19-31-38.mp4/x"):
+            self.assertEqual(self.get(path)[0], 404, path)
+
+    def test_nothing_can_be_written_through_it(self):
+        req = urllib.request.Request(self.base + "/video/x.mp4", data=b"x", method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            urllib.request.urlopen(req, timeout=5)
+        self.assertEqual(cm.exception.code, 405)
+
+    def test_parse_range(self):
+        self.assertIsNone(ns.parse_range(None, 100))
+        self.assertIsNone(ns.parse_range("bytes=0-1,5-6", 100))               # several ranges: the whole file is sent
+        self.assertEqual(ns.parse_range("bytes=10-500", 100), (10, 99))
+        self.assertEqual(ns.parse_range("bytes=-0", 100), "bad")
+        self.assertEqual(ns.parse_range("bytes=50-10", 100), "bad")
+
+
+class DeleteVideo(unittest.TestCase):
+    """DELETE /video/<name>.mp4 (the Camera tab's bin icon): removes the video and its events file, never the one being recorded."""
+
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        for n in ("a.mp4", "a.events.jsonl", "b.mp4", "secret.txt"):
+            with open(os.path.join(self.dir, n), "w") as f:
+                f.write("x")
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), ns.make_handler(ns.Status(None, runner=Fake()), videos=self.dir))
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.srv.server_port}"
+
+    def tearDown(self):
+        import shutil
+        self.srv.shutdown()
+        self.srv.server_close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def delete(self, path):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(self.base + path, method="DELETE"), timeout=5) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    def test_deletes_the_video_and_its_events_file_only(self):
+        self.assertEqual(self.delete("/video/a.mp4"), 200)
+        self.assertEqual(sorted(os.listdir(self.dir)), ["b.mp4", "secret.txt"])
+
+    def test_missing_and_non_video_and_traversal_names_are_refused(self):
+        self.assertEqual(self.delete("/video/zzz.mp4"), 404)
+        self.assertEqual(self.delete("/video/secret.txt"), 404)
+        self.assertEqual(self.delete("/video/a.events.jsonl"), 404)
+        self.assertEqual(self.delete("/video/..%2Fx.mp4"), 404)
+        self.assertEqual(self.delete("/api/status"), 405)
+        self.assertEqual(len(os.listdir(self.dir)), 4)
+
+    def test_the_video_being_recorded_is_refused(self):
+        class Cam(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = b'{"active": true, "name": "b"}'
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        cam = ThreadingHTTPServer(("127.0.0.1", 0), Cam)
+        threading.Thread(target=cam.serve_forever, daemon=True).start()
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), ns.make_handler(ns.Status(None, runner=Fake()),
+                                                                      camera=f"http://127.0.0.1:{cam.server_port}", videos=self.dir))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            for name, code in (("b", 409), ("a", 200)):
+                req = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}/video/{name}.mp4", method="DELETE")
+                try:
+                    with urllib.request.urlopen(req, timeout=5) as r:
+                        got = r.status
+                except urllib.error.HTTPError as e:
+                    got = e.code
+                self.assertEqual(got, code)
+        finally:
+            srv.shutdown(); srv.server_close(); cam.shutdown(); cam.server_close()
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "b.mp4")))
+
+
+class RecordDir(unittest.TestCase):
+    def test_the_env_wins_then_the_nvme_when_writable_then_the_card(self):
+        import unittest.mock as mock
+        with mock.patch.dict(os.environ, {"DUCALE_RECORD_DIR": "/somewhere"}):
+            self.assertEqual(ns.record_dir(), "/somewhere")
+        env = {k: v for k, v in os.environ.items() if k != "DUCALE_RECORD_DIR"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            with mock.patch.object(ns.os, "access", lambda p, m: p == "/data/video"):
+                self.assertEqual(ns.record_dir(), "/data/video")
+            with mock.patch.object(ns.os, "access", lambda p, m: False):
+                self.assertEqual(ns.record_dir(), "/home/nano/video")
+
+    def test_it_is_the_same_rule_as_the_video_service(self):
+        root = os.path.join(HERE, "..", "platform", "jetson", "services", "video-streaming", "video-rtsp.py")
+        with open(root) as f:
+            src = f.read()
+        self.assertIn('RECORD_DIR_NVME, RECORD_DIR_CARD = "/data/video", "/home/nano/video"', src)
+        self.assertIn('os.environ.get("DUCALE_RECORD_DIR") or (RECORD_DIR_NVME if os.access(RECORD_DIR_NVME, os.W_OK) else RECORD_DIR_CARD)', src)
+
+
 class Spec(unittest.TestCase):
     """The spec cannot rot: a route in the code and not in openapi.yaml (or the other way round) fails here."""
     ROOT = os.path.join(HERE, "..", "platform", "jetson", "services")
@@ -264,6 +451,12 @@ class Spec(unittest.TestCase):
         code, doc = self.routes_in_the_code(), set(self.spec["paths"])
         self.assertEqual(code - doc, set(), "in the code, not in openapi.yaml")
         self.assertEqual(doc - code, set(), "in openapi.yaml, not in the code")
+
+    def test_every_documented_path_can_be_forwarded_and_nothing_else_of_the_recorder(self):
+        for path in self.spec["paths"]:
+            self.assertTrue(ns.CAMERA_PATHS.match(path), path)
+        for path in ("/record/delete", "/record/start/x", "/recordings"):
+            self.assertFalse(ns.CAMERA_PATHS.match(path), path)
 
     def test_every_reference_resolves_and_every_operation_has_a_unique_id(self):
         text = json.dumps(self.spec)

@@ -7,7 +7,7 @@ info:
   title: Drone camera API (video service + VLM)
   version: '2026-12-15'
   description: |-
-    The camera side of the drone, all on **port 8080** of the Jetson: the virtual zoom (`/view`, `/snapshot`), the on-board tracker (`/track`) and the VLM calls (`/vlm/*`, which the video service forwards to the vision service on 127.0.0.1:8090).
+    The camera side of the drone, all on **port 8080** of the Jetson: the virtual zoom (`/view`, `/snapshot`), the on-board tracker (`/track`), its recording (`/record`) and the VLM calls (`/vlm/*`, which the video service forwards to the vision service on 127.0.0.1:8090).
 
     Accepted only from localhost, the hotspot (10.42.0.0/24) and the USB link (192.168.55.0/24); other clients get 403. No authentication.
 
@@ -22,6 +22,8 @@ tags:
   description: 'The virtual zoom: a 16:9 window of the 3840x2160 frame, scaled to the stream''s fixed 1280x720.'
 - name: tracking
   description: 'The on-board tracker: follows a box on the pipeline''s own frames and moves the crop itself.'
+- name: recording
+  description: 'Record the whole field of view to the Jetson''s disk as an MP4, to replay a tracking with another tracker.'
 - name: vlm
   description: moondream2 questions about a camera image (one job at a time).
 paths:
@@ -262,6 +264,67 @@ paths:
                     type: string
                     nullable: true
                 additionalProperties: true
+  /record:
+    get:
+      tags:
+      - recording
+      summary: State of the recording, and the last recordings
+      operationId: recordStatus
+      responses:
+        '200':
+          description: The state, and the newest recordings in the Jetson's folder.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordStatus'
+        '503':
+          description: The video pipeline is not ready, or the recorder is not installed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /record/start:
+    post:
+      tags:
+      - recording
+      summary: Start recording the whole field of view
+      operationId: recordStart
+      description: |-
+        Writes the whole field of view (the crop never moves), in colour at 1280x720 (`DUCALE_RECORD_W`/`_H`), H.264, to `DATE.mp4` (the date and time it started, like the ducale logs: `2026-12-15_19-31-38.mp4`), a plain MP4 with the real time of every picture, and the tracker's events to `DATE.events.jsonl` (the box the VLM found, `started`, `lost`, `stopped`), in the Jetson's recordings folder (`/data/video` (the NVMe; `~/video` when it is missing)). The pictures can then be replayed through any tracker (MIL, KCF, CSRT) to compare them (`tools/tracker_replay/replay.py`). Format: `ducale/recording.py`.
+
+        Stops by itself when the disk is nearly full (1 GB left) or after the maximum length (20 minutes). The encoder (x264, 2 threads) runs on the CPU, so a recording is refused (409) while a tracking runs.
+      responses:
+        '200':
+          description: The state, now recording.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordStatus'
+        '409':
+          description: A tracking is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Already recording, not enough disk space, or the pipeline is not ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /record/stop:
+    post:
+      tags:
+      - recording
+      summary: Stop the recording
+      operationId: recordStop
+      responses:
+        '200':
+          description: The summary of the recording (frames, size), or the state with a note when nothing was recording.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordStatus'
   /vlm/encode:
     post:
       tags:
@@ -767,6 +830,43 @@ components:
           description: 'optional: also zoom on the object, as the first move, over this many seconds'
       required:
       - box
+      additionalProperties: true
+    RecordStatus:
+      type: object
+      properties:
+        active:
+          type: boolean
+        name:
+          type: string
+          nullable: true
+        seconds:
+          type: number
+          nullable: true
+        frames:
+          type: integer
+        dropped:
+          type: integer
+          description: Pictures skipped because the writer could not keep up.
+        mb:
+          type: number
+        free_mb:
+          type: number
+          nullable: true
+        max_s:
+          type: number
+        reason:
+          type: string
+          nullable: true
+          description: Why the last recording ended.
+        recordings:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              mb:
+                type: number
       additionalProperties: true
     TrackStatus:
       type: object

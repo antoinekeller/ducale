@@ -35,9 +35,52 @@ CAMERA_PORT = 8080
 PROXY_TIMEOUT = 120.0                                    # a VLM job can take a while
 ALLOWED_NETS = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "10.42.0.0/24", "192.168.55.0/24")]    # the same rule as the video API
 # what /camera/... may reach: exactly the routes of openapi.yaml (a test compares that file with the code)
-CAMERA_PATHS = re.compile(r"^/(view|snapshot|track(/(prepare|start|stop))?|vlm/(query|detect|encode|health))$")
+CAMERA_PATHS = re.compile(r"^/(view|snapshot|track(/(prepare|start|stop))?|record(/(start|stop))?|vlm/(query|detect|encode|health))$")
+def record_dir():
+    """Where the video service writes its recordings (read-only here): the same rule as video-rtsp.py: DUCALE_RECORD_DIR, else /data/video (NVMe) when
+    nano can write it, else ~/video."""
+    return os.environ.get("DUCALE_RECORD_DIR") or ("/data/video" if os.access("/data/video", os.W_OK) else "/home/nano/video")
+
+
+
+VIDEO_FILE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.(mp4|events\.jsonl)$")      # the only names /video/<name> serves: no slash, no leading dot
+VIDEO_TYPES = {"mp4": "video/mp4", "jsonl": "application/x-ndjson"}
+CHUNK = 256 * 1024
 STATIC = {"swagger-ui-bundle.js": "application/javascript", "swagger-ui.css": "text/css", "LICENSE": "text/plain", "NOTICE": "text/plain",
           "swagger-ui-bundle.js.LICENSE.txt": "text/plain"}
+def list_recordings(folder=None):
+    """The recordings in the folder, newest first: name (the date), size in MB, whether its events file is there."""
+    folder = folder or record_dir()
+    try:
+        names = [n for n in os.listdir(folder) if n.endswith(".mp4") and VIDEO_FILE.match(n)]
+    except OSError:
+        return []
+    out = []
+    for n in names:
+        try:
+            st = os.stat(os.path.join(folder, n))
+        except OSError:
+            continue
+        base = n[:-4]
+        out.append({"name": base, "mb": round(st.st_size / 1e6, 1), "mtime": int(st.st_mtime),
+                    "events": os.path.exists(os.path.join(folder, base + ".events.jsonl"))})
+    return sorted(out, key=lambda r: r["name"], reverse=True)
+
+
+def parse_range(header, size):
+    """A `Range: bytes=a-b` header -> (first, last) inclusive; None when there is no usable single range (the whole file is then sent);
+    "bad" when the range lies outside the file (416)."""
+    m = re.match(r"^bytes=(\d*)-(\d*)$", (header or "").strip())
+    if not m or (m.group(1) == "" and m.group(2) == ""):
+        return None
+    if m.group(1) == "":                                   # the last N bytes
+        n = int(m.group(2))
+        return (max(0, size - n), size - 1) if n > 0 else "bad"
+    first = int(m.group(1))
+    last = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+    return (first, last) if first <= last and first < size else "bad"
+
+
 GPU_LOAD = "/sys/devices/platform/gpu.0/load"            # 0..1000 (per mille)
 CACHE_S = 1.5                                            # several browsers at once share one sample
 # the services that make the drone work, in the order they matter (the others are shown only when they have failed)
@@ -161,7 +204,7 @@ h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)
 table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:2px 8px 2px 0;font-weight:400;white-space:nowrap}th{color:var(--dim)}
 .err{color:var(--bad)}
 </style></head><body>
-<header><h1>webserver</h1><nav><a class="on" href="./">Status</a><a href="docs">API</a></nav><span id="sub">loading…</span></header>
+<header><h1>webserver</h1><!--NAV--><span id="sub">loading…</span></header>
 <main>
 <section><h2>System</h2><div id="sys"></div></section>
 <section><h2>CPU cores</h2><div id="cores"></div></section>
@@ -224,7 +267,7 @@ nav{display:flex;gap:4px}nav a{color:var(--dim);text-decoration:none;padding:3px
 #swagger{filter:invert(90%) hue-rotate(180deg);background:#fff;margin:14px 18px;border-radius:8px}
 #swagger .swagger-ui .microlight{filter:invert(100%) hue-rotate(180deg)}
 </style></head><body>
-<header><h1>webserver</h1><nav><a href="./">Status</a><a class="on" href="docs">API</a></nav></header>
+<header><h1>webserver</h1><!--NAV--></header>
 <div id="swagger"></div>
 <script src="swagger-ui/swagger-ui-bundle.js"></script>
 <script>
@@ -241,7 +284,109 @@ def allowed(ip, nets=ALLOWED_NETS):
     return any(addr in n for n in nets)
 
 
-def make_handler(status, camera=CAMERA_API, assets=None, nets=ALLOWED_NETS):
+CAMERA_PAGE = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>webserver - camera</title>
+<style>
+:root{color-scheme:dark;--bg:#1a1a1a;--card:#242424;--line:#333;--text:#e6e6e6;--dim:#999;--accent:#d77757;--ok:#5fb878;--warn:#e0a23c;--bad:#e5534b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}
+header{display:flex;gap:12px;align-items:baseline;padding:14px 18px;border-bottom:1px solid var(--line)}
+h1{font-size:16px;margin:0;color:var(--accent)}header span{color:var(--dim)}
+nav{display:flex;gap:4px}nav a{color:var(--dim);text-decoration:none;padding:3px 10px;border-radius:5px}nav a.on{color:var(--text);background:var(--card);border:1px solid var(--line)}nav a:hover{color:var(--text)}
+main{display:grid;grid-template-columns:1fr;gap:14px;padding:14px 18px;max-width:900px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 0 10px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:2px 0}.row b{font-weight:600}.dim{color:var(--dim)}.err{color:var(--bad)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:var(--dim)}.rec{background:var(--bad);animation:p 1s infinite}
+@keyframes p{50%{opacity:.3}}
+.btns{display:flex;gap:10px;margin:12px 0 6px}
+button{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 16px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}button:disabled{opacity:.4;cursor:default}
+table{border-collapse:collapse}td{padding:2px 22px 2px 0;white-space:nowrap}
+a{color:var(--accent)}a.icon{color:var(--dim);display:inline-flex;vertical-align:middle;padding:2px}a.icon:hover{color:var(--accent)}
+</style></head><body>
+<header><h1>webserver</h1><!--NAV--><span id="sub"></span></header>
+<main>
+<section><h2>Recording</h2>
+<div id="state"></div>
+<div class="btns"><button id="start">Start recording</button><button id="stop">Stop recording</button></div>
+<div id="msg" class="dim"></div></section>
+<section><h2>Recordings on the Jetson</h2><div id="files"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function row(k,v,cls){const r=el('div','row');r.append(el('span','dim',k),el('b',cls||'',v));return r}
+const mmss=s=>{s=Math.round(s||0);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+function render(d){
+  const head=el('div','row'),dot=el('span','dot'+(d.active?' rec':''));
+  head.append(el('span','',''),el('b','',d.active?'recording':'not recording'));head.firstChild.append(dot,d.active?d.name:'');
+  const kids=[head];
+  if(d.active)kids.push(row('time',mmss(d.seconds)+' / '+mmss(d.max_s)),row('frames',d.frames),row('size',Number(d.mb).toFixed(1)+' MB'),row('dropped',d.dropped,d.dropped?'err':''));
+  else if(d.reason&&d.name)kids.push(row('last: '+d.name,d.frames+' frames, '+d.mb+' MB'),el('div','dim','ended: '+d.reason));
+  kids.push(row('disk free',d.free_mb==null?'–':(d.free_mb/1000).toFixed(1)+' GB'));
+  $('state').replaceChildren(...kids);
+  $('start').disabled=d.active;$('stop').disabled=!d.active;
+  recording=d.active?d.name:null;
+  $('sub').textContent=new Date().toLocaleTimeString();
+}
+let recording=null;
+function link(text,href,extra){const a=el('a','',text);a.href=href;if(extra)a.download='';return a}
+function play(name){
+  const v=document.createElement('video');v.src='/video/'+name+'.mp4';v.controls=true;v.autoplay=true;
+  v.style.cssText='position:fixed;inset:0;width:100%;height:100%;background:#000;z-index:10';
+  const close=()=>{document.removeEventListener('keydown',esc);v.pause();v.removeAttribute('src');v.load();v.remove()};
+  const esc=e=>{if(e.key==='Escape')close()};
+  document.addEventListener('keydown',esc);
+  v.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)close()});
+  v.addEventListener('webkitendfullscreen',close);
+  document.body.append(v);
+  if(v.requestFullscreen)v.requestFullscreen().catch(()=>{});else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();
+  v.play().catch(()=>{});
+}
+const ICON_DL='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>';
+const ICON_DEL='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+async function del(name){
+  if(!confirm('Delete '+name+'.mp4 ?'))return;
+  try{const r=await fetch('/video/'+name+'.mp4',{method:'DELETE',cache:'no-store'});
+    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||r.status)}
+    $('msg').className='dim';$('msg').textContent='';await files()}
+  catch(e){$('msg').className='err';$('msg').textContent='delete: '+e.message}
+}
+function renderFiles(list){
+  const t=el('table');
+  list.forEach(f=>{const r=el('tr'),a=el('a','act',f.name+'.mp4');a.href='#';a.onclick=e=>{e.preventDefault();play(f.name)};
+    const c1=el('td'),c2=el('td','dim',Number(f.mb).toFixed(1)+' MB'),c3=el('td'),c4=el('td');
+    c1.append(a);if(f.name===recording)c1.append('  (recording)');
+    const d=el('a','icon');d.href='/video/'+f.name+'.mp4?download=1';d.download='';d.title='download';d.setAttribute('aria-label','download '+f.name+'.mp4');d.innerHTML=ICON_DL;c3.append(d);
+    const x=el('a','icon');x.href='#';x.title='delete';x.setAttribute('aria-label','delete '+f.name+'.mp4');x.innerHTML=ICON_DEL;
+    if(f.name===recording){x.style.opacity='.3';x.style.pointerEvents='none'}else x.onclick=e=>{e.preventDefault();del(f.name)};
+    c4.append(x);
+    r.append(c1,c2,c3,c4);t.append(r)});
+  $('files').replaceChildren(list.length?t:el('div','dim','none yet'));
+}
+async function files(){try{const r=await fetch('/api/recordings',{cache:'no-store'});renderFiles(await r.json())}catch(e){}}
+async function call(method,path){
+  const r=await fetch('/camera/record'+path,{method,cache:'no-store',headers:{'Content-Type':'application/json'},body:method==='POST'?'{}':undefined});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);return d}
+async function tick(){try{render(await call('GET',''));$('msg').textContent=''}catch(e){$('msg').textContent=e.message;$('msg').className='err'}}
+async function act(path){$('msg').className='dim';$('msg').textContent='…';try{await call('POST',path)}catch(e){$('msg').className='err';$('msg').textContent=e.message;return}await tick();await files()}
+$('start').onclick=()=>act('/start');$('stop').onclick=()=>act('/stop');
+tick();files();setInterval(tick,1000);setInterval(files,3000);
+</script></body></html>
+"""
+
+NAV = [("Status", "/"), ("Camera", "/camera"), ("API", "/docs")]
+
+
+def page(html, on):
+    """The page with the tab bar (the same on every page; `on` is the name of the current tab)."""
+    links = ['<a%s href="%s">%s</a>' % (' class="on"' if n == on else "", h, n) for n, h in NAV]
+    nav = "<nav>" + "".join(links) + "</nav>"
+    return html.replace("<!--NAV-->", nav).encode()
+
+
+def make_handler(status, camera=CAMERA_API, assets=None, nets=ALLOWED_NETS, videos=None):
     assets = assets or assets_dir()
 
     class Handler(BaseHTTPRequestHandler):
@@ -270,6 +415,78 @@ def make_handler(status, camera=CAMERA_API, assets=None, nets=ALLOWED_NETS):
             except OSError:
                 return self._json(404, {"error": "not found"})
             self._send(200, data, ctype)
+
+        def _video(self, path, query):
+            """GET /video/<name>.mp4 or .events.jsonl from the recordings folder: read-only, with Range (a <video> seeks with it), ?download=1 to save."""
+            name = path[len("/video/"):]
+            if not VIDEO_FILE.match(name):
+                return self._json(404, {"error": "not found"})
+            full = os.path.join(videos or record_dir(), name)
+            try:
+                f = open(full, "rb")
+            except OSError:
+                return self._json(404, {"error": "not found"})
+            with f:
+                size = os.fstat(f.fileno()).st_size
+                rng = parse_range(self.headers.get("Range"), size)
+                if rng == "bad":
+                    return self._send(416, b"", "text/plain", [("Content-Range", f"bytes */{size}")])
+                first, last = rng if rng else (0, size - 1)
+                length = max(0, last - first + 1)
+                self.send_response(206 if rng else 200)
+                self.send_header("Content-Type", VIDEO_TYPES[name.rsplit(".", 1)[1]])
+                self.send_header("Content-Length", str(length))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Cache-Control", "no-store")
+                if rng:
+                    self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+                if "download=1" in query.split("&"):
+                    self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+                self.end_headers()
+                f.seek(first)
+                left = length
+                try:
+                    while left > 0:
+                        data = f.read(min(CHUNK, left))
+                        if not data:
+                            break
+                        self.wfile.write(data)
+                        left -= len(data)
+                except (BrokenPipeError, ConnectionResetError):          # the browser closed the video (seeked elsewhere)
+                    pass
+
+        def _delete_video(self, path):
+            """DELETE /video/<name>.mp4: removes the recording and its events file. 409 for the one being recorded now."""
+            name = path[len("/video/"):]
+            if not (VIDEO_FILE.match(name) and name.endswith(".mp4")):
+                return self._json(404, {"error": "not found"})
+            base = name[:-4]
+            try:
+                with urllib.request.urlopen(camera + "/record", timeout=2) as r:
+                    state = json.loads(r.read())
+                if state.get("active") and state.get("name") == base:
+                    return self._json(409, {"error": "this video is being recorded: stop the recording first"})
+            except Exception:
+                pass                                              # the video service does not answer: nothing is being recorded
+            folder = videos or record_dir()
+            try:
+                os.remove(os.path.join(folder, name))
+            except FileNotFoundError:
+                return self._json(404, {"error": "not found"})
+            except OSError as e:
+                return self._json(500, {"error": "could not delete: %s" % (e.strerror or e)})
+            try:
+                os.remove(os.path.join(folder, base + ".events.jsonl"))
+            except OSError:
+                pass
+            self._json(200, {"deleted": name})
+
+        def do_DELETE(self):
+            if not allowed(self.client_address[0], nets):
+                return self._json(403, {"error": "forbidden"})
+            if self.path.split("?")[0].startswith("/video/"):
+                return self._delete_video(self.path.split("?")[0])
+            self._json(405, {"error": "only DELETE /video/<name>.mp4 is allowed"})
 
         def _camera(self, method):
             """Forward /camera/<path> to the video service as the same request, so that the API tab's "Try it out" is same-origin."""
@@ -305,11 +522,13 @@ def make_handler(status, camera=CAMERA_API, assets=None, nets=ALLOWED_NETS):
         def do_GET(self):
             if not allowed(self.client_address[0], nets):
                 return self._json(403, {"error": "forbidden"})
-            path = self.path.split("?")[0]
+            path, _, query = self.path.partition("?")
             if path in ("/", "/index.html"):
-                return self._send(200, PAGE.encode(), "text/html; charset=utf-8")
+                return self._send(200, page(PAGE, "Status"), "text/html; charset=utf-8")
             if path in ("/docs", "/docs/"):
-                return self._send(200, DOCS.encode(), "text/html; charset=utf-8")
+                return self._send(200, page(DOCS, "API"), "text/html; charset=utf-8")
+            if path in ("/camera", "/camera/"):
+                return self._send(200, page(CAMERA_PAGE, "Camera"), "text/html; charset=utf-8")
             if path == "/openapi.yaml":
                 return self._file(os.path.join(assets, "openapi.yaml"), "application/yaml; charset=utf-8")
             if path.startswith("/swagger-ui/") and path[len("/swagger-ui/"):] in STATIC:        # an exact list of names: no path can climb out
@@ -317,6 +536,10 @@ def make_handler(status, camera=CAMERA_API, assets=None, nets=ALLOWED_NETS):
                 return self._file(os.path.join(assets, "swagger-ui", name), STATIC[name])
             if path == "/api/status":
                 return self._send(200, json.dumps(status.get()).encode(), "application/json")
+            if path == "/api/recordings":
+                return self._send(200, json.dumps(list_recordings(videos or None)).encode(), "application/json")
+            if path.startswith("/video/"):
+                return self._video(path, query)
             if path == "/health":
                 return self._send(200, b"ok", "text/plain")
             if path.startswith("/camera/"):
@@ -328,7 +551,7 @@ def make_handler(status, camera=CAMERA_API, assets=None, nets=ALLOWED_NETS):
                 return self._json(403, {"error": "forbidden"})
             if self.path.startswith("/camera/"):
                 return self._camera("POST")
-            self._json(405, {"error": "the page is read-only; only /camera/... takes a POST"})
+            self._json(405, {"error": "only /camera/... takes a POST"})
 
     return Handler
 
