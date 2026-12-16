@@ -442,7 +442,7 @@ The log is for replaying a session in a test and for collecting the phrasings yo
 ## Adding a tool
 
 1. Write one `Tool(...)` in the right file of `ducale/tools/` and `register` it: its arguments, how the model writes it
-   (a builder from `ducale/compact.py`), its `check()` for the safety gate, its plan text, its `run()`, one or two
+   (a builder from `ducale/tools/compact.py`), its `check()` for the safety gate, its plan text, its `run()`, one or two
    examples and a note.
 2. `python3 scripts/gen_docs.py` regenerates the table above. `tests/test_registry.py` already checks every tool it finds: complete
    definition, `run()` arguments matching the declared ones, unique verbs, examples that decode, validate and encode

@@ -4,7 +4,7 @@ import re
 import time
 
 from .. import zoom as zm
-from ..compact import noargs, numbers, text, word
+from .compact import noargs, numbers, text, word
 from ..errors import CameraError, ExecError
 from ..geometry import ne_between, offset_latlon
 from ..registry import Arg, Compact, Tool, register

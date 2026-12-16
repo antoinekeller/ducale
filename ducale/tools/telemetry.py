@@ -2,7 +2,7 @@
 import datetime
 import math
 
-from ..compact import word
+from .compact import word
 from ..errors import ExecError
 from ..geometry import ne_between
 from ..registry import Arg, Tool, register

@@ -5,7 +5,7 @@ run() gets the Executor (link, camera, speed, wait(), go()) and returns the line
 import math
 import time
 
-from ..compact import fmt, need, noargs, num, numbers, optional_number
+from .compact import fmt, need, noargs, num, numbers, optional_number
 from ..errors import ExecError
 from ..executor import shrinking
 from ..geometry import angle_diff, body_to_ne, ne_between, offset_latlon

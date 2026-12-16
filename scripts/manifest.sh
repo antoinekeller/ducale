@@ -90,7 +90,7 @@ MANIFEST=(
   "ducale|ducale/tui/turn.py|/home/nano/drone-ai/ducale/tui/turn.py|664|nano"
   "ducale|ducale/tui/narration.py|/home/nano/drone-ai/ducale/tui/narration.py|664|nano"
   "ducale|ducale/registry.py|/home/nano/drone-ai/ducale/registry.py|664|nano"
-  "ducale|ducale/compact.py|/home/nano/drone-ai/ducale/compact.py|664|nano"
+  "ducale|ducale/tools/compact.py|/home/nano/drone-ai/ducale/tools/compact.py|664|nano"
   "ducale|ducale/tools/__init__.py|/home/nano/drone-ai/ducale/tools/__init__.py|664|nano"
   "ducale|ducale/tools/flight.py|/home/nano/drone-ai/ducale/tools/flight.py|664|nano"
   "ducale|ducale/tools/camera.py|/home/nano/drone-ai/ducale/tools/camera.py|664|nano"

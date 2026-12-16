@@ -1,5 +1,5 @@
 """Control calls: the model says it cannot or should not act. They never execute; the agent stops the whole plan."""
-from ..compact import mapped
+from .compact import mapped
 from ..registry import Arg, Tool, register
 
 CLARIFY_REASONS = ["missing_distance", "missing_angle", "missing_altitude", "missing_speed", "missing_target",

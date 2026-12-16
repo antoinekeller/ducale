@@ -2,7 +2,7 @@
 
 Each builder returns a registry.Compact: the verb(s), the usage line for the docs, and the encode/decode pair.
 The error messages are part of the user-visible behaviour (a malformed model output is shown with them)."""
-from .registry import Compact
+from ..registry import Compact
 
 
 def fmt(x):
