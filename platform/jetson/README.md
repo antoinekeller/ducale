@@ -19,7 +19,6 @@ services/
   vlm/               original fp16 server (vlm-server.py, no longer started) and vlm_api.py (used by
                      drone-ai)
   vision-api/        VLM over HTTP (query/detect/encode); 127.0.0.1:8090
-  image-server/      python http.server on :8000 serving /tmp (VLM images)
 network/             hotspot (hostapd/dnsmasq units), NAT + fast-fail route script
 tools/               memory probe and smoke test of the model server (run on the Jetson, not deployed)
 ```
@@ -28,7 +27,7 @@ tools/               memory probe and smoke test of the model server (run on the
 
 ```
 scripts/deploy.sh -d            # (from the repo root) what differs between repo and Jetson (no changes)
-scripts/deploy.sh               # install changed files for video mavlink clock wifi webserver journal watchdog vlm ai ducale vision image
+scripts/deploy.sh               # install changed files for video mavlink clock wifi webserver journal watchdog vlm ai ducale vision
 scripts/deploy.sh ai            # the model server (restarts drone-ai, ~90 s to reload)
 scripts/deploy.sh ducale        # the ducale package and its launcher (no restart)
 scripts/deploy.sh video         # only the video service

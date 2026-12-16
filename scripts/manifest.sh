@@ -107,7 +107,6 @@ MANIFEST=(
   "vision|platform/jetson/services/vision-api/vision-api.py|/usr/local/bin/vision-api.py|755|root"
   "vision|platform/jetson/services/vision-api/vision-api.service|/etc/systemd/system/vision-api.service|644|root"
 
-  "image|platform/jetson/services/image-server/image-server.service|/etc/systemd/system/image-server.service|644|root"
 
   "network|platform/jetson/network/hotspot.service|/etc/systemd/system/hotspot.service|644|root"
   "network|platform/jetson/network/hotspot-dhcp.service|/etc/systemd/system/hotspot-dhcp.service|644|root"
@@ -138,7 +137,6 @@ declare -A RESTART=(
   [qwen]="ducale"           # the model service: restarting it reloads the model (about 30 s)
   [bench]=""                # a tool run by hand
   [ducale]=""
-  [image]="image-server"
   [vision]="vision-api"
   [network]=""
 )

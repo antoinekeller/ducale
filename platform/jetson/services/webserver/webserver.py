@@ -85,7 +85,7 @@ GPU_LOAD = "/sys/devices/platform/gpu.0/load"            # 0..1000 (per mille)
 CACHE_S = 1.5                                            # several browsers at once share one sample
 # the services that make the drone work, in the order they matter (the others are shown only when they have failed)
 UNITS = ["video-streaming", "drone-ai", "mavlink-router", "mavlink-logger", "video-keepalive", "hotspot", "hotspot-dhcp", "hotspot-watchdog",
-         "hotspot-net-fix", "wifi-monitor", "clock-sync", "image-server", "webserver"]
+         "hotspot-net-fix", "wifi-monitor", "clock-sync", "webserver"]
 
 
 def load_monitor():
