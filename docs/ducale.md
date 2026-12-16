@@ -120,7 +120,7 @@ the two test setups (PX4 SITL without camera, the Jetson's camera and VLM withou
 
 ## The terminal UI
 
-`ducale` on a terminal opens a full-screen UI (`ducale/ui/tui.py`, built with the `textual` package). From the top:
+`ducale` on a terminal opens a full-screen UI (`ducale/tui/app.py` for the app, `tui/turn.py` for one turn of the conversation, `tui/narration.py` for the sentences; built with the `textual` package). From the top:
 
 ```
  ducale  ·  udpin:0.0.0.0:14540, no camera
@@ -135,7 +135,7 @@ the two test setups (PX4 SITL without camera, the Jetson's camera and VLM withou
 
 - Every prompt is a turn: how it was understood (the model's command and its latency), the plan with each step's status
   (`○` waiting, `▸` running, `✓` done, `✗` failed) and its result, or the safety gate's reasons for rejecting it.
-- The status bar shows the battery, then the flight mode and the status in words (`Position · Ready to fly`, `Hold · Flying`, `Orbit · Flying`, `Stabilized · Not ready`; `ducale/ui/status.py`), the GPS fix, the altitude, and with a camera the zoom
+- The status bar shows the battery, then the flight mode and the status in words (`Position · Ready to fly`, `Hold · Flying`, `Orbit · Flying`, `Stabilized · Not ready`; `ducale/tui/status.py`), the GPS fix, the altitude, and with a camera the zoom
   (and `tracking ...` while it follows something). The heading and a working VLM are not shown; the VLM appears only when it is not working (`VLM loading`, `VLM failed`, ...). It updates while a step is running (every poll of the executor), and once a second when idle.
 - **Esc or Ctrl-C holds the vehicle**: the running step stops waiting and the vehicle is put in hold, also when nothing
   is running. Ctrl-D on an empty line, or `/quit`, leaves; with text

@@ -3,7 +3,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-from ducale.ui import netlink
+from ducale.tui import netlink
 
 WIRELESS = """Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE
  face | tus | link level noise |  nwid  crypt   frag  retry   misc | beacon | 22

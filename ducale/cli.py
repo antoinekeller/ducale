@@ -12,7 +12,7 @@
 The model runs in-process by default (--llm local); --llm thor runs it on a remote GPU over SSH, an http URL uses the
 Jetson's endpoint. Lines starting with '{' skip the model. In the REPL: /quit exits. Ctrl-C during a flight command stops waiting and puts the drone in hold.
 
-On a terminal ducale opens the terminal UI (ducale/ui/tui.py, needs `textual`); piped input, --plain, or a missing textual
+On a terminal ducale opens the terminal UI (ducale/tui/app.py, needs `textual`); piped input, --plain, or a missing textual
 give the plain prompt below. This module wires things together and prints events (render); the logic is in ducale.agent.
 """
 import argparse
@@ -221,7 +221,7 @@ def main():
     if not os.path.exists(hist) and os.path.exists(old):
         shutil.copyfile(old, hist)
     if use_tui:
-        from .ui.tui import run_tui
+        from .tui.app import run_tui
         retry = {"drone": drone_candidates if look_for_drone else None, "camera": DEFAULT_CAMERAS if look_for_camera else None,
                  "seconds": a.connect_timeout, "every": 3.0, "first": 0.05}
         load = None if a.llm == "none" else (lambda: make_model(a.llm, a.model))

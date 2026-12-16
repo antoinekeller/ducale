@@ -37,7 +37,7 @@ On the Jetson the launcher is installed by `scripts/deploy.sh ducale` (`docs/duc
 ducale/            the product: command language, safety gate, executor, MAVLink + camera clients, CLI
   qwen/            the command model: where it runs (backends), the model, its CUDA graph, the model service
   onboard/         what the video service runs on the Jetson: the tracker that moves the crop, the recording
-  ui/              the terminal UI and its status bar and typing hints
+  tui/             the terminal UI (the app, one turn widget, the wording of steps) and its status bar and typing hints
 models/            the drone-command model: dataset generator, LoRA training, evaluation, frozen test set
 platform/jetson/   what is deployed on the Jetson: camera/RTSP, VLM + LLM server, vision API, mavlink-router, network
 scripts/           deploy.sh + manifest.sh (laptop to Jetson), thor.sh (laptop to the training box)

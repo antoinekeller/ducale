@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace as S
 
-from ducale.ui.suggest import suggest
+from ducale.tui.suggest import suggest
 
 
 def st(airborne=True, battery=80):
