@@ -1,4 +1,4 @@
-"""`search the person`: look in the whole field of view, turn right 90 degrees and look again (four views), stop facing the object when it is found, turn back to the
+"""`search the person`: look in the whole field of view, turn right 90 degrees and look again (four views), turn the nose onto the object when it is found, turn back to the
 starting heading when it never is. A fake camera sees the object only when the drone's heading is within 50 degrees of the object's bearing."""
 import math
 import os
@@ -81,41 +81,47 @@ class Search(unittest.TestCase):
     def turns(self, link):
         return [m for m in link.sent if "DO_REPOSITION" in m]
 
-    def test_an_object_in_front_is_found_at_once_and_the_drone_does_not_turn(self):
+    def test_an_object_in_front_is_found_at_once_and_the_nose_is_turned_onto_it(self):
         link, cam, events = self.run_plan(bearing=10.0)
-        self.assertFalse([e for e in events if isinstance(e, (StepFailed, Unsafe, PlanChanged))])
+        self.assertFalse([e for e in events if isinstance(e, (StepFailed, Unsafe))])
         done = [e.result for e in events if isinstance(e, StepFinished)]
-        self.assertEqual(len(done), 2)
+        self.assertEqual(len(done), 3)                                              # encode, detect, turn to face it
         self.assertIn("found 1 'person'", done[1])
         self.assertIn("view 1 of 4", done[1])
-        self.assertIn("the drone stays here", done[1])
-        self.assertEqual(self.turns(link), [])
+        self.assertIn("turning to face it", done[1])
+        self.assertEqual([e.steps for e in events if isinstance(e, PlanChanged)], [["turn right 10° to face 'person'"]])
+        self.assertEqual(len(self.turns(link)), 1)                                  # the only turn is the alignment
+        self.assertAlmostEqual(link.s.heading, 10.0, delta=0.5)                     # the nose is on the object
+        self.assertIn("facing 'person'", done[2])
         self.assertEqual(cam.sources, ["full"])                                     # the whole field of view, never the crop
 
-    def test_an_object_behind_is_found_after_turning_right_and_the_drone_stays_facing_it(self):
+    def test_an_object_behind_is_found_after_turning_right_and_the_nose_ends_on_it(self):
         link, cam, events = self.run_plan(bearing=200.0)                            # starts facing north; it is behind, a little to the left
         self.assertFalse([e for e in events if isinstance(e, StepFailed)])
         self.assertEqual(cam.looked_at, [0, 90, 180])                               # looked at 0, then 90 and 180 degrees to the right
-        self.assertEqual(len(self.turns(link)), 2)
-        self.assertAlmostEqual(link.s.heading, 180.0, delta=0.5)                    # it stopped at the heading where it saw it
+        self.assertEqual(len(self.turns(link)), 3)                                  # two turns to look, one to face it
+        self.assertAlmostEqual(link.s.heading, 200.0, delta=0.5)                    # on the object's bearing, not just where it was seen
         done = [e.result for e in events if isinstance(e, StepFinished)]
-        self.assertEqual(len(done), 8)                                              # encode, detect, then (turn, encode, detect) twice
-        self.assertIn("view 3 of 4", done[-1])
-        self.assertRegex(done[-1], r"found 1 'person' 20° to the right of the nose, heading 180°")
+        self.assertEqual(len(done), 9)                                              # encode, detect, (turn, encode, detect) twice, turn to face it
+        self.assertIn("view 3 of 4", done[-2])
+        self.assertRegex(done[-2], r"found 1 'person' 20° to the right of the nose, heading 180°")
         added = [e.steps for e in events if isinstance(e, PlanChanged)]
         self.assertEqual(added[0], ["turn right 90°", "grab and encode the whole field of view", "detect 'the person' in it"])
-        self.assertEqual(len(added), 2)
+        self.assertEqual(added[-1], ["turn right 20° to face 'person'"])
+        self.assertEqual(len(added), 3)
 
-    def test_an_object_to_the_left_is_found_to_the_left_of_the_nose(self):
+    def test_an_object_to_the_left_is_faced_by_turning_left(self):
         link, cam, events = self.run_plan(bearing=330.0, heading=359.0)             # 29 degrees to the left of the nose
         done = [e.result for e in events if isinstance(e, StepFinished)]
-        self.assertIn("found 1 'person' 29° to the left of the nose", done[-1])
+        self.assertIn("found 1 'person' 29° to the left of the nose", done[-2])
+        self.assertEqual([e.steps for e in events if isinstance(e, PlanChanged)], [["turn left 29° to face 'person'"]])
+        self.assertAlmostEqual(link.s.heading, 330.0, delta=0.5)
 
     def test_the_last_view_is_looked_at_before_giving_up_and_a_find_there_stops_it(self):
         link, cam, events = self.run_plan(bearing=270.0)
         self.assertEqual(cam.looked_at, [0, 90, 180, 270])
         self.assertFalse([e for e in events if isinstance(e, StepFailed)])
-        self.assertAlmostEqual(link.s.heading, 270.0, delta=0.5)                    # no turn back: it found it
+        self.assertAlmostEqual(link.s.heading, 270.0, delta=0.5)                    # no turn back: it found it, and it was already facing it
 
     def test_never_found_it_turns_back_to_the_starting_heading_and_the_plan_stops(self):
         for start in (0.0, 120.0, 300.0):

@@ -292,7 +292,7 @@ SEARCH_TURN_DEG = 90.0
 
 def _search_stages(a):
     """`search the person`: look in the whole field of view; if the object is not there, turn right 90 degrees and look again, up to four views; stop as soon as it
-    is found (the drone stays facing it); if it never is, turn back to the starting heading and say so. The plan grows as it goes (the steps added after each miss)."""
+    is found (then turn the nose onto it, always); if it never is, turn back to the starting heading and say so. The plan grows as it goes (the steps added after each miss)."""
     target = a["target"]
 
     def shown(ex, res, text):
@@ -312,6 +312,11 @@ def _search_stages(a):
         from .flight import _rotate_run
         return _rotate_run(ex, SEARCH_TURN_DEG, "relative")
 
+    def face(ex, st):
+        from .flight import _rotate_run
+        res = _rotate_run(ex, st["az"], "relative")              # the object's direction from the nose, measured when it was seen: the drone has not moved since
+        return f"{res}, facing '{st['noun']}'"
+
     def back(ex, st):
         from .flight import _rotate_run
         _rotate_run(ex, st["heading0"], "absolute")
@@ -324,13 +329,15 @@ def _search_stages(a):
         boxes = [(b["x0"], b["y0"], b["x1"], b["y1"]) for b in res.get("boxes", [])]
         st["noun"] = res.get("target", target)
         st["views"] += 1
-        if boxes:                                                 # found: stop here, facing it
+        if boxes:                                                 # found: stop looking, then turn the nose onto it (a step of its own)
             box = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
             az = geolocate.azimuth_of(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))
             heading = ex.link.state().heading
             side = "right" if az >= 0 else "left"
+            st["az"] = az
+            st["insert"] = [(f"turn {side} {abs(az):.0f}° to face '{st['noun']}'", face)]
             return shown(ex, res, f"found {len(boxes)} '{st['noun']}' {abs(az):.0f}° to the {side} of the nose, heading {heading:.0f}° "
-                                  f"(view {st['views']} of {SEARCH_VIEWS}); the drone stays here")
+                                  f"(view {st['views']} of {SEARCH_VIEWS}): turning to face it")
         if st["views"] < SEARCH_VIEWS:
             st["insert"] = [(f"turn right {SEARCH_TURN_DEG:g}°", turn), ("grab and encode the whole field of view", look),
                             (f"detect '{target}' in it", detect)]
@@ -441,12 +448,12 @@ register(Tool("closer", "camera", "find TARGET with the VLM, compute its GPS pos
                     "already as close as allowed: nothing flies. The distance depends on the position estimate (flat ground, a metre or two of error)",
               examples=(("get closer to the man", "closer the man"), ("rapproche-toi de la voiture", "closer the car"),
                         ("approach the tree", "closer the tree"))))
-register(Tool("search", "camera", "look for TARGET in the whole field of view, turning right 90 degrees up to three times; stop facing it, or turn back",
+register(Tool("search", "camera", "look for TARGET in the whole field of view, turning right 90 degrees up to three times; turn the nose onto it, or turn back",
               (Arg("target", str),), text("search", "search", "target", "search TARGET"),
               lambda a: f"search for '{a['target']}', turning right if needed", run=_search_run, check=_zoom_on_check, stages=_search_stages,
               needs_airborne=True, needs_telemetry=True, moves_vehicle=True,
               notes="TARGET is an **English** noun phrase, always `the ...`. Looks in the whole field of view (about 112 degrees wide); if the object is not there, "
-                    "turns right 90 degrees in place and looks again, four views in all (the whole circle). Stops as soon as it finds the object, facing it. "
+                    "turns right 90 degrees in place and looks again, four views in all (the whole circle). Stops as soon as it finds the object, then turns the nose onto it (a last step). "
                     "Never found: turns back to the starting heading and the plan stops. The drone only turns, it never moves from its place. "
                     "For a question (\"is there a person?\") use `vlm`; for a position, `localize`",
               examples=(("look for the person", "search the person"), ("cherche la voiture", "search the car"),
