@@ -130,6 +130,15 @@ def jetson_view(user, jetson):
     return " | ".join(" ".join(line.split()) for line in out.splitlines())
 
 
+def jetson_radio(user, jetson):
+    """The access point's own setting as the Jetson reports it now: 'JetsonNano24GHz ch 6 2437 MHz 20 MHz' (so a run is labelled by the radio mode, not only by the name typed)."""
+    cmd = "iw dev wlan1 info 2>/dev/null | grep -E 'ssid|channel'"
+    out = subprocess.run(["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", f"{user}@{jetson}", cmd], capture_output=True, text=True).stdout
+    ssid = re.search(r"ssid (\S+)", out)
+    chan = re.search(r"channel (\d+) \((\d+) MHz\), width: (\d+) MHz", out)
+    return " ".join(x for x in (ssid.group(1) if ssid else "?", f"ch {chan.group(1)} {chan.group(2)} MHz {chan.group(3)} MHz" if chan else "") if x)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("label")
@@ -141,7 +150,9 @@ def main():
 
     iface, sig0 = wireless_signal()
     print(f"[{a.label}] laptop {iface} signal {sig0} dBm; pinging {a.jetson} for {a.seconds:.0f} s ...", flush=True)
-    row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "label": a.label, "laptop_dbm_before": sig0}
+    radio = jetson_radio(a.user, a.jetson)
+    print(f"    access point: {radio}", flush=True)
+    row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "label": a.label, "ap": radio, "laptop_dbm_before": sig0}
     row.update(ping(a.jetson, a.seconds))
     print(f"    ping: loss {row['ping_loss_pct']}%  rtt min/avg/max {row['rtt_min_ms']}/{row['rtt_avg_ms']}/{row['rtt_max_ms']} ms", flush=True)
     print(f"    udp {a.mbit:g} Mbit/s Jetson -> laptop for {a.seconds:.0f} s ...", flush=True)
@@ -158,8 +169,14 @@ def main():
     print(f"    laptop signal {sig0} -> {sig1} dBm;  the Jetson sees: {row['jetson_sees']}")
     path = os.path.expanduser("~/ducale-link-tests.csv")
     fields = ["time", "label", "laptop_dbm_before", "laptop_dbm_after", "ping_loss_pct", "rtt_min_ms", "rtt_avg_ms", "rtt_max_ms", "udp_sent", "udp_got",
-              "udp_loss_pct", "udp_mbit", "max_gap_ms", "gap_p99_ms", "gaps_over_100ms", "error", "jetson_sees"]
+              "udp_loss_pct", "udp_mbit", "max_gap_ms", "gap_p99_ms", "gaps_over_100ms", "error", "jetson_sees", "ap"]
     new = not os.path.exists(path)
+    if not new:                       # a file from before the `ap` column: the new column goes at the end, the old rows just have none
+        with open(path, newline="") as f:
+            lines = f.read().split("\n", 1)
+        if "ap" not in lines[0].split(","):
+            with open(path, "w", newline="") as f:
+                f.write(lines[0] + ",ap" + ("\n" + lines[1] if len(lines) > 1 else "\n"))
     with open(path, "a", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         if new:

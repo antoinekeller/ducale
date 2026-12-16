@@ -113,6 +113,7 @@ MANIFEST=(
   "network|platform/jetson/network/hotspot-dhcp.service|/etc/systemd/system/hotspot-dhcp.service|644|root"
   "network|platform/jetson/network/hotspot-net-fix.service|/etc/systemd/system/hotspot-net-fix.service|644|root"
   "network|platform/jetson/network/hotspot-net-fix.sh|/usr/local/sbin/hotspot-net-fix.sh|755|root"
+  "network|platform/jetson/network/wifi-mode.sh|/usr/local/sbin/wifi-mode.sh|755|root"
   # brings the hotspot back when the Wi-Fi dongle drops off the USB bus and returns (platform/jetson/README.md, "Hotspot watchdog")
   "watchdog|platform/jetson/network/hotspot-watchdog.py|/usr/local/sbin/hotspot-watchdog.py|755|root"
   "watchdog|platform/jetson/network/hotspot-watchdog.service|/etc/systemd/system/hotspot-watchdog.service|644|root"

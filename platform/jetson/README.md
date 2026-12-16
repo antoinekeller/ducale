@@ -111,6 +111,31 @@ routing instance too: a few seconds without telemetry).
   `SnifferSysid=` to `main.conf`.
 - Look at what is there: `ls -lh /data/logs/mavlink` (or `/home/nano/logs/mavlink`), `journalctl -u mavlink-logger -n 20`.
 
+## Wi-Fi: 5 GHz or 2.4 GHz, and the field test
+
+`wifi-mode.sh` (`scripts/deploy.sh network` puts it in `/usr/local/sbin`; it does not restart the hotspot) sets the hotspot's radio mode in `/etc/hostapd/hostapd.conf`, so it **survives a reboot and the watchdog**
+(`wifi-switch.sh` is the other tool: a temporary test in `/run` that stops the watchdog and keeps nothing). The passphrase is never touched or printed; the previous config is kept as `hostapd.conf.before-wifi-mode`.
+
+    sudo wifi-mode.sh 24 [1..13]   # 2.4 GHz, 20 MHz, channel 6 if none (1, 6 or 11 do not overlap), SSID JetsonNano24GHz
+    sudo wifi-mode.sh 5            # 5 GHz channel 36, 80 MHz (the default; 36 to 48 is indoor-only in France), SSID JetsonNano5GHz
+    sudo wifi-mode.sh 5 149        # 5 GHz channel 149, 40 MHz (outdoors; DFS channels do not work as an AP on this dongle)
+    sudo wifi-mode.sh status       # the config, the radio now, the clients, the three services
+    sudo wifi-mode.sh scan         # the networks around per channel (count, strongest): to pick the quietest 2.4 GHz channel (not tried on the Jetson yet)
+
+The hotspot is down for about 10 s while it changes (start it over USB or the Jetson's ssh over the hotspot drops: join the other SSID). The two SSIDs differ on purpose: the laptop has a profile for each
+(`JetsonNano5GHz`, auto-connect priority 100, and `JetsonNano24GHz`, priority 0, with the same passphrase) and joins whichever is on the air; a phone or a Mac needs the other network saved once.
+
+**The field test** (5 GHz ch 36 was better than 2.4 GHz ch 13 in the building on 2026-12-10, where 5 networks share each of ch 1/6/11 and walls hurt; outdoors the order may change; this is the repeat that entry asked for):
+
+1. Before: `sudo wifi-mode.sh scan` at the field and take the quietest of 1, 6, 11. Know the laptop is on the hotspot (not the home Wi-Fi).
+2. At each spot (for example 10 m line of sight, 30 m, 50 m, 100 m, and one behind an obstacle), with the drone powered as in flight (ESC and the camera on, which is what shares the USB hub with the dongle), from the laptop:
+   `scripts/link-test.py 30m-24 --seconds 30` (the label names the spot; the CSV `~/ducale-link-tests.csv` gets the mode too, in its `ap` column: SSID, channel, width). It measures ping, UDP at the video's 12 Mbit/s (loss, longest silence, 99th percentile of the gaps)
+   and the signal each way. A video is as good as its worst gap: over 100 ms is a visible freeze.
+3. Change the mode (`sudo wifi-mode.sh 24 6`, then `5`), wait for the SSID, and run the **same spots again**. Alternate the order (24, 5, 5, 24) so a drifting thing (the Wi-Fi crowd, the battery, the temperature) does not favour one mode.
+4. Look at the stream itself in each mode: `ffplay -fflags nobuffer -flags low_delay -rtsp_transport udp rtsp://10.42.0.1:8554/video` at the far spot.
+5. Compare on loss, longest silence and gap p99 first, signal second (the earlier test: 2.4 GHz had 6 dB more signal and still worse video).
+6. Leave it in the mode you fly with (`status` says which), and put back what you want as the default.
+
 ## Power mode
 
 The Jetson is an Orin Nano Super. Run it in `25W` (`sudo nvpmodel -m 1`, check with `sudo nvpmodel -q`): the VLM is about 1.4x faster than in the
