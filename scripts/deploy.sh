@@ -121,6 +121,9 @@ for line in "${changed[@]}"; do
   {
     echo "if [ -e '$dest' ]; then mkdir -p \"\$BK\$(dirname '$dest')\"; cp -p '$dest' \"\$BK$dest\"; fi"
     echo "install -D -m $mode -o $owner -g $owner /tmp/drone-jetson-stage/files/$i '$dest'"
+    if [[ "$owner" != root && "$dest" == /home/$owner/* ]]; then      # install -D made the missing folders as root (this script runs under sudo): hand them to the owner, up to the home folder
+      echo "d=\$(dirname '$dest'); while [ \"\$d\" != '/home/$owner' ] && [ \"\$d\" != / ]; do chown $owner:$owner \"\$d\"; d=\$(dirname \"\$d\"); done"
+    fi
     echo "echo '  installed $dest'"
     [[ "$dest" == *.service ]] && echo "units=1"
     for svc in ${RESTART[$target]}; do echo "restart[$svc]=1"; done
