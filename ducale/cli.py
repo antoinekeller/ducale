@@ -213,7 +213,6 @@ def main():
             if not a.log:
                 prune_logs(os.path.dirname(path))
             log = EventLog(path)
-            print(f"  session log: {path}")
         except OSError as e:
             print(f"  (no session log: {e})")
     hist = os.path.expanduser("~/.ducale_history")
