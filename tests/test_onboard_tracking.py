@@ -16,13 +16,13 @@ try:
 except ImportError:                      # pragma: no cover
     cv2 = None
 
-from ducale import camera as cam_mod
+from ducale.devices import camera as cam_mod
 from ducale.onboard import tracker as tr
 from ducale.agent import Agent
-from ducale.camera import Camera
+from ducale.devices.camera import Camera
 from ducale.errors import CameraError
 from ducale.executor import Executor
-from ducale.link import DryRunLink
+from ducale.devices.link import DryRunLink
 from ducale.safety import Limits
 
 
@@ -188,7 +188,7 @@ class Onboard(unittest.TestCase):
         self.assertIsNone(ex.tracking)
 
     def test_dry_run_shows_the_three_steps_and_runs_nothing(self):
-        from ducale.camera import DryRunCamera
+        from ducale.devices.camera import DryRunCamera
         link = DryRunLink()
         link.echo = False
         ex = Executor(link, DryRunCamera())

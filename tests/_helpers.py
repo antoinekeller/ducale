@@ -1,5 +1,5 @@
 """Pieces several test files need: a vehicle state in the air, and a model that always answers the same."""
-from ducale.link import State
+from ducale.devices.link import State
 
 
 def flying_state(heading=0.0, lat=47.0, lon=8.0, alt_amsl=500.0, rel_alt=10.0, **kw):

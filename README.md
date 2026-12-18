@@ -35,6 +35,8 @@ On the Jetson the launcher is installed by `scripts/deploy.sh ducale` (`docs/duc
 
 ```
 ducale/            the product: command language, safety gate, executor, MAVLink + camera clients, CLI
+  devices/         what ducale talks to: the MAVLink link to the drone, the camera API client, finding both
+  geo/             pure maths: flat-earth geometry, pixel to ground position (with the camera model), the zoom/view rule
   qwen/            the command model: where it runs (backends), the model, its CUDA graph, the model service
   onboard/         what the video service runs on the Jetson: the tracker that moves the crop, the recording
   tui/             the terminal UI (the app, one turn widget, the wording of steps) and its status bar and typing hints

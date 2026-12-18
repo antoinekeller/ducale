@@ -1,4 +1,4 @@
-"""MavLink (ducale/link.py) against a scripted fake of pymavlink's connection: a vehicle without a position estimate still connects (its position is unknown),
+"""MavLink (ducale/devices/link.py) against a scripted fake of pymavlink's connection: a vehicle without a position estimate still connects (its position is unknown),
 and a failed connection attempt leaves nothing running."""
 import math
 import os
@@ -13,7 +13,7 @@ from unittest import mock
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 
-from ducale import link as L
+from ducale.devices import link as L
 from ducale.errors import LinkError
 
 

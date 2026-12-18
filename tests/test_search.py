@@ -16,11 +16,11 @@ try:
 except ImportError:                      # pragma: no cover
     cv2 = None
 
-from ducale import geolocate as g
+from ducale.geo import geolocate as g
 from ducale.agent import Agent
 from ducale.events import PlanChanged, StepFailed, StepFinished, Unsafe
 from ducale.executor import Executor
-from ducale.link import DryRunLink
+from ducale.devices.link import DryRunLink
 from ducale.registry import TOOLS
 from ducale.safety import Limits
 from _helpers import FixedModel, flying_state

@@ -18,8 +18,8 @@ except ImportError:                      # pragma: no cover
 from ducale.agent import Agent
 from ducale.events import PlanChanged, StepFailed, StepFinished, StepStarted, Unsafe
 from ducale.executor import Executor
-from ducale.geometry import offset_latlon
-from ducale.link import DryRunLink
+from ducale.geo.geometry import offset_latlon
+from ducale.devices.link import DryRunLink
 from ducale.registry import TOOLS
 from ducale.safety import Limits
 from _helpers import FixedModel, flying_state

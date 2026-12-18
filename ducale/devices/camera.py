@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 
-from .errors import CameraError
+from ..errors import CameraError
 
 
 def _body(d):
@@ -90,7 +90,7 @@ class Camera:
 
     is_dry_run = False
 
-    # The parts of zoom_on, one request each, so that the plan can show them as steps (ducale/zoom.py has the geometry).
+    # The parts of zoom_on, one request each, so that the plan can show them as steps (ducale/geo/zoom.py has the geometry).
     def encode(self, source="full"):
         """POST /vlm/encode: grab a frame ("full" or {cx, cy, zoom}) and encode it for the VLM -> {image_id, region, timings_s}."""
         body = {"source": source}

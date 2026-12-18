@@ -18,10 +18,10 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.css.query import NoMatches
 from textual.widgets import Input, Static
 
-from .. import connect
+from ..devices import connect
 from .. import events as ev
 from ..language import decode
-from ..link import NoLink
+from ..devices.link import NoLink
 from . import netlink, status
 from .suggest import suggest
 from .turn import AUTO_GOLD, HINT_GREY, TurnView

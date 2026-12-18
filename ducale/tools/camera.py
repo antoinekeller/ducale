@@ -1,6 +1,6 @@
 """Camera tools that act on the camera itself: zoom and look. They need no vehicle and no GPS fix. (The tools that find something with the VLM
 are in vision.py.)"""
-from .. import zoom as zm
+from ..geo import zoom as zm
 from .compact import numbers, word
 from ..errors import CameraError, ExecError
 from ..registry import Arg, Tool, register

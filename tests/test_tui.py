@@ -20,10 +20,10 @@ except ImportError:                      # pragma: no cover
     DucaleApp = None
 
 from ducale.agent import Agent
-from ducale.camera import DryRunCamera
+from ducale.devices.camera import DryRunCamera
 from ducale.events import EventLog
 from ducale.executor import Executor
-from ducale.link import DryRunLink, NoLink
+from ducale.devices.link import DryRunLink, NoLink
 from ducale.safety import Limits
 
 TABLE = {"zoom": "zoom 2", "flowers": "zoomon the flowers", "far": "mv 100 0 0", "take off": "takeoff 10",
@@ -561,8 +561,8 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         app, agent = self._reconnecting_app(NoLink())
         fake = DryRunLink()
         fake.conn = "udpin:test"
-        with mock.patch("ducale.connect.find_drone", return_value=(fake, {})), \
-                mock.patch("ducale.connect.find_camera", return_value=None):
+        with mock.patch("ducale.devices.connect.find_drone", return_value=(fake, {})), \
+                mock.patch("ducale.devices.connect.find_camera", return_value=None):
             async with app.run_test(size=(110, 40)) as pilot:
                 await pilot.pause(1.0)
                 self.assertIs(agent.link, fake)
@@ -574,7 +574,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         class Found(DryRunCamera):
             url = "http://found:1"
         cam = Found()
-        with mock.patch("ducale.connect.find_camera", return_value=cam), mock.patch("ducale.connect.find_drone", return_value=(None, {})):
+        with mock.patch("ducale.devices.connect.find_camera", return_value=cam), mock.patch("ducale.devices.connect.find_drone", return_value=(None, {})):
             async with app.run_test(size=(110, 40)) as pilot:
                 await pilot.pause(1.0)
                 self.assertIs(agent.ex.camera, cam)
@@ -588,7 +588,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             def health(self):
                 return {"vlm": {"state": self.state}, "ok": True}
         cam = Found()
-        with mock.patch("ducale.connect.find_camera", return_value=cam), mock.patch("ducale.connect.find_drone", return_value=(None, {})):
+        with mock.patch("ducale.devices.connect.find_camera", return_value=cam), mock.patch("ducale.devices.connect.find_drone", return_value=(None, {})):
             async with app.run_test(size=(110, 40)) as pilot:
                 await pilot.pause(1.0)
                 self.assertIn("Moondream2 VLM", self._notes(app))
@@ -605,7 +605,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         link.age = lambda: 99
         app, agent = self._reconnecting_app(link)
         app.dry_run = False
-        with mock.patch("ducale.connect.find_drone", return_value=(None, {})), mock.patch("ducale.connect.find_camera", return_value=None):
+        with mock.patch("ducale.devices.connect.find_drone", return_value=(None, {})), mock.patch("ducale.devices.connect.find_camera", return_value=None):
             async with app.run_test(size=(110, 40)) as pilot:
                 await pilot.pause(1.0)
                 self.assertIsInstance(agent.link, NoLink)

@@ -9,7 +9,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from ducale.tui import status
-from ducale.link import State
+from ducale.devices.link import State
 
 
 def st(**kw):
@@ -52,7 +52,7 @@ class Words(unittest.TestCase):
 class FromTheVehicle(unittest.TestCase):
     def test_the_link_reports_the_system_status_and_the_landed_state(self):
         from test_link_connect import FakeConn, heartbeat, msg, quick
-        from ducale import link as L
+        from ducale.devices import link as L
         hb = heartbeat()
         hb.system_status, hb.base_mode = 4, 128                                       # active, armed
         script = [hb, msg("EXTENDED_SYS_STATE", landed_state=2, vtol_state=0), msg("ATTITUDE", roll=0.0, pitch=0.0, yaw=0.0),

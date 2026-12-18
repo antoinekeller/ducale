@@ -7,12 +7,12 @@ import unittest
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 
-from ducale.camera import DryRunCamera
+from ducale.devices.camera import DryRunCamera
 from ducale.errors import ExecError, LinkError
 from ducale.executor import Executor
-from ducale.geometry import body_to_ne, ne_between, offset_latlon
+from ducale.geo.geometry import body_to_ne, ne_between, offset_latlon
 from ducale.language import decode, encode, validate_calls
-from ducale.link import DryRunLink, NoLink
+from ducale.devices.link import DryRunLink, NoLink
 from ducale.safety import Limits, check_plan
 
 
@@ -180,7 +180,7 @@ class DroneChat(unittest.TestCase):
             raise AssertionError("asked the VLM without a camera")
 
     def test_only_a_dry_run_shows_the_curl_line(self):
-        from ducale.camera import Camera
+        from ducale.devices.camera import Camera
         class Real(Camera):
             def set_zoom(self, level):
                 self.last_curl = "curl ..."

@@ -10,11 +10,11 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from ducale import link as L
+from ducale.devices import link as L
 from ducale.agent import Agent
 from ducale.events import StepFailed
 from ducale.executor import Executor
-from ducale.link import DryRunLink
+from ducale.devices.link import DryRunLink
 from ducale.safety import Limits
 from ducale.tools import flight
 from _helpers import FixedModel, flying_state
@@ -56,7 +56,7 @@ class HeadingIsHeld(unittest.TestCase):
 
     def test_it_is_a_translation_in_the_body_frame_whatever_the_heading(self):
         link = run("mv 0 20 0", 90.0)                                                     # facing east, right is south
-        from ducale.geometry import ne_between
+        from ducale.geo.geometry import ne_between
         n, e = ne_between(*HOME, link.s.lat, link.s.lon)
         self.assertAlmostEqual(n, -20.0, delta=0.05)
         self.assertAlmostEqual(e, 0.0, delta=0.05)

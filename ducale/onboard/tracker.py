@@ -6,7 +6,7 @@ chase it: the tracker looks at the whole view, the crop only follows. It is init
 needs a few seconds (encode, detect) during which the object moves, a ring keeps the frames taken meanwhile (FrameRing): the tracker is
 initialised on the one that matches the picture the VLM saw and runs through the later ones to catch up with now.
 
-The tracker runs in the video service (OnboardTracker, below); ducale starts and stops it and hears what it says (RemoteFollower, in ducale/camera.py).
+The tracker runs in the video service (OnboardTracker, below); ducale starts and stops it and hears what it says (RemoteFollower, in ducale/devices/camera.py).
 
 Needs OpenCV (opencv-contrib for CSRT / KCF; MIL, in the main package, is the fallback). `notify` is called from the tracker's thread with
 {"kind": "started" | "lost" | "stopped" | "error", "text": ..., "target": ...}.
@@ -16,7 +16,7 @@ import threading
 import time
 from collections import deque
 
-from .. import zoom as zm
+from ..geo import zoom as zm
 from ..errors import CameraError
 
 TRACKERS = ("csrt", "kcf", "mil")         # best first; DUCALE_TRACKER=kcf (or csrt, mil) picks one
@@ -257,7 +257,7 @@ def start_following(camera, recorder, target, box_src, t_ref, zoom, view, notify
 # ---------------------------------------------------------------------------------------------------------------------------------
 # On-board tracking: the tracker runs inside the video service (platform/jetson/services/video-streaming/video-rtsp.py), on the frames
 # of the pipeline itself (every frame the camera gives, no HTTP, no JPEG), and moves the crop directly. ducale only starts and stops it
-# and hears what it says (RemoteFollower and RemoteRecorder, in ducale/camera.py).
+# and hears what it says (RemoteFollower and RemoteRecorder, in ducale/devices/camera.py).
 # ---------------------------------------------------------------------------------------------------------------------------------
 
 TRACK_PREPARE_TTL = 60.0          # a prepared ring that nobody adopted (a plan that failed half-way) stops by itself after this

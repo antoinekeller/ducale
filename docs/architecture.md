@@ -29,8 +29,8 @@ laptop  (develop, simulate, git)    thor  (train)              Jetson  (deployme
 ## Repository layout
 
 ```
-ducale/        the product: tool registry, command language, safety gate, executor, agent and events, MAVLink and
-               camera clients, CLI. Subpackages: `qwen/` (the command model: backends, local model, CUDA graph, model service),
+ducale/        the product: tool registry, command language, safety gate, executor, agent and events, CLI.
+               Subpackages: `devices/` (the MAVLink link and the camera client), `geo/` (pure maths: geometry, geolocation, zoom), `qwen/` (the command model: backends, local model, CUDA graph, model service),
                `onboard/` (what the video service runs on the Jetson: the tracker, the recording), `tui/` (the terminal UI)
 models/        the drone-command model: dataset generator, LoRA training, evaluation, frozen test set (runs on thor)
 platform/jetson/   everything deployed on the Jetson: services, network, tools; its own README

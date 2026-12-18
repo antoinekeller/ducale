@@ -1,7 +1,7 @@
 """Where on the ground is the thing the camera sees at a pixel? From the pixel, the camera's intrinsics and mount, the drone's position
 and attitude, and the assumption that the ground is flat (at the height of the home point) and that the thing stands on it.
 
-    model = load_model()                                              # ducale/camera_model.json
+    model = load_model()                                              # ducale/geo/camera_model.json
     r = locate((x, y), pose, model)                                   # x, y: pixel of the 3840x2160 sensor (where the thing touches the ground)
     r["lat"], r["lon"], r["distance_m"], r["bearing_deg"], r["sigma_m"]
 
@@ -31,7 +31,7 @@ COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 
 
 def load_model(path=None):
-    """The camera model: ducale/camera_model.json next to this file, or the file given."""
+    """The camera model: ducale/geo/camera_model.json next to this file, or the file given."""
     path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "camera_model.json")
     with open(path) as f:
         return json.load(f)

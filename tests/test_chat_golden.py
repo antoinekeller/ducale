@@ -18,11 +18,11 @@ GOLDEN = os.path.join(ROOT, "tests", "golden", "chat_transcripts.json")
 sys.path.insert(0, ROOT)
 
 from ducale.agent import Agent
-from ducale.camera import CameraError, DryRunCamera
+from ducale.devices.camera import CameraError, DryRunCamera
 from ducale.cli import render
 from ducale.errors import LinkError
 from ducale.executor import Executor
-from ducale.link import DryRunLink, NoLink
+from ducale.devices.link import DryRunLink, NoLink
 from ducale.safety import Limits
 
 CLI = [sys.executable, "-m", "ducale"]

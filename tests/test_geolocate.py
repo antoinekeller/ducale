@@ -1,4 +1,4 @@
-"""ducale/geolocate.py: from a pixel to a latitude and longitude on a flat ground. Hand-computed cases check the signs (tilt, pitch, roll, heading),
+"""ducale/geo/geolocate.py: from a pixel to a latitude and longitude on a flat ground. Hand-computed cases check the signs (tilt, pitch, roll, heading),
 a round trip through an independent forward projection (cv2.fisheye) checks the chain, and the camera model file is kept equal to the calibration."""
 import json
 import math
@@ -12,9 +12,9 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from ducale import geolocate as g
-from ducale.geometry import ne_between
-from ducale.link import State
+from ducale.geo import geolocate as g
+from ducale.geo.geometry import ne_between
+from ducale.devices.link import State
 from _helpers import FixedModel, flying_state
 
 try:
@@ -214,7 +214,7 @@ class Tool(unittest.TestCase):
     def run_plan(self, camera, **state):
         from ducale.agent import Agent
         from ducale.executor import Executor
-        from ducale.link import DryRunLink
+        from ducale.devices.link import DryRunLink
         from ducale.safety import Limits
         link = DryRunLink(flying_state(30.0, **state), echo=False)
         return list(Agent(Model(), link, Executor(link, camera), Limits()).handle("x"))
@@ -298,7 +298,7 @@ class Tool(unittest.TestCase):
         self.assertTrue(TOOLS["localize"].needs_camera)
         self.assertTrue(TOOLS["localize"].needs_airborne)
         from ducale.executor import Executor
-        from ducale.link import DryRunLink
+        from ducale.devices.link import DryRunLink
         stopped = []
         link = DryRunLink(State(lat=47.0, lon=8.0, rel_alt=10.0, airborne=True, armed=True, home_lat=47.0, home_lon=8.0), echo=False)
         ex = Executor(link, FakeCamera([self.box_around(18.0, -2.5, pose())]))

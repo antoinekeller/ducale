@@ -157,7 +157,7 @@ said once with the install hint. The plain prompt prints exactly what the UI sho
 
 - **The MAVLink side was only ever run against PX4 SITL** (Gazebo, Baylands) and the offline simulator. It has
   never been connected to the real Pixhawk. The real controller may stream different messages than SITL's
-  onboard port, and `ducale.link.MavLink` waits for `GLOBAL_POSITION_INT`, `GPS_RAW_INT`, `SYS_STATUS`,
+  onboard port, and `ducale.devices.link.MavLink` waits for `GLOBAL_POSITION_INT`, `GPS_RAW_INT`, `SYS_STATUS`,
   `EXTENDED_SYS_STATE` and `HOME_POSITION` when it connects.
 - First time: `--no-drone` to check the camera and model, then connect with **propellers off**, ask for
   the state (position, GPS fix, mode, battery) and only then send anything.
@@ -193,7 +193,7 @@ GPS coordinate is about 1 m.
 | `look up / center / down` | `look` | move the camera crop to the top, the middle or the bottom of the frame, same zoom; Only the video crop moves (the drone does not): `up` puts it at the top edge of the sensor, `down` at the bottom edge, `center` in the middle, keeping the zoom and the horizontal position. At x1 the crop is the whole frame, so there is nothing to move. `look left` / `look right` are a turn of the drone (`rot`), not this |
 | `zoomon TARGET` | `zoom_on` | find TARGET with the VLM and zoom on it; TARGET is an **English** noun phrase, always `the ...`; French prompts are no longer trained (v22 is English only). Nothing found: the camera view is not moved |
 | `track TARGET` | `track` | find TARGET with the VLM, zoom on it, and keep the camera crop on it as it moves; TARGET is an **English** noun phrase, always `the ...` (French prompts are no longer trained). Follows the largest match with an OpenCV tracker until `untrack`, another camera command, or the object is lost. It moves the camera crop only, never the drone |
-| `localize TARGET` | `localize` | find TARGET with the VLM and compute its GPS position (flat ground, camera tilted 20 degrees down); TARGET is an **English** noun phrase, always `the ...`. The position comes from the pixel where the object touches the ground (the middle of the bottom edge of its box), the camera's intrinsics and mount (`ducale/camera_model.json`), the drone's GNSS position, height above home and attitude, assuming a flat ground at home's height. The camera does not move. Several matches: the nearest and up to four more, each with its distance, bearing and an uncertainty (about a metre or two close to the drone, more toward the horizon) |
+| `localize TARGET` | `localize` | find TARGET with the VLM and compute its GPS position (flat ground, camera tilted 20 degrees down); TARGET is an **English** noun phrase, always `the ...`. The position comes from the pixel where the object touches the ground (the middle of the bottom edge of its box), the camera's intrinsics and mount (`ducale/geo/camera_model.json`), the drone's GNSS position, height above home and attitude, assuming a flat ground at home's height. The camera does not move. Several matches: the nearest and up to four more, each with its distance, bearing and an uncertainty (about a metre or two close to the drone, more toward the horizon) |
 | `circle TARGET` | `orbit_object` | find TARGET with the VLM, compute its GPS position, and orbit it for one lap; TARGET is an **English** noun phrase, always `the ...`. Encodes the current view (the whole field of view if it is not there), finds the object, computes its position on a flat ground like `localize` (camera 20 degrees down, drone height above home), then orbits around the nearest match: the radius is the drone's distance from it, same altitude, one lap, then it holds. Not found, or not placeable: nothing flies. `orbit LAT LON` is the same orbit around coordinates you give |
 | `closer TARGET` | `closer` | find TARGET with the VLM, compute its GPS position, and fly half the way to it (half the distance, half the height); TARGET is an **English** noun phrase, always `the ...`. Finds the object and computes its position like `localize`, then flies to the point half way (half the horizontal distance), at half the height, turning to face the object. Limits: never lower than 5 m above home (a drone that is already lower keeps its height, it never climbs) and never nearer than 3 m to the object. Not found, not placeable, or already as close as allowed: nothing flies. The distance depends on the position estimate (flat ground, a metre or two of error) |
 | `search TARGET` | `search` | look for TARGET in the whole field of view, turning right 90 degrees up to three times; turn the nose onto it, or turn back; TARGET is an **English** noun phrase, always `the ...`. Looks in the whole field of view (about 112 degrees wide); if the object is not there, turns right 90 degrees in place and looks again, four views in all (the whole circle). Stops as soon as it finds the object, then turns the nose onto it (a last step). Never found: turns back to the starting heading and the plan stops. The drone only turns, it never moves from its place. For a question ("is there a person?") use `vlm`; for a position, `localize` |
@@ -238,7 +238,7 @@ Motion is a MAVLink `DO_REPOSITION` (lat/lon as int x 1e7, altitude AMSL, so eve
 Rotation waits for a heading within 5 degrees. Takeoff arms first when needed and waits for the altitude minus 0.5 m.
 `land` and `hover` use PX4 modes; speed is `DO_CHANGE_SPEED`. A failed step stops the plan; later steps are skipped.
 
-The camera steps call `ducale/camera.py`: `POST /view {"zoom": 2}` (then wait for the 2 s animation). A real run shows what happened under each step, not the request; `--dry-run` prints the curl line (it is all a dry run has to show).
+The camera steps call `ducale/devices/camera.py`: `POST /view {"zoom": 2}` (then wait for the 2 s animation). A real run shows what happened under each step, not the request; `--dry-run` prints the curl line (it is all a dry run has to show).
 
 **`zoom on X` is a plan of three steps**, not one call, so every stage shows its own status, time and request:
 
@@ -250,7 +250,7 @@ The camera steps call `ducale/camera.py`: `POST /view {"zoom": 2}` (then wait fo
 
 `ducale` uses the camera API's parts: `/vlm/encode` of **what the video stream shows now** (`"source": "view"`: the streamed crop, scaled to 1280x720; a zoomed view gives the
 VLM more detail), `/vlm/detect` on the encoded `image_id` (the boxes come back in 4K source pixels whatever was encoded), and `POST /view` on the first detection;
-the box and view rule is in `ducale/zoom.py` (a test keeps it equal to the vision API's). **If the target is not in the current view, the plan grows by two steps**
+the box and view rule is in `ducale/geo/zoom.py` (a test keeps it equal to the vision API's). **If the target is not in the current view, the plan grows by two steps**
 and looks in the whole field of view, without zooming out first (the camera moves once, straight to the object):
 
 ```
@@ -389,7 +389,7 @@ to the install, where only `ducale` sees it (the drone-ai server and other progr
 ### Localize: `localize the person`, `what is the person GPS`, `donne la position GPS de la voiture`
 
 Where is it, on the map? `ducale` finds the object like `zoom on` does (the current view first, then the whole field of view) and, instead of zooming, **computes its GPS position**
-(`ducale/geolocate.py`); the camera does not move, and a tracking in progress goes on:
+(`ducale/geo/geolocate.py`); the camera does not move, and a tracking in progress goes on:
 
 ```
 ✓ 1  grab and encode the current view                 encoded in 2.0 s
@@ -403,7 +403,7 @@ The line with the pixel is there to check an answer by eye: **which way the pixe
 angle to the right; if it is not what you see in the image, one of them is wrong (the pose, or the camera model).
 
 The chain: the pixel where the object touches the ground (the middle of the bottom edge of its box) -> a ray through the lens (the fisheye intrinsics of
-`docs/calibration.md`, undone by Newton's method) -> the drone's frame (the camera looks **20° below the nose**: `mount` in `ducale/camera_model.json`) -> north / east / down with the
+`docs/calibration.md`, undone by Newton's method) -> the drone's frame (the camera looks **20° below the nose**: `mount` in `ducale/geo/camera_model.json`) -> north / east / down with the
 autopilot's roll, pitch and heading (`ATTITUDE`) -> the intersection of the ray with the ground, `height / (down part of the ray)` along it, where the height is the height above home -> latitude and
 longitude from the drone's GNSS position. The pose is read when the picture is taken, not when the VLM answers. Several matches: the nearest first, up to four more.
 

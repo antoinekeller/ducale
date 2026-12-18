@@ -4,7 +4,7 @@ import math
 
 from .compact import word
 from ..errors import ExecError
-from ..geometry import ne_between
+from ..geo.geometry import ne_between
 from ..registry import Arg, Tool, register
 
 QUERY_WHAT = ["gps", "altitude", "battery", "speed", "heading", "flight_mode", "home_distance", "armed", "time"]

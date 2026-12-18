@@ -11,10 +11,10 @@ sys.path.insert(0, ROOT)
 
 from ducale import events as ev
 from ducale.agent import Agent
-from ducale.camera import DryRunCamera
+from ducale.devices.camera import DryRunCamera
 from ducale.errors import CameraError
 from ducale.executor import Executor
-from ducale.link import DryRunLink, NoLink
+from ducale.devices.link import DryRunLink, NoLink
 from ducale.safety import Limits
 
 

@@ -8,7 +8,7 @@ module holds the limits, the predicted state and the loop.
 import math
 from dataclasses import dataclass
 
-from .geometry import ne_between
+from .geo.geometry import ne_between
 from .registry import TOOLS
 
 

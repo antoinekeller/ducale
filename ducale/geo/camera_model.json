@@ -1,5 +1,5 @@
 {
-  "comment": "The camera as ducale models it (ducale/geolocate.py). intrinsics: the result of tools/calibration/calibrate.py at the full sensor resolution (the same numbers as tools/calibration/intrinsics_3840x2160.json, a test keeps them equal). mount: how the camera is fixed on the drone, as measured by hand, not calibrated.",
+  "comment": "The camera as ducale models it (ducale/geo/geolocate.py). intrinsics: the result of tools/calibration/calibrate.py at the full sensor resolution (the same numbers as tools/calibration/intrinsics_3840x2160.json, a test keeps them equal). mount: how the camera is fixed on the drone, as measured by hand, not calibrated.",
   "intrinsics": {
     "image_size": [
       3840,

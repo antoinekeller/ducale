@@ -10,14 +10,14 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from ducale import link as L
+from ducale.devices import link as L
 from ducale.agent import Agent
 from ducale.events import StepFailed, StepFinished, Unsafe
 from ducale.errors import ExecError, StopRequested
 from ducale.executor import Executor
-from ducale.geometry import ne_between, offset_latlon
+from ducale.geo.geometry import ne_between, offset_latlon
 from ducale.language import decode, encode, validate_calls
-from ducale.link import DryRunLink, State
+from ducale.devices.link import DryRunLink, State
 from ducale.registry import TOOLS
 from ducale.safety import Limits, check_plan
 from ducale.tools import flight

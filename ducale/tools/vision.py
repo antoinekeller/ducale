@@ -6,11 +6,11 @@ import re
 import time
 from functools import partial
 
-from .. import zoom as zm
+from ..geo import zoom as zm
 from .camera import camera_call, request_line
 from .compact import noargs, text
 from ..errors import CameraError, ExecError
-from ..geometry import ne_between, offset_latlon
+from ..geo.geometry import ne_between, offset_latlon
 from ..registry import Arg, Compact, Tool, register
 
 # What the VLM is asked to find: anything the user can name (USB, Eiffel tower, "red 2CV", accents). Only what would break the
@@ -44,7 +44,7 @@ def _follow(ex, st):
     except CameraError as e:
         ex.stop_tracking("could not start")
         raise ExecError(str(e)) from None
-    from ..camera import RemoteFollower
+    from ..devices.camera import RemoteFollower
     st["recorder"].adopted = True
     ex.tracking, ex.recorder = RemoteFollower(cam, st["noun"], res.get("tracker", "?"), ex.track_event).start(), None
     ex.track_event({"kind": "started", "target": st["noun"], "text": f"tracking '{st['noun']}' with {res.get('tracker', '?')}"})
@@ -53,7 +53,7 @@ def _follow(ex, st):
 
 
 def _where(ex, st):
-    from .. import geolocate
+    from ..geo import geolocate
     pose, model = st["pose"], geolocate.load_model()
     rows, problems = [], []
     for box in sorted(st["boxes"], key=lambda b: -_area(b))[:5]:      # the five biggest: the nearest, mostly
@@ -145,11 +145,11 @@ def _area(box):
 
 def _zoom_stages(a, mode="zoom"):
     """The stages of zoom_on (encode what the stream shows, detect the target, zoom on it): every part is a request and a step (the geometry is in
-    ducale/zoom.py). mode "track" is the plan of `track`: the same two first steps (on the largest match, not on every match), then
+    ducale/geo/zoom.py). mode "track" is the plan of `track`: the same two first steps (on the largest match, not on every match), then
     a third that starts following the object and zooms on it as the tracker's first move (ducale/onboard/tracker.py: the tracker looks at the whole
     field of view, so the zoom changes nothing for it, and starting it right after the VLM's answer leaves the least to catch up on); a recorder takes pictures from before the encode request so that the
     tracker can catch up with the object, which moved while the VLM was working. mode "localize" is the plan of `localize`: the same search,
-    but instead of zooming a last step computes where each match is on the ground (ducale/geolocate.py): the camera does not move.
+    but instead of zooming a last step computes where each match is on the ground (ducale/geo/geolocate.py): the camera does not move.
     mode "orbit" is `circle the table`: the same, then one more step that orbits around the nearest match's position (the drone flies one lap)."""
     target = a["target"]
     tracking = mode == "track"
@@ -168,7 +168,7 @@ def _zoom_stages(a, mode="zoom"):
         if not locating:                                          # (localizing, or orbiting, does not move the view: a tracking in progress goes on)
             ex.stop_tracking("another camera command")            # the view is about to move: anything following must let go
         if tracking and not cam.is_dry_run:
-            from ..camera import RemoteRecorder
+            from ..devices.camera import RemoteRecorder
             try:
                 cam.track_prepare()                               # the video service collects frames from now on (and says now if it cannot track)
                 ex.recorder = st["recorder"] = RemoteRecorder(cam)
@@ -275,7 +275,7 @@ def _search_stages(a):
                         f"turned back to the starting heading, {st['heading0']:.0f} degrees")
 
     def detect(ex, st):
-        from .. import geolocate
+        from ..geo import geolocate
         res = camera_call(ex.require_camera().detect, target, st["image_id"])
         boxes = _boxes(res)
         st["noun"] = res.get("target", target)
@@ -359,7 +359,7 @@ register(Tool("localize", "camera", "find TARGET with the VLM and compute its GP
               lambda a: f"locate '{a['target']}' on the ground", run=_localize_run, check=_zoom_on_check, stages=_localize_stages,
               needs_airborne=True, needs_telemetry=True,
               notes="TARGET is an **English** noun phrase, always `the ...`. The position comes from the pixel where the object touches the ground (the "
-                    "middle of the bottom edge of its box), the camera's intrinsics and mount (`ducale/camera_model.json`), the drone's GNSS position, "
+                    "middle of the bottom edge of its box), the camera's intrinsics and mount (`ducale/geo/camera_model.json`), the drone's GNSS position, "
                     "height above home and attitude, assuming a flat ground at home's height. The camera does not move. Several matches: the nearest "
                     "and up to four more, each with its distance, bearing and an uncertainty (about a metre or two close to the drone, more toward "
                     "the horizon)",

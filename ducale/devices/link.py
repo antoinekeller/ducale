@@ -14,8 +14,8 @@ import time
 from collections import deque
 from dataclasses import dataclass, replace
 
-from .errors import LinkError
-from .geometry import NAN, ne_between, offset_latlon
+from ..errors import LinkError
+from ..geo.geometry import NAN, ne_between, offset_latlon
 
 # MAV_CMD ids
 CMD_NAV_RETURN_TO_LAUNCH = 20

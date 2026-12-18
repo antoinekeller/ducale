@@ -25,12 +25,12 @@ import threading
 from pathlib import Path
 
 from .agent import Agent
-from .camera import Camera, DryRunCamera
-from .connect import DEFAULT_CAMERAS, DEFAULT_MAVLINK, describe_connections, find_camera, find_drone
+from .devices.camera import Camera, DryRunCamera
+from .devices.connect import DEFAULT_CAMERAS, DEFAULT_MAVLINK, describe_connections, find_camera, find_drone
 from .events import (Declined, EventLog, Interrupted, ManualTakeover, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, PlanChanged,
                      Problem, Prompt, StepFailed, StepFinished, StepStarted, Unsafe, default_log_path, prune_logs)
 from .executor import Executor
-from .link import DryRunLink, NoLink
+from .devices.link import DryRunLink, NoLink
 from .qwen.backends import default_model_path, make_model
 from .safety import Limits
 

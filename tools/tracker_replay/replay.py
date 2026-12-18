@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from ducale.onboard import recording as rec        # noqa: E402
 from ducale.onboard import tracker as tk          # noqa: E402
-from ducale import zoom as zm              # noqa: E402
+from ducale.geo import zoom as zm              # noqa: E402
 
 PICTURE_W, PICTURE_H = 960, 540            # the tracker's pictures (video-rtsp.py TRACK_W, TRACK_H)
 

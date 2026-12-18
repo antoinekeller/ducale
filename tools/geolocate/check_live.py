@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Look at what ducale/geolocate.py would say about the live drone, WITHOUT sending anything: read GLOBAL_POSITION_INT and ATTITUDE from PX4 (SITL or the real
+"""Look at what ducale/geo/geolocate.py would say about the live drone, WITHOUT sending anything: read GLOBAL_POSITION_INT and ATTITUDE from PX4 (SITL or the real
 Pixhawk), and print where a few pixels of the camera meet the flat ground. Tilt or turn the vehicle and watch the numbers move the way they should.
 
     .venv/bin/python tools/geolocate/check_live.py                       # listens on UDP 14550, the GCS port: never on 14540, which ducale holds
@@ -17,8 +17,8 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
-from ducale import geolocate as g        # noqa: E402
-from ducale.link import State            # noqa: E402
+from ducale.geo import geolocate as g        # noqa: E402
+from ducale.devices.link import State            # noqa: E402
 
 
 def main(argv=None):

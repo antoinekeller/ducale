@@ -54,7 +54,7 @@ One-shot calls (no `image_id`) encode for that call only and do not touch the ca
 Articles are stripped from `target` ("the shoes" -> "shoes"). One job at a time: **429** if busy, **503** while the VLM loads,
 **502** on a backend failure, **400** for bad input.
 
-Zooming on an object is not an endpoint: `ducale` encodes, detects and then moves the view with `POST /view` (`docs/ducale.md`, `ducale/zoom.py`).
+Zooming on an object is not an endpoint: `ducale` encodes, detects and then moves the view with `POST /view` (`docs/ducale.md`, `ducale/geo/zoom.py`).
 
 **Removed on 2026-12-15, because nothing used them** (the journal of the vision service since 12-06 holds 10 encode, 10 detect and 3 query calls, nothing else):
 `POST /zoom_on` (one call: detect, optional refine, zoom), `POST /vlm/points`, the `/find` alias, `GET /vlm/last`, `GET /vlm/overlay/<name>.png` and the annotated

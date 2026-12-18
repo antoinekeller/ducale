@@ -1,4 +1,4 @@
-"""`zoom on X` as a plan of six steps (ducale/tools/vision.py stages, ducale/zoom.py), against a fake camera API that answers
+"""`zoom on X` as a plan of six steps (ducale/tools/vision.py stages, ducale/geo/zoom.py), against a fake camera API that answers
 /vlm/encode, /vlm/detect and /view like the Jetson's, with an object at a known place."""
 import json
 import os
@@ -10,12 +10,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 
-from ducale import zoom as zm
+from ducale.geo import zoom as zm
 from ducale.agent import Agent
-from ducale.camera import Camera
+from ducale.devices.camera import Camera
 from ducale.events import StepFailed, StepFinished, StepStarted
 from ducale.executor import Executor
-from ducale.link import DryRunLink
+from ducale.devices.link import DryRunLink
 from ducale.safety import Limits
 
 TRUTH = (2400.0, 800.0, 2700.0, 950.0)          # the object, source pixels (300 x 150)

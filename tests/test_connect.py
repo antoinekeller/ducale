@@ -3,9 +3,9 @@ import threading
 import time
 import unittest
 
-from ducale.connect import describe_connections, find_camera, find_drone
-from ducale.link import DryRunLink, NoLink
-from ducale.camera import DryRunCamera
+from ducale.devices.connect import describe_connections, find_camera, find_drone
+from ducale.devices.link import DryRunLink, NoLink
+from ducale.devices.camera import DryRunCamera
 
 
 class Stub(http.server.BaseHTTPRequestHandler):
@@ -75,7 +75,7 @@ class Connect(unittest.TestCase):
         self.assertIn("no PX4 heartbeat", problems["a"])
 
     def test_a_question_goes_to_the_vlm_endpoint_and_the_answer_comes_back(self):
-        from ducale.camera import Camera
+        from ducale.devices.camera import Camera
         from ducale.executor import Executor
         srv = http.server.HTTPServer(("127.0.0.1", 0), VlmStub)
         threading.Thread(target=srv.serve_forever, daemon=True).start()

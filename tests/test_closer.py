@@ -10,12 +10,12 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from ducale import geolocate
+from ducale.geo import geolocate
 from ducale.agent import Agent
 from ducale.events import StepFailed, StepFinished, Unsafe
 from ducale.executor import Executor
-from ducale.geometry import ne_between, offset_latlon
-from ducale.link import DryRunLink
+from ducale.geo.geometry import ne_between, offset_latlon
+from ducale.devices.link import DryRunLink
 from ducale.safety import Limits
 from ducale.tools.flight import CLOSER_MIN_HEIGHT, CLOSER_MIN_STANDOFF, closer_target
 from _helpers import FixedModel, flying_state

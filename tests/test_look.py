@@ -1,4 +1,4 @@
-"""`look up / center / down`: the camera crop moves to the top, the middle or the bottom of the frame at the same zoom (ducale/zoom.py look_view,
+"""`look up / center / down`: the camera crop moves to the top, the middle or the bottom of the frame at the same zoom (ducale/geo/zoom.py look_view,
 ducale/tools/camera.py), and agrees with what the video API can reach (platform/jetson/services/video-streaming/video-rtsp.py)."""
 import os
 import sys
@@ -8,8 +8,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 
-from ducale import zoom as zm
-from ducale.camera import DryRunCamera
+from ducale.geo import zoom as zm
+from ducale.devices.camera import DryRunCamera
 from ducale.errors import ExecError
 from ducale.language import decode, encode, validate_calls
 from ducale.tools.camera import _look_run
