@@ -69,5 +69,5 @@ def describe_connections(link, camera, dry_run=False):
     """One line for the banner and the header: what ducale is connected to."""
     if dry_run:
         return "dry-run" + ("" if camera is not None else ", no camera")
-    drone = link.conn if getattr(link, "connected", True) and getattr(link, "conn", None) else "none"
+    drone = link.conn or "none"
     return f"drone: {drone}, camera: {'yes' if camera is not None else 'none'}"

@@ -73,6 +73,7 @@ class MavLink:
     """pymavlink connection to PX4. PX4 SITL sends to the onboard API on UDP 14540."""
 
     HEARTBEAT_PERIOD = 1.0
+    connected = True
 
     def __init__(self, conn="udpin:0.0.0.0:14540", timeout=3, settle=2.0):
         """Connect: wait up to `timeout` s for a PX4 heartbeat, then for the first telemetry, at most `settle` s and usually about half a second: as soon as the
@@ -315,6 +316,7 @@ class DryRunLink:
     """Prints the MAVLink messages that would be sent and teleports a fake vehicle. No hardware needed."""
 
     conn = "dry-run"
+    connected = True
 
     def age(self):
         return 0.0

@@ -97,7 +97,7 @@ class DucaleApp(App):
 
     @property
     def connected(self):
-        return getattr(self.agent.link, "connected", True)
+        return self.agent.link.connected
 
     # -- layout
     def compose(self) -> ComposeResult:

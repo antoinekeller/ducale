@@ -83,7 +83,7 @@ class Agent:
         if asked:  # never mix a refusal/clarification with actions: do nothing
             yield NotExecuted([(c["fn"], c["args"]["reason"]) for c in asked])
             return
-        if not getattr(self.link, "connected", True):  # camera-only mode
+        if not self.link.connected:  # camera-only mode
             needs = [c["fn"] for c in calls if TOOLS[c["fn"]].needs_vehicle]
             if needs:
                 yield NoVehicle(needs)

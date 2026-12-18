@@ -15,7 +15,7 @@ sys.path.insert(0, ROOT)
 try:
     from textual.widgets import Input, Static
     from ducale.tui.app import DucaleApp
-    from ducale.tui.turn import TurnView
+    from ducale.tui.turn import AUTO_GOLD, TurnView
 except ImportError:                      # pragma: no cover
     DucaleApp = None
 
@@ -42,7 +42,7 @@ class SlowLink(DryRunLink):
         self._log("COMMAND_LONG MAV_CMD_NAV_TAKEOFF (never arrives)")
 
     def wait_until(self, pred, timeout, period=0.2):
-        end = time.time() + 20
+        end = time.time() + min(timeout, 20)        # (takeoff also makes a short 0.6 s wait of its own for the home altitude: it must not take 20 s)
         while time.time() < end:
             if pred(self.s):
                 return True
@@ -682,7 +682,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
             app.busy = True
             self.assertEqual(str(app._mode_text()), "⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt")
             app.busy = False
-            self.assertEqual(app._mode_text().spans[0].style, "yellow")
+            self.assertEqual(app._mode_text().spans[0].style, AUTO_GOLD)
 
     async def test_manual_mode_declined_with_n_or_escape_runs_nothing(self):
         for key in ("n", "escape"):
