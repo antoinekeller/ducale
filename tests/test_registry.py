@@ -10,7 +10,7 @@ import unittest
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 
-from ducale.language import decode, encode, parse, validate_calls
+from ducale.commands import decode, encode, parse, validate_calls
 from ducale.devices.link import DryRunLink
 from ducale.registry import CATEGORIES, TOOLS, VERBS, markdown_table, names
 from ducale.safety import Limits, check_plan, describe

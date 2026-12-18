@@ -11,7 +11,7 @@ from ducale.devices.camera import DryRunCamera
 from ducale.errors import ExecError, LinkError
 from ducale.executor import Executor
 from ducale.geo.geometry import body_to_ne, ne_between, offset_latlon
-from ducale.language import decode, encode, validate_calls
+from ducale.commands import decode, encode, validate_calls
 from ducale.devices.link import DryRunLink, NoLink
 from ducale.safety import Limits, check_plan
 

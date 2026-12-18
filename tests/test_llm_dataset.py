@@ -10,7 +10,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "models"))
 
 import generate_dataset as g
-from ducale.language import decode, encode, validate_calls
+from ducale.commands import decode, encode, validate_calls
 
 
 class Dataset(unittest.TestCase):

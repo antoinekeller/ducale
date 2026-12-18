@@ -200,7 +200,7 @@ Perception
   much each of these saves on a real session before building any.
 - **"record video" / "stop video recording" typed in ducale (asked 2026-12-14; not started).** An on-demand recording instead of an always-on one, which
   answers most of the CPU, RAM and disk worry of the recording entry above: nothing runs until the pilot asks. What it would take: two new tools
-  (`record` and `stop_record`, with the verbs in `ducale/language.py`), the sentences in the command model's data (then a retrain and the acceptance and
+  (`record` and `stop_record`, with the verbs in `ducale/commands.py`), the sentences in the command model's data (then a retrain and the acceptance and
   safety gates: "record video", "start recording", "stop the recording", "stop recording" must not collide with `untrack`, `hover` or a hold), a
   `POST /record` and `/record/stop` on the video service (a recording branch with a valve, closed until asked, like the tracker's), the status bar line
   ("recording 02:13") and a result sentence ("I started recording" / "I stopped recording, 412 MB"). Questions: what to record (the camera's MJPEG

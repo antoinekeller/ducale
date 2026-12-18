@@ -16,7 +16,7 @@ from ducale.events import StepFailed, StepFinished, Unsafe
 from ducale.errors import ExecError, StopRequested
 from ducale.executor import Executor
 from ducale.geo.geometry import ne_between, offset_latlon
-from ducale.language import decode, encode, validate_calls
+from ducale.commands import decode, encode, validate_calls
 from ducale.devices.link import DryRunLink, State
 from ducale.registry import TOOLS
 from ducale.safety import Limits, check_plan

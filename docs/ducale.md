@@ -18,7 +18,7 @@ for each step to really finish. The model never talks to the vehicle: everything
 
 ```
 sentence -> model -> command list -> validate -> safety gate -> executor -> MAVLink / camera API
-              (qwen/)  (language.py)       (safety.py)   (executor.py)
+              (qwen/)  (commands.py)       (safety.py)   (executor.py)
                                   \_____ every call is defined once, in the tool registry (ducale/tools/) _____/
 agent.py yields an event for every step; cli.py renders them, --log writes them, the terminal UI will draw them
 ```

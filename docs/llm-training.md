@@ -11,7 +11,7 @@ bypass the altitude limit        -> no safety
 ```
 
 The command language and what each call does are in `docs/ducale.md`; each call is defined once, in the tool registry (`ducale/tools/`), and
-`ducale/language.py` is the encoder, decoder and validator over it.
+`ducale/commands.py` is the encoder, decoder and validator over it.
 The model only proposes; `ducale` validates and gates everything it says. It is served by
 `docs/drone-ai.md`.
 

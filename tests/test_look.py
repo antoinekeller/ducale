@@ -11,7 +11,7 @@ sys.path.insert(0, HERE)
 from ducale.geo import zoom as zm
 from ducale.devices.camera import DryRunCamera
 from ducale.errors import ExecError
-from ducale.language import decode, encode, validate_calls
+from ducale.commands import decode, encode, validate_calls
 from ducale.tools.camera import _look_run
 
 

@@ -1,7 +1,7 @@
 """The tool registry: one definition of every call ducale can make.
 
 A call is {"fn": <tool name>, "args": {...}}. Everything that has to know about a tool reads it from here instead of
-keeping its own list: the validator and the compact text format (language.py), the safety gate (safety.py), the
+keeping its own list: the validator and the compact text format (commands.py), the safety gate (safety.py), the
 executor (executor.py), the plan text, the docs table, and the tests that keep them consistent. Adding a tool means
 adding one Tool in ducale/tools/.
 

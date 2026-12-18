@@ -21,7 +21,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # the ducale package (command language): the repo root, or beside these scripts on the GPU box
 
-from ducale.language import decode, encode, validate_calls
+from ducale.commands import decode, encode, validate_calls
 
 
 def same(a, b):

@@ -20,7 +20,7 @@ from textual.widgets import Input, Static
 
 from ..devices import connect
 from .. import events as ev
-from ..language import decode
+from ..commands import decode
 from ..devices.link import NoLink
 from . import netlink, status
 from .suggest import suggest

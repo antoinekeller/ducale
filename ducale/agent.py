@@ -10,7 +10,7 @@ each. It knows nothing about the terminal. The only slash command (/quit) is han
 from .errors import CameraError, ExecError, LinkError, PilotTookOver
 from .events import (Confirm, Declined, Interrupted, ManualTakeover, Malformed, ModelOutput, NoCamera, NoVehicle, NotExecuted, Notice, Plan, PlanChanged, Problem,
                      Prompt, StepFailed, StepFinished, StepStarted, Unsafe)
-from .language import parse
+from .commands import parse
 from .registry import TOOLS
 from .safety import check_plan, describe
 

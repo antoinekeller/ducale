@@ -18,7 +18,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer, TextStreamer
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # the ducale package (command language): the repo root, or beside these scripts on the GPU box
 
 from generate_dataset import SYSTEM
-from ducale.language import decode, validate_calls
+from ducale.commands import decode, validate_calls
 
 
 def main():

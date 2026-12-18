@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from ducale.language import decode
+from ducale.commands import decode
 from ducale.devices.link import NoLink
 from ducale.tools.telemetry import _query_run, clock_text
 
