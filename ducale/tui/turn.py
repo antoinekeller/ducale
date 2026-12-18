@@ -33,7 +33,7 @@ class TurnView(Static):
         self.live, self.began, self.frame, self.asking = False, time.monotonic(), 0, False
         self.elapsed, self.ended = None, ""        # set when the turn ends: "Done in 3s · 9:41 PM"
         self.step_began = 0.0
-        self.understood = ""                       # "understood in 52 ms: takeoff 5;zoom 2": the model's answer, a grey line while the turn runs
+        self.understood = ""                       # "understood in 52 ms: takeoff 5;zoom 2": the model's answer, a grey line while the turn runs (and after it when no plan was made)
         self.progress = None                       # how far the running step is (0..1) when it can say
         self.activity = []                         # transient grey lines under the running step (the MAVLink a simulated link sent); gone when it ends
         self.update(self.build())
@@ -188,7 +188,7 @@ class TurnView(Static):
             elif kind == "note":
                 stopped = stopped or b[1].startswith(("bold red", "bold yellow"))
                 parts.append(Text(b[2], style=b[1]))
-            # "understood" is working, not a result: a grey line while it runs, then the session log only
+            # "understood" is working, not a result: a grey line while it runs, then gone (kept only when nothing ran: see build)
         return parts, stopped
 
     def build(self):
@@ -198,7 +198,7 @@ class TurnView(Static):
         t = self._prompt_text()
         t.append("\n")                                       # a blank line after what was typed
         parts, stopped = self._parts()
-        if self.live and self.understood:                      # grey, right under what was typed; gone when the turn ends
+        if self.understood and (self.live or not self.plan):   # grey, right under what was typed; gone when the turn ends, unless it was refused before any plan (what the model made of it is what you want to read then)
             t.append(f"  ⎿ {self.understood}\n", style="dim")
         for part in parts:
             t.append("\n")

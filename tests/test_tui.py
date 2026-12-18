@@ -277,6 +277,7 @@ class Tui(unittest.IsolatedAsyncioTestCase):
         async with app.run_test(size=(110, 40)) as pilot:
             await submit(app, pilot, "take off")
             self.assertIn("no drone connected", app.transcript())
+            self.assertRegex(app.transcript(), r"\n  ⎿ understood in \d+ ms: takeoff \d+\n")        # a refused turn keeps what the model made of the sentence
         app2, _ = make_app(camera=None)
         async with app2.run_test(size=(110, 40)) as pilot:
             await submit(app2, pilot, "zoom")

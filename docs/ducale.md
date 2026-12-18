@@ -133,7 +133,7 @@ the two test setups (PX4 SITL without camera, the Jetson's camera and VLM withou
  battery 78% 15.8 V │ Hold · Flying │ GPS 3D, 14 sats │ alt 2.5 m │ zoom x3
 ```
 
-- Every prompt is a turn: how it was understood (the model's command and its latency), the plan with each step's status
+- Every prompt is a turn: how it was understood (the model's command and its latency: a grey line while it runs, kept when the prompt is refused before a plan is made), the plan with each step's status
   (`○` waiting, `▸` running, `✓` done, `✗` failed) and its result, or the safety gate's reasons for rejecting it.
 - The status bar shows the battery, then the flight mode and the status in words (`Position · Ready to fly`, `Hold · Flying`, `Orbit · Flying`, `Stabilized · Not ready`; `ducale/tui/status.py`), the GPS fix, the altitude, and with a camera the zoom
   (and `tracking ...` while it follows something). The heading and a working VLM are not shown; the VLM appears only when it is not working (`VLM loading`, `VLM failed`, ...). It updates while a step is running (every poll of the executor), and once a second when idle.
