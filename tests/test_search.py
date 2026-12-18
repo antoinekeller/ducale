@@ -148,7 +148,7 @@ class Search(unittest.TestCase):
         self.assertEqual(cam.sources, [])                                           # declined: nothing happened
         t = TOOLS["search"]
         self.assertTrue(t.needs_vehicle and t.needs_camera and t.needs_airborne and t.needs_confirmation)
-        from ducale.tools.camera import _search_run
+        from ducale.tools.vision import _search_run
         link = DryRunLink(flying(0.0), echo=False)
         ex = Executor(link, HeadingCamera(link, 10.0))
         stopped = []

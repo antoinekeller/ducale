@@ -94,6 +94,7 @@ MANIFEST=(
   "ducale|ducale/tools/__init__.py|/home/nano/drone-ai/ducale/tools/__init__.py|664|nano"
   "ducale|ducale/tools/flight.py|/home/nano/drone-ai/ducale/tools/flight.py|664|nano"
   "ducale|ducale/tools/camera.py|/home/nano/drone-ai/ducale/tools/camera.py|664|nano"
+  "ducale|ducale/tools/vision.py|/home/nano/drone-ai/ducale/tools/vision.py|664|nano"
   "ducale|ducale/tools/telemetry.py|/home/nano/drone-ai/ducale/tools/telemetry.py|664|nano"
   "ducale|ducale/tools/control.py|/home/nano/drone-ai/ducale/tools/control.py|664|nano"
 

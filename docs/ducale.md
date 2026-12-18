@@ -343,7 +343,7 @@ The drone never moves from its place, it only yaws (the same rotation as `rot 90
 Never found: after the fourth view the plan adds "turn back to the starting heading", which fails with "'the person' was not found in the whole circle (4 views, 90 degrees apart): turned back to the starting heading, 0 degrees", and the steps after it in a chain are skipped.
 A found object is reported with its direction relative to the nose (the box's centre, through the camera model) and the heading. A full miss takes about 30 s (four looks of about 2.5 s and three turns plus the one back). It needs the drone flying, asks first in manual mode (it turns the drone), and stops a tracking in progress.
 It combines with the other commands: `look for the person then orbit around it` (`search the person;circle the person`: the orbit finds the person in the current view at once), `... then track it`, `... then zoom on it`, `... then give me its GPS position`. A question stays a question (`is there a person?` is `vlm`), and `find X and zoom on it` stays `zoomon`.
-Not set from the sentence for now: the direction (always right), the angle (90°), the number of views (4): `SEARCH_TURN_DEG`, `SEARCH_VIEWS` in `ducale/tools/camera.py`.
+Not set from the sentence for now: the direction (always right), the angle (90°), the number of views (4): `SEARCH_TURN_DEG`, `SEARCH_VIEWS` in `ducale/tools/vision.py`.
 
 ### Tracking: `track the person`, `suis la voiture`, `untrack`
 

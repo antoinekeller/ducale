@@ -303,7 +303,7 @@ class Tool(unittest.TestCase):
         link = DryRunLink(State(lat=47.0, lon=8.0, rel_alt=10.0, airborne=True, armed=True, home_lat=47.0, home_lon=8.0), echo=False)
         ex = Executor(link, FakeCamera([self.box_around(18.0, -2.5, pose())]))
         ex.stop_tracking = lambda reason="": stopped.append(reason)
-        from ducale.tools.camera import _localize_run
+        from ducale.tools.vision import _localize_run
         _localize_run(ex, "the person")
         self.assertEqual(stopped, [])
 

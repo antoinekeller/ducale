@@ -126,7 +126,7 @@ class OrbitObject(unittest.TestCase):
         self.assertTrue(t.needs_camera and t.needs_vehicle and t.needs_gps and t.needs_airborne and t.needs_confirmation)
 
     def test_a_tracking_in_progress_is_not_stopped_by_it(self):
-        from ducale.tools.camera import _orbit_object_run
+        from ducale.tools.vision import _orbit_object_run
         link = DryRunLink(flying_state(30.0), echo=False)
         ex = Executor(link, FakeCamera([self.box_around(18.0, -2.5)]))
         stopped = []

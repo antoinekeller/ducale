@@ -1,4 +1,4 @@
-"""`zoom on X` as a plan of six steps (ducale/tools/camera.py stages, ducale/zoom.py), against a fake camera API that answers
+"""`zoom on X` as a plan of six steps (ducale/tools/vision.py stages, ducale/zoom.py), against a fake camera API that answers
 /vlm/encode, /vlm/detect and /view like the Jetson's, with an object at a known place."""
 import json
 import os
