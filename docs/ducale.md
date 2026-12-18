@@ -20,7 +20,7 @@ for each step to really finish. The model never talks to the vehicle: everything
 sentence -> model -> command list -> validate -> safety gate -> executor -> MAVLink / camera API
               (qwen/)  (commands.py)       (safety.py)   (executor.py)
                                   \_____ every call is defined once, in the tool registry (ducale/tools/) _____/
-agent.py yields an event for every step; cli.py renders them, --log writes them, the terminal UI will draw them
+agent.py yields an event for every step; __main__.py renders them, --log writes them, the terminal UI will draw them
 ```
 
 ## Run it on the Jetson
@@ -427,7 +427,7 @@ drone's own state ("what is my battery?") the model uses `q` instead. The VLM ta
 `Agent.handle(line)` (`ducale/agent.py`) is a generator: it yields an event before and after every step, so a front end
 shows progress as it happens. The events (`ducale/events.py`) are plain data: `Prompt`, `ModelOutput`, `Malformed`,
 `NotExecuted`, `NoVehicle`, `Unsafe`, `Plan`, `StepStarted`, `StepFinished`, `StepFailed`, `Interrupted`, `Problem`
-and `Notice`. `ducale/cli.py` renders them as text; `--log FILE` appends them as JSON lines:
+and `Notice`. `ducale/__main__.py` renders them as text; `--log FILE` appends them as JSON lines:
 
 ```
 {"kind": "prompt", "text": "zoom sur les fleurs", "t": 1762512345.1}

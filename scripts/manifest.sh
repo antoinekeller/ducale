@@ -63,7 +63,6 @@ MANIFEST=(
   "ducale|ducale/onboard/__init__.py|/home/nano/drone-ai/ducale/onboard/__init__.py|664|nano"
   "ducale|ducale/tui/__init__.py|/home/nano/drone-ai/ducale/tui/__init__.py|664|nano"
   "ducale|ducale/__main__.py|/home/nano/drone-ai/ducale/__main__.py|664|nano"
-  "ducale|ducale/cli.py|/home/nano/drone-ai/ducale/cli.py|664|nano"
   "ducale|ducale/errors.py|/home/nano/drone-ai/ducale/errors.py|664|nano"
   "ducale|ducale/geo/__init__.py|/home/nano/drone-ai/ducale/geo/__init__.py|664|nano"
   "ducale|ducale/geo/geometry.py|/home/nano/drone-ai/ducale/geo/geometry.py|664|nano"

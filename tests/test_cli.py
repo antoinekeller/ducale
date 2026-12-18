@@ -21,7 +21,7 @@ def run(args, stdin="/quit\n", home=None):
 class TerminalTitle(unittest.TestCase):
     def test_the_tab_is_named_ducale_on_a_terminal_and_nothing_is_written_to_a_pipe(self):
         import io
-        from ducale.cli import set_terminal_title
+        from ducale.__main__ import set_terminal_title
 
         class Tty(io.StringIO):
             def isatty(self):
@@ -74,7 +74,7 @@ class Cli(unittest.TestCase):
         self.assertIn("MAV_CMD_NAV_TAKEOFF", yes.stdout)
 
     def test_the_header_names_the_lora_version_and_never_a_url(self):
-        from ducale.cli import model_label
+        from ducale.__main__ import model_label
 
         class Served:
             run = "qwen05_v9"                                        # what the Jetson's server reports on /llm/health
@@ -101,7 +101,7 @@ class PlainPlanChanged(unittest.TestCase):
     def test_the_plain_prompt_says_which_steps_were_added(self):
         import contextlib
         import io
-        from ducale import cli
+        from ducale import __main__ as cli
         from ducale.events import PlanChanged
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

@@ -19,7 +19,7 @@ sys.path.insert(0, ROOT)
 
 from ducale.agent import Agent
 from ducale.devices.camera import CameraError, DryRunCamera
-from ducale.cli import render
+from ducale.__main__ import render
 from ducale.errors import LinkError
 from ducale.executor import Executor
 from ducale.devices.link import DryRunLink, NoLink

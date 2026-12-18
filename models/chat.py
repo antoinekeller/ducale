@@ -26,7 +26,7 @@ def main():
     ap.add_argument("prompt", nargs="*", help="one-shot prompt; omit for interactive mode")
     ap.add_argument("--model", default="runs/qwen05_v22/merged")
     ap.add_argument("--raw", action="store_true",
-                    help="machine mode for ducale (cli.py): print READY, then one 'OUT:<compact output>' line per stdin line")
+                    help="machine mode for ducale (ducale/__main__.py): print READY, then one 'OUT:<compact output>' line per stdin line")
     a = ap.parse_args()
 
     tok = AutoTokenizer.from_pretrained(a.model)

@@ -13,7 +13,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 
 from ducale.qwen import server as qs
-from ducale.cli import model_label
+from ducale.__main__ import model_label
 from ducale.qwen.backends import HttpModel, make_model
 
 
